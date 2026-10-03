@@ -37,6 +37,12 @@ pub struct Features {
     /// the source has no such network.
     #[serde(default)]
     pub face_gaze: [f32; 2],
+    /// Where the head is, not how it is turned: the point midway between the
+    /// eyes (x, y) and the distance between them, all as fractions of the
+    /// frame's width. Sinking in the chair or leaning in moves what the eyes
+    /// must do to look at the same place. Zero when the source cannot tell.
+    #[serde(default)]
+    pub face: [f32; 3],
     /// Head turn as a ratio (nose offset / face width), not an angle: the
     /// regression only needs something monotonic in the angle.
     pub yaw: f32,
@@ -147,7 +153,7 @@ pub fn from_landmarks(points: &[Landmark], score: f32, t: f64, pupils: [Option<[
     let pitch = dot(sub(nose, points[FOREHEAD]), down_face) / (face_height * face_height) - 0.5;
 
     let openness = (open_l + open_r) / 2.0;
-    Some(Features { iris_l, iris_r, pupil_l, pupil_r, gaze: [0.0, 0.0], face_gaze: [0.0, 0.0], yaw, pitch, openness, score, t })
+    Some(Features { iris_l, iris_r, pupil_l, pupil_r, gaze: [0.0, 0.0], face_gaze: [0.0, 0.0], face: [0.0; 3], yaw, pitch, openness, score, t })
 }
 
 /// Eyes this far closed (relative to the user's own open eye) are a blink.

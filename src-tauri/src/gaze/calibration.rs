@@ -24,12 +24,12 @@ const MIN_SAMPLES: usize = 5;
 /// better to say so than to fit the rest and guess.
 const MIN_POINTS: usize = 10;
 /// Regression inputs per frame; see `inputs`.
-pub const INPUTS: usize = 15;
+pub const INPUTS: usize = 18;
 pub type Input = [f64; INPUTS];
-const TERMS: usize = 15;
+const TERMS: usize = 18;
 /// Bumped whenever the features or the terms change meaning, so a
 /// calibration saved by an older build is not applied to new numbers.
-const FORMAT: u32 = 7;
+const FORMAT: u32 = 8;
 /// Ridge strengths to choose from: how hard to shrink weights the data does
 /// not support.
 const RIDGES: [f64; 3] = [1.0, 0.1, 0.01];
@@ -39,10 +39,11 @@ const WORTH_IT: f64 = 0.97;
 const HEAD_FOLDS: usize = 4;
 
 /// Which terms of
-/// `[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy, fx, fy]`
+/// `[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy, fx, fy, hx, hy, hs]`
 /// a model uses, where `x`, `y` are the mesh's iris offset, `px`, `py` the
 /// pupil measured from the pixels, `gx`, `gy` the eye gaze network's output
-/// and `fx`, `fy` the face gaze network's.
+/// and `fx`, `fy` the face gaze network's; `hx`, `hy`, `hs` are where the
+/// head is in the frame and how large.
 type Mask = [bool; TERMS];
 
 /// Which eye the iris and pupil terms are read from. A camera often sees one
@@ -92,14 +93,25 @@ fn candidates() -> Vec<(String, Mask, Eyes)> {
             if quadratic && !iris {
                 continue;
             }
-            for (head, lids) in [(false, false), (false, true), (true, false), (true, true)] {
+            for (head, lids, place) in [
+                (false, false, false),
+                (false, true, false),
+                (true, false, false),
+                (true, true, false),
+                (false, false, true),
+                (false, true, true),
+                (true, false, true),
+                (true, true, true),
+            ] {
                 let name = [
                     Some(if quadratic { format!("quadratic {eye}") } else { eye.to_string() }),
                     head.then(|| "head".to_string()),
                     lids.then(|| "lids".to_string()),
+                    place.then(|| "position".to_string()),
                 ];
                 let mask = [
                     true, iris, iris, quadratic, quadratic, quadratic, head, head, lids, pupil, pupil, net, net, face, face,
+                    place, place, place,
                 ];
                 let name = name.into_iter().flatten().collect::<Vec<_>>().join(" + ");
                 // One eye alone is only a question for readings taken per eye.
@@ -118,7 +130,7 @@ fn candidates() -> Vec<(String, Mask, Eyes)> {
 /// The scale actually used is measured per calibration (`measure_scale`);
 /// this is its floor and the fallback.
 const TYPICAL_SCALE: Input =
-    [0.03, 0.02, 0.05, 0.02, 0.05, 0.05, 0.03, 0.15, 0.1, 0.15, 0.1, 0.03, 0.02, 0.05, 0.03];
+    [0.03, 0.02, 0.05, 0.02, 0.05, 0.05, 0.03, 0.15, 0.1, 0.15, 0.1, 0.03, 0.02, 0.05, 0.03, 0.03, 0.03, 0.01];
 /// Head-step frames whose yaw or pitch is further than this from the head
 /// pose used at the dots are dropped: a face turned that far gives poor
 /// landmarks, and nobody uses a screen with their head turned away from it.
@@ -131,7 +143,8 @@ const MIN_HEAD_FRAMES: usize = 10;
 /// What the regression sees of a frame: the image-left eye's iris offset,
 /// yaw, pitch, eye openness, the image-left eye's measured pupil offset, the
 /// eye gaze network's direction, the face gaze network's yaw and pitch, and
-/// the image-right eye's iris and pupil offsets. The lids follow the eye up and down, which makes
+/// the image-right eye's iris and pupil offsets, and where the head is in
+/// the frame and how large. The lids follow the eye up and down, which makes
 /// openness a stronger vertical cue than the iris offset itself.
 pub fn inputs(f: &Features) -> Input {
     [
@@ -150,6 +163,9 @@ pub fn inputs(f: &Features) -> Input {
         f64::from(f.iris_r[1]),
         f64::from(f.pupil_r[0]),
         f64::from(f.pupil_r[1]),
+        f64::from(f.face[0]),
+        f64::from(f.face[1]),
+        f64::from(f.face[2]),
     ]
 }
 
@@ -175,7 +191,7 @@ fn terms(input: &Input, centre: &Input, scale: &Input, eyes: Eyes) -> [f64; TERM
         Eyes::ImageRight => z[right],
     };
     let (x, y, px, py) = (of(0, 11), of(1, 12), of(5, 13), of(6, 14));
-    [1.0, x, y, x * x, x * y, y * y, z[2], z[3], z[4], px, py, z[7], z[8], z[9], z[10]]
+    [1.0, x, y, x * x, x * y, y * y, z[2], z[3], z[4], px, py, z[7], z[8], z[9], z[10], z[15], z[16], z[17]]
 }
 
 /// Solves `a·w = b` by Gaussian elimination with partial pivoting.
@@ -558,7 +574,7 @@ pub mod tests {
         // The measured pupil follows the eye the same way; the gaze networks
         // report the direction itself.
         let [x, y] = iris;
-        [x, y, 0.01, -0.02, 0.3 - 0.08 * v, x, y, 0.6 * u, 0.4 * v, 0.5 * u, -0.3 * v, x, y, x, y]
+        [x, y, 0.01, -0.02, 0.3 - 0.08 * v, x, y, 0.6 * u, 0.4 * v, 0.5 * u, -0.3 * v, x, y, x, y, 0.5, 0.3, 0.1]
     }
 
     pub fn grid() -> Vec<[f64; 2]> {
@@ -642,7 +658,7 @@ pub mod tests {
     fn noisy_landmarks_get_a_simpler_model_and_a_jitter_estimate() {
         // The same eye, but every frame's landmarks are off by a realistic amount.
         const NOISE: Input =
-            [0.012, 0.012, 0.01, 0.01, 0.02, 0.012, 0.012, 0.08, 0.08, 0.08, 0.08, 0.012, 0.012, 0.012, 0.012];
+            [0.012, 0.012, 0.01, 0.01, 0.02, 0.012, 0.012, 0.08, 0.08, 0.08, 0.08, 0.012, 0.012, 0.012, 0.012, 0.001, 0.001, 0.001];
         let mut seed = 7;
         let noisy: Vec<Point> = grid()
             .into_iter()
@@ -775,6 +791,31 @@ pub mod tests {
     }
 
     #[test]
+    fn a_head_that_sinks_during_calibration_is_allowed_for() {
+        // Between the two visits to each dot the head sinks in the chair,
+        // and every vertical reading shifts with it.
+        let visit = |target: [f64; 2], sunk: f64| {
+            let mut input = eye_for(target);
+            for i in [1, 6, 12, 14] {
+                input[i] += 0.3 * sunk;
+            }
+            // The lids and both networks see the same shifted eye.
+            input[4] -= 0.5 * sunk;
+            input[8] += 2.0 * sunk;
+            input[10] -= 2.0 * sunk;
+            input[16] += sunk;
+            Point { target, validation: false, head: false, input, samples: vec![input; 4] }
+        };
+        let both: Vec<Point> =
+            grid().into_iter().map(|t| visit(t, 0.0)).chain(grid().into_iter().rev().map(|t| visit(t, 0.03))).collect();
+        let (model, result) = fit_points(&both).unwrap();
+        assert!(result.model.contains("position"), "chose {}", result.model);
+        // Sunk further than it ever was while calibrating, and still on target.
+        let [_, y] = model.predict(&visit([960.0, 540.0], 0.05).input);
+        assert!((y - 540.0).abs() < 60.0, "predicted y {y}");
+    }
+
+    #[test]
     fn head_frames_turned_far_away_are_left_out() {
         let mut all = points(&[]);
         // A head step where the user turned much too far: landmarks there are junk.
@@ -817,7 +858,7 @@ pub mod tests {
             let t = 1000.0 + f64::from(frame) * 33.0;
             // The eye is still travelling during the first 300 ms.
             let x = if t - 1000.0 < SETTLE_MS { 0.9 } else { 0.1 };
-            collector.push(t, [x, 0.0, 0.0, 0.0, 0.3, x, 0.0, 0.0, 0.0, 0.0, 0.0, x, 0.0, x, 0.0]);
+            collector.push(t, [x, 0.0, 0.0, 0.0, 0.3, x, 0.0, 0.0, 0.0, 0.0, 0.0, x, 0.0, x, 0.0, 0.5, 0.3, 0.1]);
         }
         let (quality, point) = collector.finish();
         let point = point.unwrap();

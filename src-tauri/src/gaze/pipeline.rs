@@ -79,6 +79,11 @@ const LOOK_MIN_FRAMES: usize = 3;
 /// "the user was looking at what they selected" is likely, not certain, and
 /// the centre of a large target is only roughly where they looked.
 const DRIFT_GAIN: f64 = 0.2;
+/// A point that sits outside the window is pulled back to its edge by this
+/// share of the overshoot per frame: about twenty seconds to get there.
+/// Someone using the window is looking inside it, so a point that stays out
+/// has drifted; a glance down at the keyboard is too short to matter.
+const EDGE_GAIN: f64 = 0.002;
 
 pub struct Pipeline {
     model: Option<Model>,
@@ -203,6 +208,11 @@ impl Pipeline {
                         self.recent.pop_front();
                     }
                     let corrected = [predicted[0] + self.drift[0], predicted[1] + self.drift[1]];
+                    let (from, size) = ([viewport.x, viewport.y], [viewport.width, viewport.height]);
+                    for axis in 0..2 {
+                        let inside = corrected[axis].clamp(from[axis], from[axis] + size[axis]);
+                        self.drift[axis] += EDGE_GAIN * (inside - corrected[axis]);
+                    }
                     self.smooth(corrected, now_ms).map(|p| sample(p, confidence))
                 } else {
                     blind(self.last_point, confidence.min(0.1))
@@ -285,6 +295,7 @@ pub mod tests {
             pupil_r: [x, y],
             gaze: [gx, gy],
             face_gaze: [fx, fy],
+            face: [0.5, 0.3, 0.1],
             yaw,
             pitch,
             openness,
@@ -452,6 +463,23 @@ pub mod tests {
         // Look 900 px to the right: there within a fifth of a second, not a slow glide.
         let after = shaky(&mut pipeline, [1400.0, 540.0], 6, &mut now, &mut seed);
         assert!((after[5][0] - 1400.0).abs() < 120.0, "200 ms after the saccade the point was at {}", after[5][0]);
+    }
+
+    #[test]
+    fn a_point_that_stays_outside_the_window_is_pulled_back_slowly() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        // The mapping has slid: looking at the bottom row reads as 300 px below the screen.
+        let below = [960.0, 1380.0];
+        let (start, mut now) = settle(&mut pipeline, below, 1_000_000.0);
+        assert!(start[1] > 1300.0, "a glance outside must not be corrected at once, was {}", start[1]);
+        for _ in 0..40 {
+            now = settle(&mut pipeline, below, now).1;
+        }
+        let (after, _) = settle(&mut pipeline, below, now);
+        assert!(after[1] < 1100.0, "after a minute the point was still at {}", after[1]);
+        // On-screen points are left alone.
+        let (inside, _) = settle(&mut Pipeline::new(Some(model())), [960.0, 540.0], 1_000_000.0);
+        assert!((inside[1] - 540.0).abs() < 15.0);
     }
 
     #[test]

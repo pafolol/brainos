@@ -326,6 +326,13 @@ impl Models {
         let Some(mut features) = from_landmarks(&landmarks, presence, t, pupils) else {
             return Ok(Reading::NoFace);
         };
+        let (left, right) = (eye_centre(&landmarks, 0), eye_centre(&landmarks, 1));
+        let width = frame.width as f32;
+        features.face = [
+            (left[0] + right[0]) / 2.0 / width,
+            (left[1] + right[1]) / 2.0 / width,
+            (right[0] - left[0]).hypot(right[1] - left[1]) / width,
+        ];
         features.gaze = self.gaze(frame, &landmarks)?;
         // The face itself, without the margin the mesh wants around it.
         features.face_gaze = self.face_gaze(frame, Roi { size: around_face.size / ROI_SCALE, ..around_face })?;

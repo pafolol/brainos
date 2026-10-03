@@ -332,7 +332,10 @@ ridge regression fitted during calibration turns those into a screen point,
 which is filtered, mapped into the window and sent to the webview as a
 `brainos://gaze` event. While you use BrainOS, every target you select with
 another input counts as a place you were looking, and nudges the mapping
-back if it has drifted.
+back if it has drifted. The tracker also measures where your head is in the
+picture, not only how it is turned, because sinking in the chair or leaning
+in shifts the reading (mostly up and down); and a gaze point that stays
+outside the window is slowly pulled back to its edge.
 
 Landmarks are noisy: the whole screen corresponds to about a fifth of an eye
 width of iris travel, so a hundredth of an eye width of error is a few

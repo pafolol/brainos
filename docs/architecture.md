@@ -290,13 +290,18 @@ and nothing wrong is ever reported with confidence.
 **Calibration** (`calibration.rs`). Each dot collects frames for its dwell
 and drops the first 300 ms (the saccade and settling). The model is a ridge
 regression per screen axis over
-`[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy, fx, fy]`, where
+`[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy, fx, fy, hx, hy, hs]`, where
 `x`, `y` are the iris offset, `px`, `py` the measured pupil
 offset (each from both eyes averaged, or from one eye alone), `gx`, `gy` the eye gaze network's direction and `fx`, `fy` the face
-gaze network's yaw and pitch. Inputs are scaled by how
+gaze network's yaw and pitch; `hx`, `hy`, `hs` are where the head is in the
+frame and how large it is (the point between the eyes and the distance
+between them). A recorded calibration fitted on its first pass put every dot
+of the second pass, a minute later, about 250 px too low while staying
+within 75 px sideways, in every eye reading alike: the head had moved, not
+turned, and nothing measured that. Inputs are scaled by how
 much they vary from dot to dot, but never by less than twice their noise
 within a dot. A calibration cannot determine a full second-order
-polynomial in eleven inputs, so everything but the iris offset enters
+polynomial in all the inputs, so everything but the iris offset enters
 linearly; openness is there because the lids follow the eye, which makes it
 a stronger vertical cue than the iris offset. Not every term is used:
 candidates built from each reading alone or in pairs, from both eyes or

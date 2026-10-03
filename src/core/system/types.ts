@@ -57,6 +57,8 @@ export interface GazeFeatures {
   gaze: [number, number];
   /** The face gaze network's yaw and pitch, radians, relative to the camera. */
   faceGaze: [number, number];
+  /** Where the head is in the frame (x, y) and how large, as fractions of its width. */
+  face: [number, number, number];
   yaw: number;
   pitch: number;
   /** Lid gap / eye width. */
