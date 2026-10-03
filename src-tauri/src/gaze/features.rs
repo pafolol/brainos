@@ -27,6 +27,11 @@ pub struct Features {
     pub pupil_l: [f32; 2],
     #[serde(default)]
     pub pupil_r: [f32; 2],
+    /// Where a pretrained gaze network says the eyes point, from the eye
+    /// images alone: the sideways and upward parts of a unit gaze vector.
+    /// Zero when the source has no such network.
+    #[serde(default)]
+    pub gaze: [f32; 2],
     /// Head turn as a ratio (nose offset / face width), not an angle: the
     /// regression only needs something monotonic in the angle.
     pub yaw: f32,
@@ -75,6 +80,12 @@ fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
 
 fn length(a: [f32; 2]) -> f32 {
     dot(a, a).sqrt()
+}
+
+/// Midpoint between the corners of eye 0 (image-left) or 1.
+pub fn eye_centre(points: &[Landmark], eye: usize) -> [f32; 2] {
+    let (a, b) = (points[EYES[eye].corner_a], points[EYES[eye].corner_b]);
+    [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
 }
 
 /// Corner-to-corner distance of eye 0 (image-left) or 1, in landmark units.
@@ -130,7 +141,8 @@ pub fn from_landmarks(points: &[Landmark], score: f32, t: f64, pupils: [Option<[
     let yaw = dot(sub(nose, points[FACE_LEFT]), across_face) / (face_width * face_width) - 0.5;
     let pitch = dot(sub(nose, points[FOREHEAD]), down_face) / (face_height * face_height) - 0.5;
 
-    Some(Features { iris_l, iris_r, pupil_l, pupil_r, yaw, pitch, openness: (open_l + open_r) / 2.0, score, t })
+    let openness = (open_l + open_r) / 2.0;
+    Some(Features { iris_l, iris_r, pupil_l, pupil_r, gaze: [0.0, 0.0], yaw, pitch, openness, score, t })
 }
 
 /// Eyes this far closed (relative to the user's own open eye) are a blink.

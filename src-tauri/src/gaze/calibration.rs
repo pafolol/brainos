@@ -23,12 +23,12 @@ const MIN_SAMPLES: usize = 5;
 /// Fewer dots than this and the quadratic is a guess.
 const MIN_POINTS: usize = 5;
 /// Regression inputs per frame; see `inputs`.
-pub const INPUTS: usize = 7;
+pub const INPUTS: usize = 9;
 pub type Input = [f64; INPUTS];
-const TERMS: usize = 11;
+const TERMS: usize = 13;
 /// Bumped whenever the features or the terms change meaning, so a
 /// calibration saved by an older build is not applied to new numbers.
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 /// Ridge strengths to choose from: how hard to shrink weights the data does
 /// not support.
 const RIDGES: [f64; 3] = [1.0, 0.1, 0.01];
@@ -37,9 +37,9 @@ const WORTH_IT: f64 = 0.97;
 /// The head step is split into this many stretches for cross-validation.
 const HEAD_FOLDS: usize = 4;
 
-/// Which terms of `[1, x, y, x², xy, y², yaw, pitch, openness, px, py]` a
-/// model uses, where `x`, `y` are the mesh's iris offset and `px`, `py` the
-/// pupil measured from the pixels.
+/// Which terms of `[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy]`
+/// a model uses, where `x`, `y` are the mesh's iris offset, `px`, `py` the
+/// pupil measured from the pixels and `gx`, `gy` the gaze network's output.
 type Mask = [bool; TERMS];
 
 /// Every sensible combination, simplest first. Landmarks are noisy, so every
@@ -48,7 +48,15 @@ type Mask = [bool; TERMS];
 /// cross-validation on the calibration itself.
 fn candidates() -> Vec<(String, Mask)> {
     let mut list = Vec::new();
-    for (eye, iris, pupil) in [("pupil", false, true), ("iris", true, false), ("iris + pupil", true, true)] {
+    let eye_signals = [
+        ("gaze net", false, false, true),
+        ("pupil", false, true, false),
+        ("iris", true, false, false),
+        ("gaze net + pupil", false, true, true),
+        ("gaze net + iris", true, false, true),
+        ("iris + pupil", true, true, false),
+    ];
+    for (eye, iris, pupil, net) in eye_signals {
         for quadratic in [false, true] {
             // Curvature is only modelled for the iris offset.
             if quadratic && !iris {
@@ -61,7 +69,7 @@ fn candidates() -> Vec<(String, Mask)> {
                     lids.then(|| "lids".to_string()),
                 ];
                 let mask =
-                    [true, iris, iris, quadratic, quadratic, quadratic, head, head, lids, pupil, pupil];
+                    [true, iris, iris, quadratic, quadratic, quadratic, head, head, lids, pupil, pupil, net, net];
                 list.push((name.into_iter().flatten().collect::<Vec<_>>().join(" + "), mask));
             }
         }
@@ -72,7 +80,7 @@ fn candidates() -> Vec<(String, Mask)> {
 /// Typical spread of each input across a screen, as seen on real sessions.
 /// The scale actually used is measured per calibration (`measure_scale`);
 /// this is its floor and the fallback.
-const TYPICAL_SCALE: Input = [0.03, 0.02, 0.05, 0.02, 0.05, 0.05, 0.03];
+const TYPICAL_SCALE: Input = [0.03, 0.02, 0.05, 0.02, 0.05, 0.05, 0.03, 0.15, 0.1];
 /// Head-step frames further than this many scales from the head pose used
 /// at the dots are dropped: a face turned that far gives poor landmarks,
 /// and nobody uses a screen with their head turned away from it.
@@ -80,9 +88,9 @@ const HEAD_REACH: f64 = 3.0;
 const MIN_HEAD_FRAMES: usize = 10;
 
 /// What the regression sees of a frame: mean iris offset of both eyes, yaw,
-/// pitch, eye openness, and the mean measured pupil offset. The lids follow
-/// the eye up and down, which makes openness a stronger vertical cue than
-/// the iris offset itself.
+/// pitch, eye openness, the mean measured pupil offset, and the gaze
+/// network's direction. The lids follow the eye up and down, which makes
+/// openness a stronger vertical cue than the iris offset itself.
 pub fn inputs(f: &Features) -> Input {
     [
         f64::from(f.iris_l[0] + f.iris_r[0]) / 2.0,
@@ -92,6 +100,8 @@ pub fn inputs(f: &Features) -> Input {
         f64::from(f.openness),
         f64::from(f.pupil_l[0] + f.pupil_r[0]) / 2.0,
         f64::from(f.pupil_l[1] + f.pupil_r[1]) / 2.0,
+        f64::from(f.gaze[0]),
+        f64::from(f.gaze[1]),
     ]
 }
 
@@ -109,7 +119,7 @@ pub struct Model {
 
 fn terms(input: &Input, centre: &Input, scale: &Input) -> [f64; TERMS] {
     let z: Input = std::array::from_fn(|i| (input[i] - centre[i]) / scale[i]);
-    [1.0, z[0], z[1], z[0] * z[0], z[0] * z[1], z[1] * z[1], z[2], z[3], z[4], z[5], z[6]]
+    [1.0, z[0], z[1], z[0] * z[0], z[0] * z[1], z[1] * z[1], z[2], z[3], z[4], z[5], z[6], z[7], z[8]]
 }
 
 /// Solves `a·w = b` by Gaussian elimination with partial pivoting.
@@ -476,8 +486,9 @@ pub mod tests {
     pub fn eye_for(screen: [f64; 2]) -> Input {
         let (u, v) = (screen[0] / 1920.0 - 0.5, screen[1] / 1080.0 - 0.5);
         let iris = [0.2 * u + 0.03 * u * u, 0.06 * v - 0.01 * u * v];
-        // The measured pupil follows the eye the same way.
-        [iris[0], iris[1], 0.01, -0.02, 0.3 - 0.08 * v, iris[0], iris[1]]
+        // The measured pupil follows the eye the same way; the gaze network
+        // reports the direction itself.
+        [iris[0], iris[1], 0.01, -0.02, 0.3 - 0.08 * v, iris[0], iris[1], 0.6 * u, 0.4 * v]
     }
 
     pub fn grid() -> Vec<[f64; 2]> {
@@ -524,6 +535,7 @@ pub mod tests {
             let mut input = eye_for([960.0, 540.0]);
             input[0] -= 0.5 * yaw;
             input[5] -= 0.5 * yaw;
+            input[7] -= 2.0 * yaw;
             input[2] += yaw;
             input
         };
@@ -564,7 +576,7 @@ pub mod tests {
                 let clean = eye_for(target);
                 let samples: Vec<Input> = (0..25)
                     .map(|_| {
-                        std::array::from_fn(|i| clean[i] + noise(&mut seed) * [0.012, 0.012, 0.01, 0.01, 0.02, 0.012, 0.012][i])
+                        std::array::from_fn(|i| clean[i] + noise(&mut seed) * [0.012, 0.012, 0.01, 0.01, 0.02, 0.012, 0.012, 0.08, 0.08][i])
                     })
                     .collect();
                 let input = std::array::from_fn(|i| samples.iter().map(|s| s[i]).sum::<f64>() / 25.0);
@@ -580,8 +592,8 @@ pub mod tests {
 
     #[test]
     fn the_better_eye_signal_is_chosen() {
-        // The mesh's iris barely moves (as on real sessions) and is noisy;
-        // the measured pupil follows the eye.
+        // The mesh's iris barely moves (as on real sessions) and is noisy, the
+        // gaze network is having a bad day; the measured pupil follows the eye.
         let mut seed = 21;
         let dots: Vec<Point> = grid()
             .into_iter()
@@ -594,6 +606,8 @@ pub mod tests {
                         frame[1] = clean[1] * 0.15 + noise(&mut seed) * 0.008;
                         frame[5] += noise(&mut seed) * 0.008;
                         frame[6] += noise(&mut seed) * 0.008;
+                        frame[7] = noise(&mut seed) * 0.2;
+                        frame[8] = noise(&mut seed) * 0.2;
                         frame
                     })
                     .collect();
@@ -603,6 +617,33 @@ pub mod tests {
             .collect();
         let (_, result) = fit_points(&dots).unwrap();
         assert!(result.model.contains("pupil"), "chose {}", result.model);
+        assert!(result.fit_error < 80.0, "fit error {} px", result.fit_error);
+    }
+
+    #[test]
+    fn a_good_gaze_network_is_preferred_over_weak_landmarks() {
+        let mut seed = 5;
+        let dots: Vec<Point> = grid()
+            .into_iter()
+            .map(|target| {
+                let clean = eye_for(target);
+                let samples: Vec<Input> = (0..25)
+                    .map(|_| {
+                        let mut frame = clean;
+                        for i in [0, 1, 5, 6] {
+                            frame[i] = clean[i] * 0.15 + noise(&mut seed) * 0.008;
+                        }
+                        frame[7] += noise(&mut seed) * 0.03;
+                        frame[8] += noise(&mut seed) * 0.03;
+                        frame
+                    })
+                    .collect();
+                let input = std::array::from_fn(|i| samples.iter().map(|s| s[i]).sum::<f64>() / 25.0);
+                Point { target, validation: false, head: false, input, samples }
+            })
+            .collect();
+        let (_, result) = fit_points(&dots).unwrap();
+        assert!(result.model.contains("gaze net"), "chose {}", result.model);
         assert!(result.fit_error < 80.0, "fit error {} px", result.fit_error);
     }
 
@@ -639,7 +680,7 @@ pub mod tests {
             let t = 1000.0 + f64::from(frame) * 33.0;
             // The eye is still travelling during the first 300 ms.
             let x = if t - 1000.0 < SETTLE_MS { 0.9 } else { 0.1 };
-            collector.push(t, [x, 0.0, 0.0, 0.0, 0.3, x, 0.0]);
+            collector.push(t, [x, 0.0, 0.0, 0.0, 0.3, x, 0.0, 0.0, 0.0]);
         }
         let (quality, point) = collector.finish();
         let point = point.unwrap();

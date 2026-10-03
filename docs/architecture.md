@@ -209,6 +209,7 @@ rule that gaze never selects is untouched.
    │
    ▼
  GazeSource            webcam: BlazeFace (only to find a face) → FaceMesh V2 with irises
+   │                           → pupil from pixels, gaze network on the eye images
    │                   replay: a recorded session            tobii: stub, cargo feature
    ▼  Reading          Features | Screen point | NoFace
  Pipeline
@@ -248,6 +249,18 @@ along the eye's own axis, so head roll does not leak in. The vertical offset
 is deliberately not divided by the lid gap: the gap changes with every
 glance up or down, the distance between the corners does not.
 
+**Three readings of the eyes.** A recorded calibration showed the mesh's
+iris landmarks moving far less than the eye does (the full width of a screen
+came to about 0.03 eye widths, against 0.005 of noise), so they are no longer
+the only source. `pupil.rs` locates the dark disc of iris and pupil in the
+frame's own pixels, inside the eyelid outline: Otsu's threshold splits dark
+from light, and a darkness-weighted centroid gives sub-pixel precision with
+no learned prior. And `webcam.rs` runs Intel's gaze-estimation-adas-0002 on
+a 60×60 crop of each eye, which returns a gaze vector; its head-pose input is
+left at zero, so it reports gaze relative to the head and the calibration's
+head terms carry the rest. All three go into the features, and the
+calibration decides which to use.
+
 **A steady crop** (`webcam.rs`). The mesh runs on a crop around the face,
 and its landmarks shift slightly with how that crop is aligned. A crop that
 followed every small movement would turn that into frame-to-frame jitter, so
@@ -265,20 +278,25 @@ and nothing wrong is ever reported with confidence.
 **Calibration** (`calibration.rs`). Each dot collects frames for its dwell
 and drops the first 300 ms (the saccade and settling). The model is a ridge
 regression per screen axis over
-`[1, x, y, x², xy, y², yaw, pitch, openness]`, where `x`, `y` are the mean
-iris offset of both eyes. A calibration cannot determine a full second-order
-polynomial in five inputs (21 terms), so head pose and openness enter
+`[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy]`, where `x`,
+`y` are the mean iris offset of both eyes, `px`, `py` the measured pupil
+offset and `gx`, `gy` the gaze network's direction. Inputs are scaled by how
+much they vary from dot to dot, but never by less than twice their noise
+within a dot. A calibration cannot determine a full second-order
+polynomial in nine inputs, so everything but the iris offset enters
 linearly; openness is there because the lids follow the eye, which makes it
-a stronger vertical cue than the iris offset. Not every term is used: eight
-candidates, from plain linear to all nine terms, each at three ridge
-strengths, are compared by leave-one-dot-out cross-validation (the head step
+a stronger vertical cue than the iris offset. Not every term is used:
+candidates built from each eye reading alone or in pairs, with or without
+head pose and lids, each at three ridge strengths, are compared by leave-one-dot-out cross-validation (the head step
 is left out a stretch at a time and scored frame by frame), and a richer
 model is taken only if it predicts left-out data at least 3% better. With
 noisy landmarks that usually means a simpler model than the data could
 nominally support, which is the point. Every usable frame is a row
 (a dot's average is used only to score it), which is what makes the **head
 step** work: one dot stays in the middle while the user turns their head, so
-the target is constant and all the variation is in the features. Sixteen
+the target is constant and all the variation is in the features (frames
+where the head is turned far beyond the poses used at the dots are dropped:
+landmarks are poor there, and nobody uses a screen that way). Sixteen
 dots and the head step are fitted; five more are only scored, and their mean
 error is the number shown to the user. The result is saved in the app data
 folder with the camera id, the screen size and a format number, and ignored

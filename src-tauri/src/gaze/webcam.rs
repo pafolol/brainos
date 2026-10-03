@@ -19,7 +19,7 @@ use ort::value::Tensor;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
 
-use super::features::{eye_width, from_landmarks, Landmark, EYE_OUTLINES, LANDMARK_COUNT};
+use super::features::{eye_centre, eye_width, from_landmarks, Landmark, EYE_OUTLINES, LANDMARK_COUNT};
 use super::pipeline::Reading;
 use super::pupil::{self, Frame};
 use super::{CameraInfo, GazeSource};
@@ -28,6 +28,7 @@ use super::{CameraInfo, GazeSource};
 const MODELS_ENV: &str = "BRAINOS_GAZE_MODELS";
 const DETECTOR_FILE: &str = "face_detector.onnx";
 const LANDMARKS_FILE: &str = "face_landmarks.onnx";
+const GAZE_FILE: &str = "gaze_estimation_adas_0002.onnx";
 
 /// The mesh sees a 256 px crop of the face, so beyond the point where the
 /// face fills that crop extra resolution buys nothing. 720p keeps the crop
@@ -38,6 +39,10 @@ const FPS: u32 = 30;
 
 const DETECTOR_SIZE: usize = 256;
 const LANDMARKS_SIZE: usize = 256;
+const GAZE_EYE_SIZE: usize = 60;
+/// The gaze network was trained on eye crops this many corner-to-corner
+/// distances wide, centred between the corners.
+const GAZE_EYE_SCALE: f32 = 1.8;
 /// BlazeFace (back model): a 16x16 grid with 2 anchors per cell, then 8x8 with 6.
 const ANCHOR_LAYERS: [(usize, usize); 2] = [(16, 2), (8, 6)];
 const MIN_DETECTION_SCORE: f32 = 0.5;
@@ -108,6 +113,7 @@ fn crop(frame: &Frame, roi: Roi, out: usize, planar: bool) -> Vec<f32> {
 pub struct Models {
     detector: Session,
     landmarks: Session,
+    gaze: Session,
     /// Anchor centres, 0-1 across the detector's input.
     anchors: Vec<[f32; 2]>,
     roi: Option<Roi>,
@@ -136,6 +142,7 @@ impl Models {
         Ok(Self {
             detector: load(&dir.join(DETECTOR_FILE))?,
             landmarks: load(&dir.join(LANDMARKS_FILE))?,
+            gaze: load(&dir.join(GAZE_FILE))?,
             anchors,
             roi: None,
         })
@@ -212,6 +219,37 @@ impl Models {
         Ok((landmarks, sigmoid(presence.first().copied().unwrap_or(f32::MIN))))
     }
 
+    /// Intel's gaze-estimation-adas-0002: both eye images in, a gaze vector
+    /// out. Returns its sideways and upward parts once normalised.
+    fn gaze(&mut self, frame: &Frame, landmarks: &[Landmark]) -> Result<[f32; 2], String> {
+        // The network wants BGR planes of raw 0-255 values.
+        let eye_image = |eye: usize| {
+            let [cx, cy] = eye_centre(landmarks, eye);
+            let rgb = crop(frame, Roi { cx, cy, size: eye_width(landmarks, eye) * GAZE_EYE_SCALE }, GAZE_EYE_SIZE, true);
+            let plane = GAZE_EYE_SIZE * GAZE_EYE_SIZE;
+            let bgr: Vec<f32> = [2, 1, 0].iter().flat_map(|&c| rgb[c * plane..(c + 1) * plane].iter().map(|v| v * 255.0)).collect();
+            Tensor::from_array(([1, 3, GAZE_EYE_SIZE, GAZE_EYE_SIZE], bgr)).map_err(|e| e.to_string())
+        };
+        // ponytail: the head pose is passed as zero, so the network reports
+        // gaze relative to the head and the calibration's own head terms
+        // account for the rest. Feeding real angles needs Intel's sign
+        // conventions verified against a reference implementation first.
+        let head = Tensor::from_array(([1, 3], vec![0.0f32; 3])).map_err(|e| e.to_string())?;
+        let outputs = self
+            .gaze
+            .run(ort::inputs![
+                // "Left" is the person's left eye, which is on the right of the image.
+                "left_eye_image" => eye_image(1)?,
+                "right_eye_image" => eye_image(0)?,
+                "head_pose_angles_yaw_pitch_roll" => head,
+            ])
+            .map_err(|e| e.to_string())?;
+        let (_, vector) = outputs["Identity"].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+        let [x, y, z] = [vector[0], vector[1], vector[2]];
+        let length = (x * x + y * y + z * z).sqrt().max(1e-6);
+        Ok([x / length, y / length])
+    }
+
     /// One frame in, one reading out. `t` is milliseconds since the source started.
     pub fn read(&mut self, frame: &Frame, t: f64) -> Result<Reading, String> {
         let Some(roi) = self.roi.or(self.detect(frame)?) else {
@@ -238,7 +276,11 @@ impl Models {
         self.roi = Some(if still { roi } else { around_face });
         // The mesh says where each eye is; the pixels say where it is looking.
         let pupils = [0, 1].map(|eye| pupil::locate(frame, &landmarks, &EYE_OUTLINES[eye], eye_width(&landmarks, eye)));
-        Ok(from_landmarks(&landmarks, presence, t, pupils).map_or(Reading::NoFace, Reading::Features))
+        let Some(mut features) = from_landmarks(&landmarks, presence, t, pupils) else {
+            return Ok(Reading::NoFace);
+        };
+        features.gaze = self.gaze(frame, &landmarks)?;
+        Ok(Reading::Features(features))
     }
 }
 

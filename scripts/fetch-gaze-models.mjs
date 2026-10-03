@@ -6,6 +6,7 @@
 //
 //   npm run models
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,8 +16,21 @@ const target = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", 
 const LANDMARKS = "https://huggingface.co/senty-au/face_landmarks_detector-ONNX/resolve/337d58218b5b1cc597ca3c67360880b920f6ce7b";
 const DETECTOR = "https://huggingface.co/Heliosoph/mediapipe-face-onnx/resolve/40558a441d87663a533137cefb838e853ef491da";
 
-/** Both are ONNX exports of Google's MediaPipe models, Apache-2.0. */
+const GAZE = "https://s3.ap-northeast-2.wasabisys.com/pinto-model-zoo/091_gaze-estimation-adas-0002";
+
+/**
+ * ONNX exports of Google's MediaPipe models and of Intel's
+ * gaze-estimation-adas-0002, all Apache-2.0.
+ */
 const MODELS = [
+  {
+    // Intel OpenVINO gaze estimation: two eye images in, a gaze vector out.
+    // Published as a .tar.gz holding this one file.
+    file: "gaze_estimation_adas_0002.onnx",
+    url: `${GAZE}/resources_new_onnx_only.tar.gz`,
+    archive: true,
+    sha256: "f8f13707401547c7c5e146ba22da1bd6ada00f47ebf347be6d97c5acfaf4c2bd",
+  },
   {
     // FaceMesh V2: 478 landmarks, the last ten being the irises.
     file: "face_landmarks.onnx",
@@ -38,6 +52,18 @@ const MODELS = [
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+/** Pulls one file out of a .tar.gz: tar is 512-byte headers followed by the data. */
+function fromTarGz(archive, name) {
+  const tar = gunzipSync(archive);
+  for (let offset = 0; offset + 512 <= tar.length; ) {
+    const entry = tar.subarray(offset, offset + 100).toString().replace(/\0.*$/, "");
+    const size = parseInt(tar.subarray(offset + 124, offset + 136).toString(), 8) || 0;
+    if (entry.split("/").pop() === name) return tar.subarray(offset + 512, offset + 512 + size);
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  throw new Error(`${name} is not in the archive`);
+}
+
 await mkdir(target, { recursive: true });
 for (const model of MODELS) {
   const path = join(target, model.file);
@@ -48,7 +74,8 @@ for (const model of MODELS) {
   }
   const response = await fetch(model.url);
   if (!response.ok) throw new Error(`${model.file}: ${response.status} ${response.statusText}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const downloaded = Buffer.from(await response.arrayBuffer());
+  const bytes = model.archive ? fromTarGz(downloaded, model.file) : downloaded;
   if (sha256(bytes) !== model.sha256) throw new Error(`${model.file}: checksum mismatch, refusing to use it`);
   await writeFile(path, bytes);
   console.log(`fetched  ${model.file} (${(bytes.length / 1e6).toFixed(1)} MB)`);

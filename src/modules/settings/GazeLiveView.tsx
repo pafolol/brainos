@@ -45,7 +45,7 @@ function Eye({
 function Meter({ label, value, text }: { label: string; value: number; text: string }) {
   return (
     <div className="flex items-center gap-3 text-[0.92rem]">
-      <span className="w-[5.5rem] text-muted">{label}</span>
+      <span className="w-[7.5rem] text-muted">{label}</span>
       <span className="relative h-1.5 w-[9rem] rounded-full bg-panel-strong">
         <span className="absolute left-1/2 top-0 h-full w-px bg-line-strong" />
         <span
@@ -96,6 +96,8 @@ export function GazeLiveView() {
         />
       </svg>
       <div className="flex flex-none flex-col gap-2">
+        <Meter label="Gaze left/right" value={0.5 - (features?.gaze[0] ?? 0) * 1.5} text={(features ? -features.gaze[0] : 0).toFixed(2)} />
+        <Meter label="Gaze up/down" value={0.5 - (features?.gaze[1] ?? 0) * 1.5} text={(features?.gaze[1] ?? 0).toFixed(2)} />
         <Meter label="Head turn" value={0.5 - (features?.yaw ?? 0) * 2} text={(features ? -features.yaw : 0).toFixed(2)} />
         <Meter label="Head nod" value={0.5 + (features?.pitch ?? 0) * 2} text={(features?.pitch ?? 0).toFixed(2)} />
         <Meter label="Eyes open" value={(features?.openness ?? 0) / (OPEN_REFERENCE * 1.5)} text={(features?.openness ?? 0).toFixed(2)} />

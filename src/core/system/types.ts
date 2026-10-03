@@ -53,6 +53,8 @@ export interface GazeFeatures {
   /** The same offsets for the pupil measured from the pixels. */
   pupilL: [number, number];
   pupilR: [number, number];
+  /** The gaze network's direction: sideways and upward parts of a unit vector. */
+  gaze: [number, number];
   yaw: number;
   pitch: number;
   /** Lid gap / eye width. */

@@ -269,7 +269,19 @@ pub mod tests {
 
     pub fn looking_at(screen: [f64; 2], openness: f32) -> Features {
         let [x, y, yaw, pitch, ..] = eye_for(screen).map(|v| v as f32);
-        Features { iris_l: [x, y], iris_r: [x, y], pupil_l: [x, y], pupil_r: [x, y], yaw, pitch, openness, score: 0.95, t: 0.0 }
+        let [.., gx, gy] = eye_for(screen).map(|v| v as f32);
+        Features {
+            iris_l: [x, y],
+            iris_r: [x, y],
+            pupil_l: [x, y],
+            pupil_r: [x, y],
+            gaze: [gx, gy],
+            yaw,
+            pitch,
+            openness,
+            score: 0.95,
+            t: 0.0,
+        }
     }
 
     pub fn model() -> Model {
