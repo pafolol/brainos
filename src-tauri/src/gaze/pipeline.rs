@@ -268,14 +268,14 @@ pub mod tests {
     const SCREEN: Viewport = Viewport { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 };
 
     pub fn looking_at(screen: [f64; 2], openness: f32) -> Features {
-        let [x, y, yaw, pitch, ..] = eye_for(screen).map(|v| v as f32);
-        let [.., gx, gy] = eye_for(screen).map(|v| v as f32);
+        let [x, y, yaw, pitch, _, _, _, gx, gy, fx, fy] = eye_for(screen).map(|v| v as f32);
         Features {
             iris_l: [x, y],
             iris_r: [x, y],
             pupil_l: [x, y],
             pupil_r: [x, y],
             gaze: [gx, gy],
+            face_gaze: [fx, fy],
             yaw,
             pitch,
             openness,

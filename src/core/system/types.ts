@@ -55,6 +55,8 @@ export interface GazeFeatures {
   pupilR: [number, number];
   /** The gaze network's direction: sideways and upward parts of a unit vector. */
   gaze: [number, number];
+  /** The face gaze network's yaw and pitch, radians, relative to the camera. */
+  faceGaze: [number, number];
   yaw: number;
   pitch: number;
   /** Lid gap / eye width. */

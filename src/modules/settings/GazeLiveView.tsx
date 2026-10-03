@@ -98,6 +98,8 @@ export function GazeLiveView() {
       <div className="flex flex-none flex-col gap-2">
         <Meter label="Gaze left/right" value={0.5 - (features?.gaze[0] ?? 0) * 1.5} text={(features ? -features.gaze[0] : 0).toFixed(2)} />
         <Meter label="Gaze up/down" value={0.5 - (features?.gaze[1] ?? 0) * 1.5} text={(features?.gaze[1] ?? 0).toFixed(2)} />
+        <Meter label="Face gaze left/right" value={0.5 - (features?.faceGaze[0] ?? 0)} text={(features ? -features.faceGaze[0] : 0).toFixed(2)} />
+        <Meter label="Face gaze up/down" value={0.5 - (features?.faceGaze[1] ?? 0)} text={(features?.faceGaze[1] ?? 0).toFixed(2)} />
         <Meter label="Head turn" value={0.5 - (features?.yaw ?? 0) * 2} text={(features ? -features.yaw : 0).toFixed(2)} />
         <Meter label="Head nod" value={0.5 + (features?.pitch ?? 0) * 2} text={(features?.pitch ?? 0).toFixed(2)} />
         <Meter label="Eyes open" value={(features?.openness ?? 0) / (OPEN_REFERENCE * 1.5)} text={(features?.openness ?? 0).toFixed(2)} />

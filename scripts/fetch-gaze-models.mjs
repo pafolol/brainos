@@ -18,11 +18,21 @@ const DETECTOR = "https://huggingface.co/Heliosoph/mediapipe-face-onnx/resolve/4
 
 const GAZE = "https://s3.ap-northeast-2.wasabisys.com/pinto-model-zoo/091_gaze-estimation-adas-0002";
 
+// A release asset, not a commit: the checksum is what pins it.
+const FACE_GAZE = "https://github.com/yakhyo/gaze-estimation/releases/download/weights";
+
 /**
  * ONNX exports of Google's MediaPipe models and of Intel's
- * gaze-estimation-adas-0002, all Apache-2.0.
+ * gaze-estimation-adas-0002, all Apache-2.0, and a MobileOne gaze network
+ * (MIT code) trained on Gaze360, whose data is licensed for research only.
  */
 const MODELS = [
+  {
+    // Full-face gaze: a 448x448 face in, yaw and pitch out.
+    file: "mobileone_s0_gaze.onnx",
+    url: `${FACE_GAZE}/mobileone_s0_gaze.onnx`,
+    sha256: "8b4fdc4e3da44733c9a82e7776b411e4a39f94e8e285aee0fc85a548a55f7d9f",
+  },
   {
     // Intel OpenVINO gaze estimation: two eye images in, a gaze vector out.
     // Published as a .tar.gz holding this one file.

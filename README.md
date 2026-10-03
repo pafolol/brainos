@@ -23,7 +23,7 @@ Requirements: Node 20+, Rust (stable), and the
 
 ```bash
 npm install
-npm run models       # eye-tracking models (13 MB), needed for the webcam source
+npm run models       # eye-tracking models (18 MB), needed for the webcam source
 npm run app          # desktop app (tauri dev); starts windowed in dev builds
 ```
 
@@ -304,7 +304,7 @@ Whatever the source, gaze only sets the gaze target. It never selects.
 Below the Calibrate button, **Live view** shows what the tracker sees in
 real time, before any calibration: both irises moving inside the eyes (the
 disc is the mesh's iris, the white ring the pupil measured from the pixels),
-the lids closing on a blink, the gaze network's direction, the head pose and
+the lids closing on a blink, both gaze networks' directions, the head pose and
 the face score. If the irises
 there do not follow your eyes, no calibration will help: fix the light or
 the camera position first.
@@ -318,11 +318,13 @@ calibration only covers that part of the screen.
 How it works: the Rust side captures 1280×720 at 30 fps on its own thread,
 finds the face (MediaPipe BlazeFace) and reads 478 landmarks including the
 irises (MediaPipe FaceMesh V2) with ONNX Runtime. From those it takes three
-independent readings of where the eyes point: the mesh's iris position
+readings of the eyes themselves: the mesh's iris position
 within each eye; the pupil measured directly in the frame's pixels inside
 the eyelid outline; and the output of a pretrained gaze network (Intel
-gaze-estimation-adas-0002) run on the two eye images. Head yaw and pitch and
-eye openness complete the frame's features. A
+gaze-estimation-adas-0002) run on the two eye images. A fourth reading
+comes from a network that looks at the whole face (MobileOne-S0 trained on
+Gaze360) and returns the gaze direction relative to the camera, head
+included. Head yaw and pitch and eye openness complete the frame's features. A
 ridge regression fitted during calibration turns those into a screen point,
 which is filtered, mapped into the window and sent to the webview as a
 `brainos://gaze` event. While you use BrainOS, every target you select with
@@ -333,7 +335,7 @@ Landmarks are noisy: the whole screen corresponds to about a fifth of an eye
 width of iris travel, so a hundredth of an eye width of error is a few
 percent of the screen. Three things work against that. Each frame's
 landmarks are averaged over three slightly shifted crops. The calibration
-chooses its own model by cross-validation (which of the three eye readings
+chooses its own model by cross-validation (which of the four readings
 to trust, linear or quadratic, with or without head pose and lids), so noise
 is not fitted as if it were signal and a reading that does not work for this
 face, camera or light is simply not used. And
@@ -347,11 +349,14 @@ raw session (features per frame, no images) is saved next to the
 calibration as `gaze-calibration-session.json`, for tuning. Blinks and a lost face drop the confidence to zero
 rather than moving the point. Details: [docs/architecture.md](docs/architecture.md#native-eye-tracking).
 
-**Models.** `npm run models` downloads four files into
+**Models.** `npm run models` downloads five files into
 `src-tauri/resources/models/` (git-ignored, bundled with the app), each
 checked against its SHA-256. They are ONNX exports of Google's MediaPipe
 face detector and face mesh and of Intel's gaze-estimation-adas-0002, all
-Apache-2.0; see the README in that folder. ONNX Runtime is linked statically into the app, so there is no
+Apache-2.0, and a full-face gaze network from yakhyo/gaze-estimation. That
+last one was trained on Gaze360, whose data is licensed for non-commercial
+research only, so builds that include it are for research and demos, not
+for commercial use; see the README in that folder. ONNX Runtime is linked statically into the app, so there is no
 runtime library to ship; the first build downloads it.
 
 **Camera permission.**

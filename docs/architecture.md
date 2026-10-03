@@ -209,7 +209,7 @@ rule that gaze never selects is untouched.
    │
    ▼
  GazeSource            webcam: BlazeFace (only to find a face) → FaceMesh V2 with irises
-   │                           → pupil from pixels, gaze network on the eye images
+   │                           → pupil from pixels, gaze networks on the eye images and the face
    │                   replay: a recorded session            tobii: stub, cargo feature
    ▼  Reading          Features | Screen point | NoFace
  Pipeline
@@ -261,6 +261,18 @@ left at zero, so it reports gaze relative to the head and the calibration's
 head terms carry the rest. All three go into the features, and the
 calibration decides which to use.
 
+**A reading of the whole face.** A second recorded calibration showed none
+of the three predicting the horizontal position to better than about 450 px
+on a 3840 px screen, and the head sitting differently at the validation dots
+than at the fitted ones, which readings taken relative to the head cannot
+allow for. So `webcam.rs` also runs a gaze network on a 448×448 crop of the
+face (MobileOne-S0 trained on Gaze360, from yakhyo/gaze-estimation). It
+scores 90 directions 4° apart for yaw and for pitch; the answer is the
+score-weighted average, which is finer than the steps. Because it sees the
+head and the eyes together, its direction is relative to the camera. Its
+training data is licensed for research only; see
+`src-tauri/resources/models/README.md`.
+
 **A steady crop** (`webcam.rs`). The mesh runs on a crop around the face,
 and its landmarks shift slightly with how that crop is aligned. A crop that
 followed every small movement would turn that into frame-to-frame jitter, so
@@ -278,15 +290,16 @@ and nothing wrong is ever reported with confidence.
 **Calibration** (`calibration.rs`). Each dot collects frames for its dwell
 and drops the first 300 ms (the saccade and settling). The model is a ridge
 regression per screen axis over
-`[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy]`, where `x`,
-`y` are the mean iris offset of both eyes, `px`, `py` the measured pupil
-offset and `gx`, `gy` the gaze network's direction. Inputs are scaled by how
+`[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy, fx, fy]`, where
+`x`, `y` are the mean iris offset of both eyes, `px`, `py` the measured pupil
+offset, `gx`, `gy` the eye gaze network's direction and `fx`, `fy` the face
+gaze network's yaw and pitch. Inputs are scaled by how
 much they vary from dot to dot, but never by less than twice their noise
 within a dot. A calibration cannot determine a full second-order
-polynomial in nine inputs, so everything but the iris offset enters
+polynomial in eleven inputs, so everything but the iris offset enters
 linearly; openness is there because the lids follow the eye, which makes it
 a stronger vertical cue than the iris offset. Not every term is used:
-candidates built from each eye reading alone or in pairs, with or without
+candidates built from each reading alone or in pairs, with or without
 head pose and lids, each at three ridge strengths, are compared by leave-one-dot-out cross-validation (the head step
 is left out a stretch at a time and scored frame by frame), and a richer
 model is taken only if it predicts left-out data at least 3% better. With

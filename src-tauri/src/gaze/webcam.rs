@@ -29,6 +29,7 @@ const MODELS_ENV: &str = "BRAINOS_GAZE_MODELS";
 const DETECTOR_FILE: &str = "face_detector.onnx";
 const LANDMARKS_FILE: &str = "face_landmarks.onnx";
 const GAZE_FILE: &str = "gaze_estimation_adas_0002.onnx";
+const FACE_GAZE_FILE: &str = "mobileone_s0_gaze.onnx";
 
 /// The mesh sees a 256 px crop of the face, so beyond the point where the
 /// face fills that crop extra resolution buys nothing. 720p keeps the crop
@@ -43,6 +44,14 @@ const GAZE_EYE_SIZE: usize = 60;
 /// The gaze network was trained on eye crops this many corner-to-corner
 /// distances wide, centred between the corners.
 const GAZE_EYE_SCALE: f32 = 1.8;
+/// The full-face gaze network looks at the whole face at this size.
+const FACE_GAZE_SIZE: usize = 448;
+/// It answers with a score for each of 90 directions, 4 degrees apart, from -180.
+const FACE_GAZE_BINS: usize = 90;
+const FACE_GAZE_BIN_DEGREES: f32 = 4.0;
+/// What its training images were normalised with (ImageNet's mean and spread).
+const FACE_GAZE_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+const FACE_GAZE_STD: [f32; 3] = [0.229, 0.224, 0.225];
 /// BlazeFace (back model): a 16x16 grid with 2 anchors per cell, then 8x8 with 6.
 const ANCHOR_LAYERS: [(usize, usize); 2] = [(16, 2), (8, 6)];
 const MIN_DETECTION_SCORE: f32 = 0.5;
@@ -109,11 +118,26 @@ fn crop(frame: &Frame, roi: Roi, out: usize, planar: bool) -> Vec<f32> {
     pixels
 }
 
-/// The two networks, and nothing about cameras: an image file works as well.
+/// Turns one angle's scores into the angle, in radians: the average of the
+/// directions, each weighted by how likely the network thinks it is. Finer
+/// than the 4 degree steps, because neighbouring directions share the weight.
+fn expected_angle(scores: &[f32]) -> f32 {
+    let top = scores.iter().copied().fold(f32::MIN, f32::max);
+    let (mut sum, mut total) = (0.0, 0.0);
+    for (bin, score) in scores.iter().enumerate() {
+        let weight = (score - top).exp();
+        sum += weight * bin as f32;
+        total += weight;
+    }
+    (sum / total * FACE_GAZE_BIN_DEGREES - 180.0).to_radians()
+}
+
+/// The networks, and nothing about cameras: an image file works as well.
 pub struct Models {
     detector: Session,
     landmarks: Session,
     gaze: Session,
+    face_gaze: Session,
     /// Anchor centres, 0-1 across the detector's input.
     anchors: Vec<[f32; 2]>,
     roi: Option<Roi>,
@@ -143,6 +167,7 @@ impl Models {
             detector: load(&dir.join(DETECTOR_FILE))?,
             landmarks: load(&dir.join(LANDMARKS_FILE))?,
             gaze: load(&dir.join(GAZE_FILE))?,
+            face_gaze: load(&dir.join(FACE_GAZE_FILE))?,
             anchors,
             roi: None,
         })
@@ -250,6 +275,28 @@ impl Models {
         Ok([x / length, y / length])
     }
 
+    /// A gaze network trained on Gaze360 that looks at the whole face, so it
+    /// sees the head and the eyes together. Returns yaw and pitch in radians,
+    /// relative to the camera.
+    fn face_gaze(&mut self, frame: &Frame, face: Roi) -> Result<[f32; 2], String> {
+        let mut pixels = crop(frame, face, FACE_GAZE_SIZE, true);
+        let plane = FACE_GAZE_SIZE * FACE_GAZE_SIZE;
+        for (channel, values) in pixels.chunks_mut(plane).enumerate() {
+            values.iter_mut().for_each(|v| *v = (*v - FACE_GAZE_MEAN[channel]) / FACE_GAZE_STD[channel]);
+        }
+        let input = Tensor::from_array(([1, 3, FACE_GAZE_SIZE, FACE_GAZE_SIZE], pixels)).map_err(|e| e.to_string())?;
+        let outputs = self.face_gaze.run(ort::inputs!["input" => input]).map_err(|e| e.to_string())?;
+        let mut angles = [0.0; 2];
+        for (angle, name) in angles.iter_mut().zip(["yaw", "pitch"]) {
+            let (_, scores) = outputs[name].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+            if scores.len() != FACE_GAZE_BINS {
+                return Err("The face gaze model returned an unexpected shape".into());
+            }
+            *angle = expected_angle(scores);
+        }
+        Ok(angles)
+    }
+
     /// One frame in, one reading out. `t` is milliseconds since the source started.
     pub fn read(&mut self, frame: &Frame, t: f64) -> Result<Reading, String> {
         let Some(roi) = self.roi.or(self.detect(frame)?) else {
@@ -280,6 +327,8 @@ impl Models {
             return Ok(Reading::NoFace);
         };
         features.gaze = self.gaze(frame, &landmarks)?;
+        // The face itself, without the margin the mesh wants around it.
+        features.face_gaze = self.face_gaze(frame, Roi { size: around_face.size / ROI_SCALE, ..around_face })?;
         Ok(Reading::Features(features))
     }
 }
@@ -392,6 +441,17 @@ impl Drop for WebcamSource {
 mod tests {
     use super::*;
 
+    #[test]
+    fn scores_become_an_angle_between_the_steps() {
+        // All the weight on direction 45 is straight ahead: 45 x 4 - 180.
+        let mut scores = [-50.0f32; FACE_GAZE_BINS];
+        scores[45] = 10.0;
+        assert!(expected_angle(&scores).abs() < 1e-4);
+        // Shared equally with the next direction: halfway, 2 degrees.
+        scores[46] = 10.0;
+        assert!((expected_angle(&scores).to_degrees() - 2.0).abs() < 1e-3);
+    }
+
     /// Binary PPM (P6, 8-bit): the one image format that needs no decoder.
     fn read_ppm(path: &Path) -> (Vec<u8>, usize, usize) {
         let bytes = std::fs::read(path).expect("test image");
@@ -435,6 +495,8 @@ mod tests {
             assert!(features.score > 0.9);
             assert!(features.openness > 0.1 && features.openness < 0.6);
             assert!(features.iris_l[0].abs() < 0.3 && features.iris_r[0].abs() < 0.3);
+            // Looking roughly at the camera, not off to one side.
+            assert!(features.face_gaze.iter().all(|angle| angle.to_degrees().abs() < 30.0));
             passes.push(features);
         }
         let started = Instant::now();
