@@ -254,6 +254,7 @@ function WebcamRows({ camera }: { camera: string }) {
     void system.gazeListCameras().then(setCameras);
   }, []);
 
+  const running = status.state === "tracking" || status.state === "no-face" || status.state === "uncalibrated";
   // An empty setting means "the first camera".
   const index = Math.max(0, cameras.findIndex((c) => c.id === camera));
   const step = (by: number) => {
@@ -267,15 +268,22 @@ function WebcamRows({ camera }: { camera: string }) {
         id="settings.eye.camera"
         label="Camera"
         description="Recalibrate after changing it"
-        value={cameras[index]?.name ?? "none found"}
+        value={cameras[index]?.name ?? "none"}
         onDecrease={() => step(-1)}
         onIncrease={() => step(1)}
       />
       <div className="row justify-between !py-3">
         <span>
-          <span className="block text-[1.1rem] font-semibold text-text">Status</span>
+          <span className="block text-[1.1rem] font-semibold text-text">Calibration</span>
           <span className="block text-[0.92rem] text-muted">{describeGaze(status).detail}</span>
         </span>
+        <FocusButton
+          id="settings.eye.calibrate"
+          label="Calibrate"
+          disabled={!running}
+          onSelect={() => useShell.setState({ calibrating: true })}
+          className="!min-h-[2.8rem]"
+        />
       </div>
     </>
   );
@@ -296,7 +304,7 @@ function EyeTracking() {
       <ChoiceRow<GazeSource>
         id="settings.eye.source"
         label="Source"
-        description="Webcam needs no extra hardware. External trackers connect over the socket. Pointer is a simulator."
+        description="A webcam, a tracker in another program, or the pointer as a simulator"
         value={eye.source}
         options={[
           { value: "webcam", label: "Webcam" },

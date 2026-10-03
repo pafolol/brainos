@@ -88,8 +88,8 @@ const tauriSystem: SystemBridge = {
   },
   gazeStatus: () => native<GazeStatus>("gaze_status", undefined, GAZE_OFF),
   gazeCalibrationBegin: () => native<GazeViewport | null>("gaze_calibration_begin", undefined, null),
-  gazeCalibrationPoint: (x, y, validation) =>
-    native<GazePointQuality | null>("gaze_calibration_point", { x, y, validation }, null),
+  gazeCalibrationPoint: (x, y, validation, durationMs) =>
+    native<GazePointQuality | null>("gaze_calibration_point", { x, y, validation, durationMs }, null),
   gazeCalibrationFinish: () =>
     invoke<GazeCalibrationResult>("gaze_calibration_finish").catch((error) => ({ error: String(error) })),
   gazeCalibrationClear: async () => {

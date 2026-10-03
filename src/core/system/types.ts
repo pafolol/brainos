@@ -110,8 +110,8 @@ export interface SystemBridge {
   gazeStatus(): Promise<GazeStatus>;
   /** Starts a calibration run; `null` when tracking is not running. */
   gazeCalibrationBegin(): Promise<GazeViewport | null>;
-  /** Collects while the user looks at a screen pixel; resolves after the dwell. */
-  gazeCalibrationPoint(x: number, y: number, validation: boolean): Promise<GazePointQuality | null>;
+  /** Collects for `durationMs` while the user looks at a screen pixel, then resolves. */
+  gazeCalibrationPoint(x: number, y: number, validation: boolean, durationMs: number): Promise<GazePointQuality | null>;
   /** Fits, applies and saves the calibration. */
   gazeCalibrationFinish(): Promise<GazeCalibrationResult | { error: string }>;
   gazeCalibrationClear(): Promise<void>;
