@@ -1,0 +1,39 @@
+import { create } from "zustand";
+import { EMPTY_SESSION, type SessionState } from "../core/agent/sessionState";
+import type { AgentAvailability, AgentProject, AgentSessionInfo, FileChange } from "../core/agent/types";
+
+/** Everything the Code module shows about the agent. Written by AgentController only. */
+export interface AgentStore {
+  agentName: string;
+  /** null until the first connection attempt has finished. */
+  availability: AgentAvailability | null;
+  connecting: boolean;
+  projectsRoot: string;
+  projects: AgentProject[];
+  project: AgentProject | null;
+  sessions: AgentSessionInfo[];
+  session: SessionState;
+  /** Full diffs for the files the session has changed. */
+  diffs: FileChange[];
+  /** The project's page, for the preview pane. */
+  previewHtml: string | null;
+  /** Bumped whenever the preview content was re-read. */
+  previewVersion: number;
+  /** How to run this project's tests, if it has any. */
+  testCommand: string | null;
+}
+
+export const useAgentStore = create<AgentStore>(() => ({
+  agentName: "",
+  availability: null,
+  connecting: false,
+  projectsRoot: "",
+  projects: [],
+  project: null,
+  sessions: [],
+  session: EMPTY_SESSION,
+  diffs: [],
+  previewHtml: null,
+  previewVersion: 0,
+  testCommand: null,
+}));

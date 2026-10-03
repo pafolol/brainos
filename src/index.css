@@ -1,0 +1,578 @@
+@import "tailwindcss";
+@import "@fontsource-variable/unbounded";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/jetbrains-mono";
+
+/* ---------------------------------------------------------------------------
+   Tokens
+   Each input channel has one colour, used everywhere that channel appears:
+   focus ring, gaze ring, stimulus flash, Brain module, developer overlay.
+--------------------------------------------------------------------------- */
+:root {
+  --ink: #06070c;
+  --ink-raised: #0d0f18;
+  --ink-high: #151826;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --panel: rgba(255, 255, 255, 0.04);
+  --panel-strong: rgba(255, 255, 255, 0.075);
+  --text: #eef0f8;
+  --muted: #9097ad;
+  --faint: #5b6178;
+
+  --focus: #8b9cff;
+  --stim: #fff1cf;
+
+  --sig-p300: #ffc46b;
+  --sig-gaze: #5ce6d0;
+  --sig-keyboard: #8b9cff;
+  --sig-mouse: #c4a8ff;
+  --sig-controller: #7bdc96;
+  --sig-websocket: #ff8fa3;
+  --sig-demo: #e8eaf2;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1.2);
+}
+
+:root[data-theme="aurora"] {
+  --focus: #5ce6d0;
+  --ink: #050a0b;
+  --ink-raised: #0b1315;
+  --ink-high: #121e21;
+}
+
+:root[data-theme="ember"] {
+  --focus: #ff9d7a;
+  --ink: #0a0706;
+  --ink-raised: #15100e;
+  --ink-high: #201815;
+}
+
+@theme inline {
+  --font-display: "Unbounded Variable", "Figtree Variable", system-ui, sans-serif;
+  --font-sans: "Figtree Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Menlo, monospace;
+
+  --color-ink: var(--ink);
+  --color-ink-raised: var(--ink-raised);
+  --color-ink-high: var(--ink-high);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-panel: var(--panel);
+  --color-panel-strong: var(--panel-strong);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-focus: var(--focus);
+  --color-p300: var(--sig-p300);
+  --color-gaze: var(--sig-gaze);
+}
+
+/* ---------------------------------------------------------------------------
+   Base. The whole interface is sized in rem, and 1rem tracks the window, so
+   BrainOS scales like a console UI rather than reflowing like a web page:
+   16px at 1920x1080, bounded by whichever axis is tighter.
+--------------------------------------------------------------------------- */
+html {
+  font-size: clamp(9px, min(0.8334vw, 1.4815vh), 32px);
+  background: var(--ink);
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+::-webkit-scrollbar {
+  width: 0.4rem;
+  height: 0.4rem;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 1rem;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* ---------------------------------------------------------------------------
+   Focus targets. Five independent states, five independent treatments:
+     focused    ring + lift in the theme colour
+     hovered    faint lightening
+     gazed      teal outline, offset from the element
+     selected   quick press-in
+     stimulated warm full-surface flash (written straight to the DOM)
+--------------------------------------------------------------------------- */
+.fx {
+  position: relative;
+  outline: 2px solid transparent;
+  outline-offset: 0.3rem;
+  transition:
+    outline-color 180ms ease,
+    transform 220ms var(--ease-spring);
+}
+
+.fx::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--stim);
+  box-shadow: 0 0 2.5rem 0.2rem color-mix(in srgb, var(--sig-p300) 70%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  /* Slow decay only; the onset must be instant for P300 timing. */
+  transition: opacity 140ms ease-out;
+  z-index: 5;
+}
+
+.fx[data-stimulated="true"]::after {
+  opacity: 0.86;
+  transition: none;
+}
+
+.fx[data-gazed="true"] {
+  outline-color: color-mix(in srgb, var(--sig-gaze) 75%, transparent);
+}
+
+.fx[data-selected="true"] {
+  transform: scale(0.965);
+  transition-duration: 70ms;
+}
+
+.fx[data-disabled="true"] {
+  opacity: 0.4;
+}
+
+/* Default look for ordinary controls (buttons, rows, chips). */
+.fx-ring {
+  box-shadow: 0 0 0 0 transparent;
+  transition:
+    outline-color 180ms ease,
+    transform 220ms var(--ease-spring),
+    box-shadow 200ms ease,
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease;
+}
+
+.fx-ring[data-hovered="true"] {
+  background-color: var(--panel-strong);
+}
+
+.fx-ring[data-focused="true"] {
+  transform: scale(1.035);
+  border-color: color-mix(in srgb, var(--focus) 80%, white);
+  background-color: color-mix(in srgb, var(--focus) 16%, var(--ink-high));
+  box-shadow:
+    0 0 0 0.12rem var(--focus),
+    0 0.6rem 2.2rem -0.5rem color-mix(in srgb, var(--focus) 75%, transparent);
+  color: var(--text);
+  z-index: 2;
+}
+
+.fx-ring[data-focused="true"][data-selected="true"] {
+  transform: scale(0.985);
+}
+
+/* ---------------------------------------------------------------------------
+   Controls
+--------------------------------------------------------------------------- */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1.5rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 3.4rem;
+  padding: 0 1.3rem;
+  border-radius: 1rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 1.05rem;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.btn svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
+}
+
+.btn[data-active="true"] {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--focus) 55%, transparent);
+  background: color-mix(in srgb, var(--focus) 14%, transparent);
+}
+
+.btn-lg {
+  min-height: 4.4rem;
+  padding: 0 1.7rem;
+  font-size: 1.2rem;
+  border-radius: 1.25rem;
+}
+
+.btn-block {
+  display: flex;
+  width: 100%;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 3.6rem;
+  padding: 0.5rem 1.1rem;
+  border-radius: 1rem;
+  border: 1px solid transparent;
+  color: var(--muted);
+}
+
+.row[data-active="true"] {
+  color: var(--text);
+  background: var(--panel-strong);
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.9rem;
+  height: 1.9rem;
+  padding: 0 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.caret {
+  display: inline-block;
+  width: 0.55em;
+  height: 1.15em;
+  margin-left: 0.1em;
+  vertical-align: text-bottom;
+  background: var(--focus);
+  animation: caret 1s steps(2, start) infinite;
+}
+
+@keyframes caret {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Home tiles
+--------------------------------------------------------------------------- */
+.tile {
+  --accent: var(--focus);
+  width: 24rem;
+  height: 16.5rem;
+  border-radius: 2.1rem;
+  transition:
+    outline-color 180ms ease,
+    transform 300ms var(--ease-spring);
+  will-change: transform;
+}
+
+.tile-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 0.16rem color-mix(in srgb, var(--accent) 85%, white),
+    0 1.6rem 4.5rem -0.6rem color-mix(in srgb, var(--accent) 70%, transparent),
+    0 0 6rem 0.4rem color-mix(in srgb, var(--accent) 28%, transparent);
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.tile-body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 62%),
+    linear-gradient(160deg, #141724, #0b0d15 70%);
+  box-shadow: 0 1rem 2.4rem -1.2rem rgba(0, 0, 0, 0.9);
+}
+
+.tile-art {
+  position: absolute;
+  inset: 0;
+  color: var(--accent);
+  opacity: 0.34;
+  transition:
+    opacity 300ms ease,
+    transform 600ms var(--ease-out);
+}
+
+/* A brand logo used as artwork: recoloured to the tile's accent. */
+.tile-logo {
+  position: absolute;
+  right: 2rem;
+  top: 50%;
+  width: 10.5rem;
+  height: 10.5rem;
+  transform: translateY(-58%);
+}
+
+.tile-logo svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  filter: drop-shadow(0 0 1.6rem color-mix(in srgb, currentColor 55%, transparent));
+}
+
+.logo-icon {
+  display: contents;
+}
+
+.logo-icon svg {
+  fill: currentColor;
+}
+
+/* Full-colour logos: no tint, and shown at full strength rather than dimmed
+   like the tinted artwork. */
+.tile-logo[data-original] svg,
+.logo-icon[data-original] svg {
+  fill: #000;
+}
+
+.tile-art:has(.tile-logo[data-original]) {
+  opacity: 0.88;
+}
+
+.tile[data-focused="true"] .tile-art:has(.tile-logo[data-original]) {
+  opacity: 1;
+}
+
+.tile-sheen {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(90% 80% at 15% 0%, color-mix(in srgb, var(--accent) 42%, transparent), transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 38%);
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.tile[data-hovered="true"] .tile-sheen {
+  opacity: 0.45;
+}
+
+.tile[data-focused="true"] {
+  transform: translateY(-0.5rem) scale(1.07);
+  z-index: 3;
+}
+.tile[data-focused="true"] .tile-glow,
+.tile[data-focused="true"] .tile-sheen {
+  opacity: 1;
+}
+.tile[data-focused="true"] .tile-art {
+  opacity: 0.6;
+  transform: scale(1.06);
+}
+.tile[data-focused="true"][data-selected="true"] {
+  transform: translateY(-0.2rem) scale(1.02);
+  transition-duration: 90ms;
+}
+
+/* ---------------------------------------------------------------------------
+   Ambient light: one soft field that travels to the focused tile and takes
+   its colour. Registered so the colour itself can transition.
+--------------------------------------------------------------------------- */
+@property --ambient {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8b9cff;
+}
+
+.ambient-field {
+  position: absolute;
+  left: -45rem;
+  top: -45rem;
+  width: 90rem;
+  height: 90rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ambient) 30%, transparent), transparent 62%);
+  transition:
+    --ambient 700ms ease,
+    transform 900ms var(--ease-out);
+  will-change: transform;
+}
+
+.dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.4px);
+  background-size: 2.2rem 2.2rem;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, black 20%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, black 20%, transparent 80%);
+}
+
+/* ---------------------------------------------------------------------------
+   Contextual action slots: the four-target surface a P300 will drive.
+--------------------------------------------------------------------------- */
+.context-slot {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: 14.5rem;
+  height: 4.1rem;
+  padding: 0 1rem;
+  border-radius: 1.2rem;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--ink-high) 90%, transparent);
+  backdrop-filter: blur(14px);
+  color: var(--text);
+  font-size: 1.1rem;
+  font-weight: 650;
+  box-shadow: 0 1rem 2.4rem -1.2rem rgba(0, 0, 0, 0.9);
+}
+
+.context-slot-key {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.55rem;
+  background: var(--panel-strong);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.context-slot-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  animation: slot-in 220ms var(--ease-out);
+}
+
+.context-slot-label svg {
+  flex: none;
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+@keyframes slot-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.4rem);
+  }
+}
+
+.context-slot:has([data-empty]) {
+  border-style: dashed;
+  border-color: var(--line);
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.context-slot:has([data-danger]) {
+  color: var(--sig-websocket);
+  border-color: color-mix(in srgb, var(--sig-websocket) 45%, transparent);
+}
+
+.context-bar[data-confirming] .context-slot:not(:has([data-empty])) {
+  border-color: color-mix(in srgb, var(--sig-p300) 60%, transparent);
+}
+
+/* ---------------------------------------------------------------------------
+   Small pieces
+--------------------------------------------------------------------------- */
+.status-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--faint);
+  transition:
+    background-color 300ms ease,
+    box-shadow 300ms ease;
+}
+.status-dot[data-on="true"] {
+  background: var(--dot, var(--sig-controller));
+  box-shadow: 0 0 0.7rem var(--dot, var(--sig-controller));
+}
+
+.scroll-y {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* Reduced motion: keep state changes, drop the travel. */
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before {
+  transition-duration: 1ms !important;
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-field {
+    transition-duration: 1ms;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Code preview: a focus target laid over each element of the page.
+--------------------------------------------------------------------------- */
+.preview-hit {
+  border-radius: 0.35rem;
+  outline-offset: 0.1rem;
+  transition:
+    outline-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.preview-hit[data-hovered="true"] {
+  background: color-mix(in srgb, var(--focus) 12%, transparent);
+}
+
+.preview-hit[data-focused="true"] {
+  outline-color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 16%, transparent);
+}
+
+/* The element contextual actions currently apply to. */
+.preview-hit[data-active="true"] {
+  box-shadow:
+    0 0 0 0.16rem var(--sig-p300),
+    0 0 1.4rem color-mix(in srgb, var(--sig-p300) 50%, transparent);
+}

@@ -1,0 +1,113 @@
+import { parseCommand } from "../input/commands";
+import type { Dispatch, InputAdapter } from "../input/InputEngine";
+import type { BrainSignal } from "../intent/types";
+import { parseSignal } from "../intent/types";
+import type { CommandTransport, TransportStatus } from "./transport";
+
+/** Messages BrainOS sends to external controllers. */
+export type OutboundEvent =
+  | { event: "state"; [key: string]: unknown }
+  | { event: "focus"; target: string | null }
+  | { event: "module"; active: string | null }
+  | { event: "stimulus"; targets: string[]; onset: number; durationMs: number; index: number }
+  | { event: "intent"; accepted: boolean; reason: string; confidence: number; target?: string; mode?: string }
+  | { event: "context"; [key: string]: unknown }
+  | { event: "error"; message: string; received?: unknown };
+
+export interface ExternalAdapterOptions {
+  transport: CommandTransport;
+  /** Signals go to the Intent Engine, not straight to the Input Engine. */
+  onSignal: (signal: BrainSignal) => void;
+  /** Development aid: "look at this target" without knowing its coordinates. */
+  onSimulateGaze?: (targetId: string) => void;
+  onStatus: (status: TransportStatus) => void;
+  /** Answers `{ "request": "state" }`. */
+  getState: () => Record<string, unknown>;
+}
+
+/**
+ * Bridges an external process to BrainOS.
+ *
+ * Inbound JSON, one message or an array of messages per frame:
+ *   { "type": "MOVE_RIGHT" }                         -> BrainCommand
+ *   { "type": "OPEN", "target": "code" }             -> BrainCommand
+ *   { "signal": "gaze", "x": 0.5, "y": 0.3, "confidence": 0.9 }
+ *   { "signal": "p300", "target": "code", "confidence": 0.8 }
+ *   { "request": "state" }                           -> replies with a state event
+ *   { "simulate": "gaze", "target": "code.preview.el.0" }   (development only)
+ *
+ * Framing and delivery are the transport's job; this class only knows the
+ * message shapes.
+ */
+export class ExternalCommandAdapter implements InputAdapter {
+  readonly id = "external";
+  private dispatch: Dispatch | null = null;
+  private running = false;
+
+  constructor(private options: ExternalAdapterOptions) {}
+
+  start(dispatch: Dispatch): void {
+    this.dispatch = dispatch;
+    this.running = true;
+    this.options.transport.start({
+      onMessage: this.onMessage,
+      onStatus: (status) => {
+        this.options.onStatus(status);
+        // Give a controller that just connected the lay of the land.
+        if (status.state === "connected") this.publishState();
+      },
+    });
+  }
+
+  stop(): void {
+    this.running = false;
+    this.options.transport.stop();
+    this.dispatch = null;
+    this.options.onStatus({ state: "offline", transport: "none", clients: 0 });
+  }
+
+  publish(event: OutboundEvent): void {
+    if (this.running) this.options.transport.send(JSON.stringify(event));
+  }
+
+  publishState(): void {
+    this.publish({ event: "state", ...this.options.getState() });
+  }
+
+  private onMessage = (text: string): void => {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      this.publish({ event: "error", message: "Message is not valid JSON", received: text.slice(0, 200) });
+      return;
+    }
+    for (const message of Array.isArray(payload) ? payload : [payload]) this.handle(message);
+  };
+
+  private handle(message: unknown): void {
+    // Events are what BrainOS itself emits. One arriving here means a client
+    // echoed it or another shell is on the line; answering would loop forever.
+    if (typeof message === "object" && message !== null && "event" in message) return;
+    if (typeof message === "object" && message !== null && "request" in message) {
+      if ((message as { request: unknown }).request === "state") this.publishState();
+      return;
+    }
+    if (typeof message === "object" && message !== null && "simulate" in message) {
+      const { simulate, target } = message as { simulate: unknown; target: unknown };
+      if (simulate === "gaze" && typeof target === "string") this.options.onSimulateGaze?.(target);
+      return;
+    }
+    const signal = parseSignal(message);
+    if (signal) {
+      this.options.onSignal(signal);
+      return;
+    }
+    const command = parseCommand(message);
+    if (command) {
+      this.dispatch?.(command, "websocket");
+      return;
+    }
+    this.publish({ event: "error", message: "Unrecognised command or signal", received: message });
+  }
+}

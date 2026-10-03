@@ -1,0 +1,283 @@
+/**
+ * Composition root: builds the singletons and wires them together.
+ *
+ *   adapters ─┐
+ *             ├─> InputEngine ─> commandRouter ─> focus / shell / modules
+ *   signals ──> IntentEngine ┘
+ *
+ * Nothing here renders. React reads the resulting state from the stores.
+ */
+import { isTauri } from "@tauri-apps/api/core";
+import { useAgentStore } from "../stores/agentStore";
+import { notify } from "../stores/notificationStore";
+import { useSettings } from "../stores/settingsStore";
+import { useShell } from "../stores/shellStore";
+import { useTelemetry } from "../stores/telemetryStore";
+import { AgentController } from "./agent/AgentController";
+import { MockCodingAgent } from "./agent/MockCodingAgent";
+import { OpenCodeAgent } from "./agent/opencode/OpenCodeAgent";
+import { ContextEngine } from "./context/ContextEngine";
+import { contextRegistry } from "./context/ContextRegistry";
+import { isSlotId, slotPosition } from "./context/types";
+import { focusManager } from "./focus/FocusManager";
+import { useFocusStore } from "./focus/focusStore";
+import { GamepadAdapter } from "./input/adapters/GamepadAdapter";
+import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
+import { MouseAdapter } from "./input/adapters/MouseAdapter";
+import { inputEngine } from "./input/InputEngine";
+import { IntentEngine } from "./intent/IntentEngine";
+import { KeyboardPolicy } from "./intent/policies";
+import type { Interaction } from "./intent/types";
+import { moduleRegistry } from "./modules/registry";
+import { routeCommand } from "./shell/commandRouter";
+import { sound } from "./sound/SoundManager";
+import { StimulusController } from "./stimulus/StimulusController";
+import { system } from "./system";
+import { ExternalCommandAdapter } from "./websocket/ExternalCommandAdapter";
+import { RelaySocketTransport } from "./websocket/RelaySocketTransport";
+import { TauriSocketTransport } from "./websocket/TauriSocketTransport";
+import { DEFAULT_SOCKET_PORT } from "./websocket/transport";
+
+/** Gaze snaps to a target when it lands this close to one (px). */
+const GAZE_SNAP_PX = 24;
+/** Gaze is forgotten when no sample arrives for this long. */
+const GAZE_TIMEOUT_MS = 1500;
+
+/** Tracks the selected entity and the actions on offer for it. */
+export const contextEngine = new ContextEngine({
+  registry: contextRegistry,
+  onError: (action, error) =>
+    notify(`"${action.label}" failed`, error instanceof Error ? error.message : String(error), "warning"),
+});
+
+/** Which interaction a signal's target belongs to; this picks the intent policy. */
+function interactionFor(targetId: string): Interaction {
+  if (isSlotId(targetId)) {
+    const state = contextEngine.getState();
+    const position = slotPosition(targetId) ?? 0;
+    const action = state.slots[position - 1]?.action ?? null;
+    return {
+      mode: state.confirming ? "confirmation" : "context-menu",
+      slot: {
+        position,
+        label: action?.label ?? null,
+        disabled: action?.disabled ?? false,
+        entityLabel: state.context?.label,
+      },
+    };
+  }
+  if (targetId.startsWith(KeyboardPolicy.PREFIX)) return { mode: "keyboard" };
+  return { mode: "navigation" };
+}
+
+export const intentEngine = new IntentEngine({
+  dispatch: inputEngine.dispatch,
+  getConfig: () => {
+    const { bci, eyeTracking } = useSettings.getState();
+    return {
+      bciEnabled: bci.enabled,
+      p300Threshold: bci.threshold,
+      requireGazeAgreement: bci.requireGaze,
+      gazeEnabled: eyeTracking.enabled,
+      gazeSmoothing: eyeTracking.smoothing,
+      gazeMinConfidence: eyeTracking.minConfidence,
+    };
+  },
+  getFocusedId: () => focusManager.focusedId,
+  getGazeTargetId: () => useFocusStore.getState().gazeTargetId,
+  targetExists: (id) => focusManager.has(id) && focusManager.get(id)?.scope === focusManager.scope,
+  targetAt: (x, y) => focusManager.targetAt(x, y, GAZE_SNAP_PX),
+  setGaze: (point, targetId) => focusManager.setGaze(point, targetId),
+  getInteraction: interactionFor,
+});
+
+/** Port of the agent server BrainOS starts when none is running. */
+function agentPort(serverUrl: string): string {
+  try {
+    return new URL(serverUrl).port || "4096";
+  } catch {
+    return "4096";
+  }
+}
+
+/** The Code module's link to whichever coding agent is configured. */
+export const agentController = new AgentController({
+  createAgent: () => {
+    const { agent } = useSettings.getState();
+    if (agent.backend === "mock") return new MockCodingAgent();
+    return new OpenCodeAgent({
+      baseUrl: agent.serverUrl,
+      projectsRoot: agent.projectsRoot,
+      startServer: () =>
+        system.startService("opencode", "opencode", ["serve", "--port", agentPort(agent.serverUrl), "--hostname", "127.0.0.1"]),
+    });
+  },
+  getView: () => useAgentStore.getState(),
+  setView: (patch) => useAgentStore.setState(patch),
+  getPreferences: () => useSettings.getState().agent,
+  report: (title, detail) => notify(title, detail, "warning"),
+});
+
+/** What external controllers are told about the current context. */
+function contextSnapshot() {
+  const state = contextEngine.getState();
+  return {
+    id: state.context?.id ?? null,
+    label: state.context?.label ?? null,
+    entity: state.entityId,
+    confirming: state.confirming,
+    slots: state.slots.map((slot) => ({ id: slot.id, action: slot.action?.id ?? null, label: slot.action?.label ?? null })),
+  };
+}
+
+export const stimulus = new StimulusController(focusManager);
+
+export const externalAdapter = new ExternalCommandAdapter({
+  transport: isTauri()
+    ? new TauriSocketTransport()
+    : new RelaySocketTransport(`ws://127.0.0.1:${DEFAULT_SOCKET_PORT}`),
+  onSignal: (signal) => intentEngine.signal(signal),
+  // Simulated hardware: resolve a target to coordinates, then feed ordinary
+  // gaze samples through the Intent Engine like a real tracker would.
+  onSimulateGaze: (targetId) => void import("./demo/demoDirector").then((demo) => demo.gazeAtTarget(targetId, 500)),
+  onStatus: (status) => {
+    const previous = useTelemetry.getState().socket;
+    useTelemetry.setState({ socket: status });
+    if (status.clients > previous.clients) notify("Controller connected", status.endpoint, "success");
+    else if (status.clients < previous.clients) notify("Controller disconnected", undefined, "warning");
+  },
+  getState: () => {
+    const focus = useFocusStore.getState();
+    return {
+      activeModule: useShell.getState().activeModuleId,
+      scope: focus.scope,
+      focused: focus.focusedId,
+      gazeTarget: focus.gazeTargetId,
+      targets: focusManager.snapshot(),
+      context: contextSnapshot(),
+      modules: moduleRegistry.list().map((m) => m.id),
+    };
+  },
+});
+
+function followPointer(event: PointerEvent): void {
+  intentEngine.signal({
+    kind: "gaze",
+    x: event.clientX / window.innerWidth,
+    y: event.clientY / window.innerHeight,
+    confidence: 0.96,
+  });
+}
+
+function applySettings(): void {
+  const settings = useSettings.getState();
+  const root = document.documentElement;
+  root.dataset.theme = settings.theme;
+  root.dataset.motion = settings.animations;
+  root.dataset.dev = String(settings.developerMode);
+
+  inputEngine.setEnabled("keyboard", settings.inputs.keyboard);
+  inputEngine.setEnabled("mouse", settings.inputs.mouse);
+  inputEngine.setEnabled("controller", settings.inputs.controller);
+  inputEngine.setEnabled("external", settings.inputs.external);
+
+  sound.configure(settings.sound);
+  stimulus.configure(settings.stimulus);
+
+  window.removeEventListener("pointermove", followPointer);
+  if (settings.eyeTracking.enabled && settings.eyeTracking.followPointer) {
+    window.addEventListener("pointermove", followPointer);
+  }
+  if (!settings.eyeTracking.enabled) intentEngine.clearGaze();
+}
+
+let started = false;
+
+/** Starts BrainOS. Safe to call more than once. */
+export function startBrainOS(): void {
+  if (started) return;
+  started = true;
+
+  inputEngine.attach(new KeyboardAdapter({ isTextEntryActive: () => focusManager.focusedAcceptsText() }), false);
+  inputEngine.attach(new MouseAdapter({ onHover: (id) => focusManager.setHovered(id) }), false);
+  inputEngine.attach(new GamepadAdapter(), false);
+  inputEngine.attach(externalAdapter, false);
+
+  inputEngine.subscribe((event) => {
+    useTelemetry.getState().recordCommand(event);
+    routeCommand(event);
+  });
+
+  intentEngine.subscribe((record) => {
+    useTelemetry.getState().recordIntent(record);
+    const target = record.signal.kind === "p300" ? record.signal.target : undefined;
+    externalAdapter.publish({
+      event: "intent",
+      accepted: record.decision.accepted,
+      reason: record.decision.reason,
+      confidence: record.decision.confidence,
+      target,
+      mode: record.decision.mode,
+    });
+    if (record.decision.accepted) sound.play("detect");
+  });
+
+  // Gaze arrives at tracker rate; observers only need to know it is alive.
+  // A tracker that goes quiet must not leave a stale gaze target behind.
+  let lastGazeMark = 0;
+  let gazeTimeout: ReturnType<typeof setTimeout> | undefined;
+  intentEngine.onGaze((timestamp) => {
+    clearTimeout(gazeTimeout);
+    gazeTimeout = setTimeout(() => intentEngine.clearGaze(), GAZE_TIMEOUT_MS);
+    if (timestamp - lastGazeMark < 250) return;
+    lastGazeMark = timestamp;
+    useTelemetry.setState((s) => ({
+      gazeSeenAt: timestamp,
+      sourceActivity: { ...s.sourceActivity, gaze: timestamp },
+    }));
+  });
+
+  stimulus.subscribe((event) => externalAdapter.publish({ event: "stimulus", ...event }));
+
+  useFocusStore.subscribe((state, previous) => {
+    if (state.focusedId !== previous.focusedId) externalAdapter.publish({ event: "focus", target: state.focusedId });
+
+    // Focus and gaze both nominate the entity that actions apply to.
+    if (state.scope !== previous.scope) contextEngine.setScope(state.scope, useShell.getState().activeModuleId);
+    if (state.focusedId !== previous.focusedId) contextEngine.considerEntity(state.focusedId);
+    if (state.gazeTargetId !== previous.gazeTargetId && state.gazeTargetId) {
+      contextEngine.considerEntity(state.gazeTargetId);
+    }
+  });
+
+  let lastContext = "";
+  contextEngine.subscribe(() => {
+    const snapshot = contextSnapshot();
+    const key = JSON.stringify(snapshot);
+    if (key === lastContext) return;
+    lastContext = key;
+    externalAdapter.publish({ event: "context", ...snapshot });
+  });
+
+  // Changing the agent backend or its address means a different agent.
+  useSettings.subscribe((state, previous) => {
+    const changed =
+      state.agent.backend !== previous.agent.backend ||
+      state.agent.serverUrl !== previous.agent.serverUrl ||
+      state.agent.projectsRoot !== previous.agent.projectsRoot;
+    if (changed && useAgentStore.getState().availability !== null) void agentController.connect();
+  });
+  useShell.subscribe((state, previous) => {
+    if (state.activeModuleId !== previous.activeModuleId) {
+      externalAdapter.publish({ event: "module", active: state.activeModuleId });
+    }
+  });
+
+  useSettings.subscribe(applySettings);
+  applySettings();
+
+  void system.isFullscreen().then((fullscreen) => useShell.setState({ fullscreen }));
+  document.addEventListener("fullscreenchange", () => {
+    if (!system.native) useShell.setState({ fullscreen: Boolean(document.fullscreenElement) });
+  });
+}

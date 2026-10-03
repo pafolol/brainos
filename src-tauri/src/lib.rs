@@ -1,0 +1,81 @@
+//! BrainOS native layer.
+//!
+//! React never talks to the operating system directly. It calls the commands
+//! registered here, and anything that differs between Windows and macOS lives
+//! behind `platform`.
+
+mod platform;
+mod services;
+mod socket;
+mod system;
+
+use std::sync::Arc;
+
+use tauri::Manager;
+
+const DEFAULT_SOCKET_PORT: u16 = 8765;
+
+/// Dev builds start windowed so fullscreen can never trap the developer.
+/// `BRAINOS_FULLSCREEN=1` / `BRAINOS_WINDOWED=1` override either way.
+fn should_start_fullscreen() -> bool {
+    let flag = |name: &str| std::env::var(name).map(|v| v == "1" || v == "true").unwrap_or(false);
+    if flag("BRAINOS_WINDOWED") {
+        return false;
+    }
+    if flag("BRAINOS_FULLSCREEN") {
+        return true;
+    }
+    !cfg!(debug_assertions)
+}
+
+fn socket_port() -> u16 {
+    std::env::var("BRAINOS_WS_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(DEFAULT_SOCKET_PORT)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let hub = Arc::new(socket::SocketHub::new());
+            app.manage(hub.clone());
+            app.manage(services::Services::default());
+            socket::spawn_server(app.handle().clone(), hub, socket_port());
+
+            if let Some(window) = app.get_webview_window("main") {
+                if should_start_fullscreen() {
+                    let _ = system::apply_fullscreen(&window, true);
+                }
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            system::get_platform,
+            system::get_system_info,
+            system::get_battery,
+            system::launch_app,
+            system::open_path,
+            system::open_url,
+            system::list_dir,
+            system::set_fullscreen,
+            system::is_fullscreen,
+            system::quit,
+            socket::socket_status,
+            socket::socket_broadcast,
+            services::service_start,
+            services::service_stop,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building BrainOS")
+        .run(|app, event| {
+            // Helper programs BrainOS started must not outlive it.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<services::Services>().stop_all();
+            }
+        });
+}

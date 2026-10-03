@@ -1,0 +1,84 @@
+import { SLOT_COUNT, slotId } from "../../context/types";
+import type { BrainCommand } from "../commands";
+import type { Dispatch, InputAdapter } from "../InputEngine";
+
+const NAVIGATION: Record<string, BrainCommand> = {
+  ArrowUp: { type: "MOVE_UP" },
+  ArrowDown: { type: "MOVE_DOWN" },
+  ArrowLeft: { type: "MOVE_LEFT" },
+  ArrowRight: { type: "MOVE_RIGHT" },
+  Enter: { type: "SELECT" },
+  Escape: { type: "BACK" },
+  Home: { type: "HOME" },
+};
+
+const SYSTEM: Record<string, BrainCommand> = {
+  F1: { type: "SYSTEM", action: "toggle-dev-overlay" },
+  F2: { type: "SYSTEM", action: "toggle-demo-console" },
+  F3: { type: "SYSTEM", action: "toggle-mute" },
+  F11: { type: "SYSTEM", action: "toggle-fullscreen" },
+};
+
+/** Keys that auto-repeat while held. Select/back must be pressed again. */
+const REPEATABLE = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace"]);
+
+export interface KeyboardAdapterOptions {
+  /**
+   * Whether the focused target currently accepts text. While it does,
+   * printable keys become TEXT commands; otherwise they are ignored.
+   */
+  isTextEntryActive: () => boolean;
+}
+
+/**
+ * The keyboard is a stand-in for the BCI: it produces exactly the commands a
+ * brain signal eventually will, through the same engine.
+ */
+export class KeyboardAdapter implements InputAdapter {
+  readonly id = "keyboard";
+  private dispatch: Dispatch | null = null;
+
+  constructor(private options: KeyboardAdapterOptions) {}
+
+  start(dispatch: Dispatch): void {
+    this.dispatch = dispatch;
+    window.addEventListener("keydown", this.onKeyDown);
+  }
+
+  stop(): void {
+    window.removeEventListener("keydown", this.onKeyDown);
+    this.dispatch = null;
+  }
+
+  private translate(event: KeyboardEvent): BrainCommand | null {
+    // Development escape hatch: fullscreen must never trap the developer.
+    if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "q") {
+      return { type: "SYSTEM", action: "quit" };
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return null;
+
+    const system = SYSTEM[event.key];
+    if (system) return event.repeat ? null : system;
+
+    const navigation = NAVIGATION[event.key];
+    if (navigation) return event.repeat && !REPEATABLE.has(event.key) ? null : navigation;
+
+    if (this.options.isTextEntryActive()) {
+      if (event.key === "Backspace") return { type: "TEXT", value: "\b" };
+      if (event.key.length === 1) return { type: "TEXT", value: event.key };
+    } else if (event.key === "Backspace" && !event.repeat) {
+      return { type: "BACK" };
+    } else if (!event.repeat && event.key >= "1" && event.key <= String(SLOT_COUNT)) {
+      // Number keys stand in for a P300 on an action slot.
+      return { type: "ACTIVATE", target: slotId(Number(event.key)) };
+    }
+    return null;
+  }
+
+  private onKeyDown = (event: KeyboardEvent): void => {
+    const command = this.translate(event);
+    if (!command) return;
+    event.preventDefault();
+    this.dispatch?.(command, "keyboard");
+  };
+}

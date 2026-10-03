@@ -1,0 +1,217 @@
+import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { Focusable } from "../../core/focus/Focusable";
+
+interface FocusButtonProps {
+  id: string;
+  label: ReactNode;
+  icon?: ReactNode;
+  onSelect: () => void;
+  /** Marks the current choice in a group, independent of focus. */
+  active?: boolean;
+  disabled?: boolean;
+  size?: "md" | "lg";
+  block?: boolean;
+  priority?: number;
+  className?: string;
+  /** Right-aligned secondary content, e.g. a value. */
+  trailing?: ReactNode;
+}
+
+/** A button reachable from every input source through the focus system. */
+export function FocusButton({
+  id,
+  label,
+  icon,
+  onSelect,
+  active,
+  disabled,
+  size = "md",
+  block,
+  priority,
+  className = "",
+  trailing,
+}: FocusButtonProps) {
+  return (
+    <Focusable
+      id={id}
+      onSelect={onSelect}
+      disabled={disabled}
+      priority={priority}
+      active={active}
+      className={`fx-ring btn ${size === "lg" ? "btn-lg" : ""} ${block ? "btn-block" : ""} ${className}`}
+    >
+      {icon}
+      <span className="truncate">{label}</span>
+      {trailing !== undefined && <span className="ml-auto pl-3 text-text/80">{trailing}</span>}
+    </Focusable>
+  );
+}
+
+interface ToggleRowProps {
+  id: string;
+  label: string;
+  description?: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+  priority?: number;
+}
+
+/** A setting that flips on select. */
+export function ToggleRow({ id, label, description, value, onChange, priority }: ToggleRowProps) {
+  return (
+    <Focusable
+      id={id}
+      priority={priority}
+      onSelect={() => onChange(!value)}
+      actions={["toggle"]}
+      className="fx-ring row justify-between !py-3"
+    >
+      <span>
+        <span className="block text-[1.1rem] font-semibold text-text">{label}</span>
+        {description && <span className="block text-[0.92rem] text-muted">{description}</span>}
+      </span>
+      <Switch on={value} />
+    </Focusable>
+  );
+}
+
+export function Switch({ on }: { on: boolean }) {
+  return (
+    <span
+      className={`relative h-[1.7rem] w-[3.1rem] flex-none rounded-full border transition-colors duration-200 ${
+        on ? "border-transparent bg-focus" : "border-line-strong bg-panel"
+      }`}
+    >
+      <span
+        className={`absolute top-1/2 h-[1.2rem] w-[1.2rem] -translate-y-1/2 rounded-full transition-all duration-200 ${
+          on ? "left-[1.65rem] bg-ink" : "left-[0.2rem] bg-muted"
+        }`}
+      />
+    </span>
+  );
+}
+
+interface StepperRowProps {
+  id: string;
+  label: string;
+  description?: string;
+  value: string;
+  onDecrease: () => void;
+  onIncrease: () => void;
+}
+
+/** A numeric setting with two large targets instead of a slider. */
+export function StepperRow({ id, label, description, value, onDecrease, onIncrease }: StepperRowProps) {
+  return (
+    <div className="row justify-between !py-3">
+      <span>
+        <span className="block text-[1.1rem] font-semibold text-text">{label}</span>
+        {description && <span className="block text-[0.92rem] text-muted">{description}</span>}
+      </span>
+      <span className="flex items-center gap-3">
+        <FocusButton id={`${id}.less`} label="−" onSelect={onDecrease} className="!min-h-[2.8rem] !px-4 text-xl" />
+        <span className="w-[5.5rem] text-center font-mono text-[1.05rem] text-text">{value}</span>
+        <FocusButton id={`${id}.more`} label="+" onSelect={onIncrease} className="!min-h-[2.8rem] !px-4 text-xl" />
+      </span>
+    </div>
+  );
+}
+
+interface ChoiceRowProps<T extends string> {
+  id: string;
+  label: string;
+  description?: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}
+
+export function ChoiceRow<T extends string>({ id, label, description, value, options, onChange }: ChoiceRowProps<T>) {
+  return (
+    <div className="row justify-between !py-3">
+      <span>
+        <span className="block text-[1.1rem] font-semibold text-text">{label}</span>
+        {description && <span className="block text-[0.92rem] text-muted">{description}</span>}
+      </span>
+      <span className="flex items-center gap-2">
+        {options.map((option) => (
+          <FocusButton
+            key={option.value}
+            id={`${id}.${option.value}`}
+            label={option.label}
+            active={option.value === value}
+            onSelect={() => onChange(option.value)}
+            className="!min-h-[2.8rem]"
+          />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+interface TextTargetProps {
+  id: string;
+  value: string;
+  /** A state setter: TEXT commands can arrive faster than React re-renders. */
+  onChange: Dispatch<SetStateAction<string>>;
+  onSubmit?: () => void;
+  placeholder?: string;
+  prefix?: ReactNode;
+  mono?: boolean;
+  priority?: number;
+  className?: string;
+}
+
+/**
+ * Text entry driven by TEXT commands rather than a DOM input, so typing
+ * works identically from a keyboard, a P300 speller or an external process.
+ */
+export function TextTarget({
+  id,
+  value,
+  onChange,
+  onSubmit,
+  placeholder,
+  prefix,
+  mono,
+  priority,
+  className = "",
+}: TextTargetProps) {
+  return (
+    <Focusable
+      id={id}
+      priority={priority}
+      actions={["text", "submit"]}
+      onSelect={() => onSubmit?.()}
+      onText={(text) => onChange((current) => (text === "\b" ? current.slice(0, -1) : current + text))}
+      className={`fx-ring flex min-h-[3.6rem] items-center gap-3 rounded-2xl border border-line bg-panel px-5 text-[1.1rem] ${
+        mono ? "font-mono" : ""
+      } ${className}`}
+    >
+      {(state) => (
+        <>
+          {prefix && <span className="flex-none text-muted">{prefix}</span>}
+          <span className="min-w-0 flex-1 truncate">
+            {value ? (
+              <span className="text-text">{value}</span>
+            ) : (
+              !state.focused && <span className="text-faint">{placeholder}</span>
+            )}
+            {state.focused && <span className="caret" />}
+            {state.focused && !value && <span className="ml-2 text-faint">{placeholder}</span>}
+          </span>
+        </>
+      )}
+    </Focusable>
+  );
+}
+
+/** Uniform heading for a block of content inside a module. */
+export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="mb-3 flex items-baseline justify-between gap-4">
+      <h2 className="text-[1.02rem] font-semibold text-muted">{children}</h2>
+      {aside && <span className="text-[0.9rem] text-faint">{aside}</span>}
+    </div>
+  );
+}

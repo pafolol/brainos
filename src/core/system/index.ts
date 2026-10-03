@@ -1,0 +1,124 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { mockDirectory } from "./mockFiles";
+import type { BatteryInfo, DirectoryListing, Platform, SystemBridge, SystemInfo } from "./types";
+
+export type * from "./types";
+
+/** Runs a native command, falling back instead of throwing. */
+async function native<T>(command: string, args: Record<string, unknown> | undefined, fallback: T): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    console.warn(`[system] ${command} failed`, error);
+    return fallback;
+  }
+}
+
+async function succeeded(command: string, args: Record<string, unknown>): Promise<boolean> {
+  try {
+    await invoke(command, args);
+    return true;
+  } catch (error) {
+    console.warn(`[system] ${command} failed`, error);
+    return false;
+  }
+}
+
+const UNKNOWN_INFO: SystemInfo = {
+  platform: "unknown",
+  arch: "",
+  osVersion: "",
+  hostname: "localhost",
+  username: "guest",
+  displayName: "Guest",
+  appVersion: "0.1.0",
+};
+
+/** Desktop: React -> this bridge -> Tauri commands -> Rust -> Windows/macOS. */
+const tauriSystem: SystemBridge = {
+  native: true,
+  getPlatform: () => native<Platform>("get_platform", undefined, "unknown"),
+  getSystemInfo: () => native<SystemInfo>("get_system_info", undefined, UNKNOWN_INFO),
+  getBattery: () => native<BatteryInfo | null>("get_battery", undefined, null),
+  isOnline: () => navigator.onLine,
+  launchApp: (name) => succeeded("launch_app", { app: name }),
+  openFile: (path) => succeeded("open_path", { path }),
+  openUrl: (url) => succeeded("open_url", { url }),
+  listDirectory: async (path) => {
+    try {
+      return await invoke<DirectoryListing>("list_dir", { path: path ?? null });
+    } catch (error) {
+      console.warn("[system] list_dir failed", error);
+      return mockDirectory();
+    }
+  },
+  startService: (id, program, args) => succeeded("service_start", { id, program, args }),
+  stopService: async (id) => {
+    await succeeded("service_stop", { id });
+  },
+  setFullscreen: async (fullscreen) => {
+    await succeeded("set_fullscreen", { fullscreen });
+  },
+  isFullscreen: () => native<boolean>("is_fullscreen", undefined, false),
+  quit: async () => {
+    await succeeded("quit", {});
+  },
+};
+
+interface BatteryManagerLike {
+  level: number;
+  charging: boolean;
+}
+
+function detectWebPlatform(): Platform {
+  const ua = navigator.userAgent;
+  if (/Windows/i.test(ua)) return "windows";
+  if (/Mac OS X|Macintosh/i.test(ua)) return "macos";
+  if (/Linux/i.test(ua)) return "linux";
+  return "web";
+}
+
+/** Browser: enough to develop and demo the shell without the desktop app. */
+const webSystem: SystemBridge = {
+  native: false,
+  getPlatform: async () => detectWebPlatform(),
+  getSystemInfo: async () => ({
+    ...UNKNOWN_INFO,
+    platform: detectWebPlatform(),
+    hostname: location.hostname || "localhost",
+    osVersion: "Browser preview",
+  }),
+  getBattery: async () => {
+    const getBattery = (navigator as Navigator & { getBattery?: () => Promise<BatteryManagerLike> }).getBattery;
+    if (!getBattery) return null;
+    try {
+      const battery = await getBattery.call(navigator);
+      return { level: battery.level, charging: battery.charging };
+    } catch {
+      return null;
+    }
+  },
+  isOnline: () => navigator.onLine,
+  launchApp: async () => false,
+  openFile: async () => false,
+  openUrl: async (url) => {
+    window.open(url, "_blank", "noopener");
+    return true;
+  },
+  listDirectory: async (path) => mockDirectory(path),
+  // A browser cannot spawn processes; the agent server must already be running.
+  startService: async () => false,
+  stopService: async () => undefined,
+  setFullscreen: async (fullscreen) => {
+    try {
+      if (fullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else if (!fullscreen && document.fullscreenElement) await document.exitFullscreen();
+    } catch {
+      /* fullscreen needs a user gesture; ignore when refused */
+    }
+  },
+  isFullscreen: async () => Boolean(document.fullscreenElement),
+  quit: async () => undefined,
+};
+
+export const system: SystemBridge = isTauri() ? tauriSystem : webSystem;

@@ -1,0 +1,104 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+
+import type { StimulusConfig } from "../core/stimulus/StimulusController";
+
+export type ThemeName = "ion" | "aurora" | "ember";
+export type AnimationLevel = "full" | "reduced";
+export type AgentBackend = "opencode" | "mock";
+
+export interface Settings {
+  theme: ThemeName;
+  animations: AnimationLevel;
+  sound: { muted: boolean; volume: number };
+  inputs: { keyboard: boolean; mouse: boolean; controller: boolean; external: boolean };
+  bci: {
+    enabled: boolean;
+    /** Minimum P300 confidence that counts as intent. */
+    threshold: number;
+    /** Only accept a P300 when the user is also looking at that target. */
+    requireGaze: boolean;
+  };
+  eyeTracking: {
+    enabled: boolean;
+    /** Simulator: treat the pointer as the gaze point. */
+    followPointer: boolean;
+    /** 0 = raw, towards 1 = heavier smoothing. */
+    smoothing: number;
+    minConfidence: number;
+  };
+  stimulus: StimulusConfig;
+  agent: {
+    /** Which coding agent the Code module drives. */
+    backend: AgentBackend;
+    /** `provider/model`; empty uses the agent's own default. */
+    model: string;
+    /** Have the agent ask before it runs shell commands. */
+    askBeforeCommands: boolean;
+    /** Folder whose sub-folders are projects; empty means `~/BrainOS/projects`. */
+    projectsRoot: string;
+    serverUrl: string;
+  };
+  /** Module ids the user pinned; they come first on the home screen. */
+  pinned: string[];
+  /** Shows the developer overlay and the gaze indicator. */
+  developerMode: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: "ion",
+  animations: "full",
+  sound: { muted: false, volume: 0.5 },
+  inputs: { keyboard: true, mouse: true, controller: true, external: true },
+  bci: { enabled: true, threshold: 0.6, requireGaze: false },
+  eyeTracking: { enabled: true, followPointer: false, smoothing: 0.5, minConfidence: 0.3 },
+  stimulus: { enabled: false, intervalMs: 320, durationMs: 120, sequence: "random", targets: "all" },
+  agent: {
+    backend: "opencode",
+    model: "",
+    askBeforeCommands: false,
+    projectsRoot: "",
+    serverUrl: "http://127.0.0.1:4096",
+  },
+  pinned: [],
+  developerMode: false,
+};
+
+type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent";
+
+interface SettingsStore extends Settings {
+  set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode" | "pinned">>) => void;
+  /** Shallow-merges into one nested section. */
+  patch: <K extends Section>(section: K, patch: Partial<Settings[K]>) => void;
+  reset: () => void;
+}
+
+export const useSettings = create<SettingsStore>()(
+  persist(
+    (set) => ({
+      ...DEFAULT_SETTINGS,
+      set: (patch) => set(patch),
+      patch: (section, patch) =>
+        set((state) => ({ [section]: { ...state[section], ...patch } }) as Partial<SettingsStore>),
+      reset: () => set(DEFAULT_SETTINGS),
+    }),
+    {
+      name: "brainos.settings",
+      version: 1,
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<Settings>;
+        return {
+          ...current,
+          ...saved,
+          sound: { ...current.sound, ...saved.sound },
+          inputs: { ...current.inputs, ...saved.inputs },
+          bci: { ...current.bci, ...saved.bci },
+          // Simulators never resume on their own after a restart.
+          eyeTracking: { ...current.eyeTracking, ...saved.eyeTracking, followPointer: false },
+          stimulus: { ...current.stimulus, ...saved.stimulus, enabled: false },
+          agent: { ...current.agent, ...saved.agent },
+        };
+      },
+    },
+  ),
+);
