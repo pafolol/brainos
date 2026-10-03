@@ -345,7 +345,9 @@ chooses its own model by cross-validation (both eyes or only the one the
 camera reads well, which of the four readings
 to trust, linear or quadratic, with or without head pose and lids), so noise
 is not fitted as if it were signal and a reading that does not work for this
-face, camera or light is simply not used. And
+face, camera or light is simply not used. A fit made from noisy readings
+plays safe and lands short of the top and bottom rows, so each axis is
+stretched by what left-out dots show to be missing. And
 the smoothing is a fixation filter sized from the shake measured during
 calibration: heavy while the eyes rest, jumping at once when they move.
 Gaze also reaches for the nearest target within the calibration's measured

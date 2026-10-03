@@ -309,7 +309,10 @@ either one (a camera often reads one eye worse, and averaging it in spoils
 the other), with or without
 head pose and lids, each at three ridge strengths, are compared by leave-one-dot-out cross-validation (the head step
 is left out a stretch at a time and scored frame by frame), and a richer
-model is taken only if it predicts left-out data at least 3% better. With
+model is taken only if it predicts left-out data at least 3% better. Noisy
+inputs make any such fit predict towards the middle of the screen, so the
+chosen model's travel on left-out dots is measured per axis and its weights
+are stretched to make up the shortfall (at most 1.6 times). With
 noisy landmarks that usually means a simpler model than the data could
 nominally support, which is the point. Every usable frame is a row
 (a dot's average is used only to score it), which is what makes the **head

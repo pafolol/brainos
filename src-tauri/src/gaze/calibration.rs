@@ -37,6 +37,8 @@ const RIDGES: [f64; 3] = [1.0, 0.1, 0.01];
 const WORTH_IT: f64 = 0.97;
 /// The head step is split into this many stretches for cross-validation.
 const HEAD_FOLDS: usize = 4;
+/// The most an axis is stretched to undo the fit's pull towards the middle.
+const MAX_STRETCH: f64 = 1.6;
 
 /// Which terms of
 /// `[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy, fx, fy, hx, hy, hs]`
@@ -368,6 +370,8 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
 
 /// One cross-validation split: fit on `train`, measure on `test`.
 struct Fold {
+    /// A dot, as opposed to a stretch of the head step.
+    dot: bool,
     train: Vec<Row>,
     test: Vec<(Input, [f64; 2])>,
 }
@@ -399,6 +403,7 @@ fn folds(training: &[Point], weight: f64) -> Vec<Fold> {
                 continue;
             }
             folds.push(Fold {
+                dot: true,
                 train: rows_without(&|other, _| same_dot(&training[other], point)),
                 test: training.iter().filter(|p| same_dot(p, point)).map(|p| (p.input, p.target)).collect(),
             });
@@ -408,6 +413,7 @@ fn folds(training: &[Point], weight: f64) -> Vec<Fold> {
         for start in (0..point.samples.len()).step_by(stretch) {
             let held = start..start + stretch;
             folds.push(Fold {
+                dot: false,
                 train: rows_without(&|other, frame| other == index && held.contains(&frame)),
                 test: point.samples[start..(start + stretch).min(point.samples.len())]
                     .iter()
@@ -426,6 +432,29 @@ fn cross_validated_error(folds: &[Fold], mask: &Mask, eyes: Eyes, ridge: f64, sc
         total += mean(fold.test.iter().map(|(input, target)| distance(model.predict(input), *target)))?;
     }
     Some(total / folds.len().max(1) as f64)
+}
+
+/// How much of the true travel across the screen the model reproduces on
+/// dots it was not fitted on, per axis: 1 is all of it. Noisy inputs make a
+/// regression play safe and predict towards the middle, more so the noisier
+/// they are, and the user sees a gaze point that never quite reaches the
+/// top and bottom rows.
+fn reach(folds: &[Fold], mask: &Mask, eyes: Eyes, ridge: f64, scale: &Input) -> [f64; 2] {
+    let mut pairs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for fold in folds.iter().filter(|fold| fold.dot) {
+        let Some(model) = Model::fit(&fold.train, mask, eyes, ridge, scale) else { continue };
+        pairs.extend(fold.test.iter().map(|(input, target)| (*target, model.predict(input))));
+    }
+    let n = pairs.len().max(1) as f64;
+    [0, 1].map(|axis| {
+        let target = pairs.iter().map(|p| p.0[axis]).sum::<f64>() / n;
+        let predicted = pairs.iter().map(|p| p.1[axis]).sum::<f64>() / n;
+        let spread: f64 = pairs.iter().map(|p| (p.0[axis] - target).powi(2)).sum();
+        if spread <= 0.0 {
+            return 1.0;
+        }
+        pairs.iter().map(|p| (p.0[axis] - target) * (p.1[axis] - predicted)).sum::<f64>() / spread
+    })
 }
 
 /// One unit per input: how much it varies from dot to dot (signal), but
@@ -496,6 +525,16 @@ pub fn fit_points(points: &[Point]) -> Result<(Model, CalibrationResult), String
     }
     let (_, name, mask, eyes, ridge) = best.ok_or("The calibration data could not be fitted")?;
     let mut model = Model::fit(&rows, mask, eyes, ridge, &scale).ok_or("The calibration data could not be fitted")?;
+
+    // Undo the pull towards the middle: stretch each axis about the middle
+    // of the dots by what left-out dots say is missing.
+    let reach = reach(&folds, mask, eyes, ridge, &scale);
+    for (axis, weights) in [&mut model.weights_x, &mut model.weights_y].into_iter().enumerate() {
+        let stretch = if reach[axis] > 0.0 { (1.0 / reach[axis]).clamp(1.0, MAX_STRETCH) } else { 1.0 };
+        let middle = dots.iter().map(|p| p.target[axis]).sum::<f64>() / dots.len() as f64;
+        weights.iter_mut().for_each(|w| *w *= stretch);
+        weights[0] += middle * (1.0 - stretch);
+    }
 
     // How much the point shakes while the eye is still: frames against their dot's average.
     let wander: Vec<f64> = training
@@ -678,6 +717,44 @@ pub mod tests {
         assert!(!result.model.contains("head"), "chose {}", result.model);
         assert!(model.jitter > 20.0 && model.jitter < 400.0, "jitter {} px", model.jitter);
         assert!(result.fit_error < 120.0, "fit error {} px", result.fit_error);
+    }
+
+    #[test]
+    fn noisy_readings_do_not_squeeze_the_point_towards_the_middle() {
+        // Only the pupil follows the eye, and each frame's reading of it is
+        // noisy enough that a plain fit covers under two thirds of the travel.
+        let mut seed = 3;
+        let dots: Vec<Point> = grid()
+            .into_iter()
+            .chain(grid().into_iter().rev())
+            .map(|target| {
+                let clean = eye_for(target);
+                let samples: Vec<Input> = (0..25)
+                    .map(|_| {
+                        let mut frame = [0.0; INPUTS];
+                        for i in [6, 14] {
+                            frame[i] = clean[i] + noise(&mut seed) * 0.06;
+                        }
+                        for i in [5, 13] {
+                            frame[i] = clean[i] + noise(&mut seed) * 0.06;
+                        }
+                        frame
+                    })
+                    .collect();
+                let input = std::array::from_fn(|i| samples.iter().map(|s| s[i]).sum::<f64>() / 25.0);
+                Point { target, validation: false, head: false, input, samples }
+            })
+            .collect();
+        let (model, _) = fit_points(&dots).unwrap();
+        let at = |y: f64| {
+            let mut input = [0.0; INPUTS];
+            for i in [5, 6, 13, 14] {
+                input[i] = eye_for([960.0, y])[i];
+            }
+            model.predict(&input)[1]
+        };
+        let travel = (at(994.0) - at(86.0)) / (994.0 - 86.0);
+        assert!(travel > 0.85 && travel < 1.3, "the point covers {travel} of the way from top to bottom");
     }
 
     #[test]
