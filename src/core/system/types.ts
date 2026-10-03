@@ -50,6 +50,9 @@ export interface GazeFeatures {
   /** Iris offset from the eye's centre, along and across the eye, in eye widths. Image-left eye. */
   irisL: [number, number];
   irisR: [number, number];
+  /** The same offsets for the pupil measured from the pixels. */
+  pupilL: [number, number];
+  pupilR: [number, number];
   yaw: number;
   pitch: number;
   /** Lid gap / eye width. */

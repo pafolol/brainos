@@ -13,6 +13,9 @@ mod features;
 mod filter;
 mod mapping;
 mod pipeline;
+// Pixels only come from the camera backend.
+#[cfg_attr(not(feature = "webcam"), allow(dead_code))]
+mod pupil;
 mod replay;
 #[cfg(feature = "tobii")]
 mod tobii;

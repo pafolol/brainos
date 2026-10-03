@@ -20,6 +20,13 @@ pub struct Features {
     pub iris_l: [f32; 2],
     /// Same for the image-right eye.
     pub iris_r: [f32; 2],
+    /// The same offsets, but for the pupil as measured from the pixels (see
+    /// `pupil.rs`) rather than the mesh's iris landmark. Equal to the iris
+    /// offsets when no measurement was possible.
+    #[serde(default)]
+    pub pupil_l: [f32; 2],
+    #[serde(default)]
+    pub pupil_r: [f32; 2],
     /// Head turn as a ratio (nose offset / face width), not an angle: the
     /// regression only needs something monotonic in the angle.
     pub yaw: f32,
@@ -47,6 +54,11 @@ const EYES: [Eye; 2] = [
     Eye { corner_a: 33, corner_b: 133, upper: 159, lower: 145, iris: 468 },
     Eye { corner_a: 362, corner_b: 263, upper: 386, lower: 374, iris: 473 },
 ];
+/// The eyelid outline of each eye, in order around it.
+pub const EYE_OUTLINES: [[usize; 16]; 2] = [
+    [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
+    [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398],
+];
 const NOSE_TIP: usize = 1;
 const FACE_LEFT: usize = 234;
 const FACE_RIGHT: usize = 454;
@@ -65,8 +77,14 @@ fn length(a: [f32; 2]) -> f32 {
     dot(a, a).sqrt()
 }
 
-/// Returns `(iris offset, openness)` for one eye, or `None` for a degenerate eye.
-fn eye_features(points: &[Landmark], eye: &Eye) -> Option<([f32; 2], f32)> {
+/// Corner-to-corner distance of eye 0 (image-left) or 1, in landmark units.
+pub fn eye_width(points: &[Landmark], eye: usize) -> f32 {
+    length(sub(points[EYES[eye].corner_b], points[EYES[eye].corner_a]))
+}
+
+/// Returns `(iris offset, pupil offset, openness)` for one eye, or `None` for
+/// a degenerate eye. `pupil` is a measured pupil centre, in landmark units.
+fn eye_features(points: &[Landmark], eye: &Eye, pupil: Option<[f32; 2]>) -> Option<([f32; 2], [f32; 2], f32)> {
     let axis = sub(points[eye.corner_b], points[eye.corner_a]);
     let width = length(axis);
     if width < 1e-3 {
@@ -81,20 +99,26 @@ fn eye_features(points: &[Landmark], eye: &Eye) -> Option<([f32; 2], f32)> {
         0.0,
     ];
     let gap = dot(sub(points[eye.lower], points[eye.upper]), across).abs();
-    let iris = sub(points[eye.iris], centre);
     // Both axes are in eye widths. The lid gap is the obvious unit for the
     // vertical one, but it changes with every glance up or down and with
     // every half-blink; the distance between the corners does not.
-    Some(([dot(iris, along) / width, dot(iris, across) / width], gap / width))
+    let offset = |position: Landmark| {
+        let from_centre = sub(position, centre);
+        [dot(from_centre, along) / width, dot(from_centre, across) / width]
+    };
+    let iris = offset(points[eye.iris]);
+    Some((iris, pupil.map_or(iris, |p| offset([p[0], p[1], 0.0])), gap / width))
 }
 
 /// Reduces a face mesh to gaze features. `None` when the mesh is unusable.
-pub fn from_landmarks(points: &[Landmark], score: f32, t: f64) -> Option<Features> {
+/// `pupils` are the measured pupil centres of the image-left and image-right
+/// eye, where a measurement was possible.
+pub fn from_landmarks(points: &[Landmark], score: f32, t: f64, pupils: [Option<[f32; 2]>; 2]) -> Option<Features> {
     if points.len() < LANDMARK_COUNT {
         return None;
     }
-    let (iris_l, open_l) = eye_features(points, &EYES[0])?;
-    let (iris_r, open_r) = eye_features(points, &EYES[1])?;
+    let (iris_l, pupil_l, open_l) = eye_features(points, &EYES[0], pupils[0])?;
+    let (iris_r, pupil_r, open_r) = eye_features(points, &EYES[1], pupils[1])?;
 
     let across_face = sub(points[FACE_RIGHT], points[FACE_LEFT]);
     let down_face = sub(points[CHIN], points[FOREHEAD]);
@@ -106,7 +130,7 @@ pub fn from_landmarks(points: &[Landmark], score: f32, t: f64) -> Option<Feature
     let yaw = dot(sub(nose, points[FACE_LEFT]), across_face) / (face_width * face_width) - 0.5;
     let pitch = dot(sub(nose, points[FOREHEAD]), down_face) / (face_height * face_height) - 0.5;
 
-    Some(Features { iris_l, iris_r, yaw, pitch, openness: (open_l + open_r) / 2.0, score, t })
+    Some(Features { iris_l, iris_r, pupil_l, pupil_r, yaw, pitch, openness: (open_l + open_r) / 2.0, score, t })
 }
 
 /// Eyes this far closed (relative to the user's own open eye) are a blink.
@@ -150,7 +174,7 @@ pub mod tests {
 
     #[test]
     fn centred_face_gives_zero_offsets() {
-        let f = from_landmarks(&mesh([0.0, 0.0], 12.0), 0.9, 0.0).unwrap();
+        let f = from_landmarks(&mesh([0.0, 0.0], 12.0), 0.9, 0.0, [None, None]).unwrap();
         assert!(f.iris_l[0].abs() < 1e-5 && f.iris_r[1].abs() < 1e-5);
         assert!(f.yaw.abs() < 1e-5 && f.pitch.abs() < 1e-5);
         assert!((f.openness - 0.3).abs() < 1e-5);
@@ -158,12 +182,22 @@ pub mod tests {
 
     #[test]
     fn iris_offset_is_in_eye_widths() {
-        let f = from_landmarks(&mesh([0.1, 0.05], 12.0), 0.9, 0.0).unwrap();
+        let f = from_landmarks(&mesh([0.1, 0.05], 12.0), 0.9, 0.0, [None, None]).unwrap();
         assert!((f.iris_l[0] - 0.1).abs() < 1e-5);
         assert!((f.iris_l[1] - 0.05).abs() < 1e-5);
         // The lid gap must not leak into the vertical offset.
-        let squinting = from_landmarks(&mesh([0.1, 0.05], 5.0), 0.9, 0.0).unwrap();
+        let squinting = from_landmarks(&mesh([0.1, 0.05], 5.0), 0.9, 0.0, [None, None]).unwrap();
         assert!((squinting.iris_l[1] - 0.05).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_measured_pupil_is_reported_beside_the_iris_landmark() {
+        // The mesh says the iris is centred; the pixels say 8 px (0.2 eye widths) right.
+        let points = mesh([0.0, 0.0], 12.0);
+        let f = from_landmarks(&points, 0.9, 0.0, [Some([158.0, 160.0]), None]).unwrap();
+        assert!((f.pupil_l[0] - 0.2).abs() < 1e-5 && f.iris_l[0].abs() < 1e-5);
+        // No measurement for the other eye: it falls back to the landmark.
+        assert_eq!(f.pupil_r, f.iris_r);
         assert_eq!(f.iris_l, f.iris_r);
     }
 
@@ -171,12 +205,12 @@ pub mod tests {
     fn turning_the_head_moves_yaw() {
         let mut points = mesh([0.0, 0.0], 12.0);
         points[NOSE_TIP][0] += 30.0;
-        assert!(from_landmarks(&points, 0.9, 0.0).unwrap().yaw > 0.1);
+        assert!(from_landmarks(&points, 0.9, 0.0, [None, None]).unwrap().yaw > 0.1);
     }
 
     #[test]
     fn short_mesh_is_rejected() {
-        assert!(from_landmarks(&[[0.0; 3]; 468], 0.9, 0.0).is_none());
+        assert!(from_landmarks(&[[0.0; 3]; 468], 0.9, 0.0, [None, None]).is_none());
     }
 
     #[test]

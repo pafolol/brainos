@@ -268,8 +268,8 @@ pub mod tests {
     const SCREEN: Viewport = Viewport { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 };
 
     pub fn looking_at(screen: [f64; 2], openness: f32) -> Features {
-        let [x, y, yaw, pitch, _] = eye_for(screen).map(|v| v as f32);
-        Features { iris_l: [x, y], iris_r: [x, y], yaw, pitch, openness, score: 0.95, t: 0.0 }
+        let [x, y, yaw, pitch, ..] = eye_for(screen).map(|v| v as f32);
+        Features { iris_l: [x, y], iris_r: [x, y], pupil_l: [x, y], pupil_r: [x, y], yaw, pitch, openness, score: 0.95, t: 0.0 }
     }
 
     pub fn model() -> Model {
@@ -395,8 +395,9 @@ pub mod tests {
                 *now += 33.0;
                 let mut features = looking_at(looking, 0.3);
                 // 0.006 eye widths of landmark noise is roughly 100 px here.
-                features.iris_l[0] += (noise(seed) * 0.012) as f32;
+                features.iris_l[0] += (noise(seed) * 0.006) as f32;
                 features.iris_r[0] = features.iris_l[0];
+                (features.pupil_l, features.pupil_r) = (features.iris_l, features.iris_r);
                 let sample = pipeline.step(Reading::Features(features), &SCREEN, *now).sample.unwrap();
                 [sample.x * SCREEN.width, sample.y * SCREEN.height]
             })

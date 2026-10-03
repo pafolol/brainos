@@ -127,7 +127,7 @@ function CalibrationRun() {
             <Dot key={phase.dot} index={phase.dot} />
             {CALIBRATION_DOTS[phase.dot].head && (
               <p className="absolute inset-x-0 top-[62%] text-center text-[1.3rem] text-text">
-                Keep looking at the dot and slowly turn your head a little: left, right, up, down.
+                Keep looking at the dot and move your head just slightly: a small turn, a small nod.
               </p>
             )}
             <p className="absolute inset-x-0 bottom-[2.2rem] text-center text-[1rem] text-muted">

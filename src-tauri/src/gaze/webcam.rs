@@ -19,8 +19,9 @@ use ort::value::Tensor;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
 
-use super::features::{from_landmarks, Landmark, LANDMARK_COUNT};
+use super::features::{eye_width, from_landmarks, Landmark, EYE_OUTLINES, LANDMARK_COUNT};
 use super::pipeline::Reading;
+use super::pupil::{self, Frame};
 use super::{CameraInfo, GazeSource};
 
 /// Points at a folder holding the models, instead of the bundled resources.
@@ -58,13 +59,6 @@ const ROI_RESIZE: f32 = 0.08;
 
 fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
-}
-
-/// An RGB frame, 3 bytes per pixel, rows top to bottom.
-pub struct Frame<'a> {
-    pub rgb: &'a [u8],
-    pub width: usize,
-    pub height: usize,
 }
 
 /// A square region of the frame, in frame pixels. May reach past the edges.
@@ -242,7 +236,9 @@ impl Models {
             && (around_face.cy - roi.cy).abs() < roi.size * ROI_SHIFT
             && (around_face.size / roi.size - 1.0).abs() < ROI_RESIZE;
         self.roi = Some(if still { roi } else { around_face });
-        Ok(from_landmarks(&landmarks, presence, t).map_or(Reading::NoFace, Reading::Features))
+        // The mesh says where each eye is; the pixels say where it is looking.
+        let pupils = [0, 1].map(|eye| pupil::locate(frame, &landmarks, &EYE_OUTLINES[eye], eye_width(&landmarks, eye)));
+        Ok(from_landmarks(&landmarks, presence, t, pupils).map_or(Reading::NoFace, Reading::Features))
     }
 }
 
