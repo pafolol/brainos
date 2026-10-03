@@ -312,7 +312,7 @@ step** work: one dot stays in the middle while the user turns their head, so
 the target is constant and all the variation is in the features (frames
 where the head is turned far beyond the poses used at the dots are dropped:
 landmarks are poor there, and nobody uses a screen that way). Sixteen
-dots and the head step are fitted; five more are only scored, and their mean
+dots, each visited twice, and the head step are fitted (both visits are left out together in the cross-validation); five more are only scored, and their mean
 error is the number shown to the user. The result is saved in the app data
 folder with the camera id, the screen size and a format number, and ignored
 when any of them differs.

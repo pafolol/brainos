@@ -353,11 +353,12 @@ struct Fold {
     test: Vec<(Input, [f64; 2])>,
 }
 
-/// Leaves out one dot at a time, and the head step one stretch at a time.
+/// Leaves out one dot at a time (every visit to it, or the other visit
+/// would give the answer away), and the head step one stretch at a time.
 /// A dot is scored at its average (does the model put it in the right
 /// place?); the head step frame by frame (does it stay there as the head moves?).
 fn folds(training: &[Point], weight: f64) -> Vec<Fold> {
-    let rows_without = |skip: usize, keep: &dyn Fn(usize) -> bool| -> Vec<Row> {
+    let rows_without = |held: &dyn Fn(usize, usize) -> bool| -> Vec<Row> {
         training
             .iter()
             .enumerate()
@@ -365,22 +366,30 @@ fn folds(training: &[Point], weight: f64) -> Vec<Fold> {
                 p.samples
                     .iter()
                     .enumerate()
-                    .filter(move |(frame, _)| index != skip || keep(*frame))
+                    .filter(move |(frame, _)| !held(index, *frame))
                     .map(move |(_, sample)| (*sample, p.target, weight))
             })
             .collect()
     };
+    let same_dot = |a: &Point, b: &Point| !a.head && !b.head && a.target == b.target;
     let mut folds = Vec::new();
     for (index, point) in training.iter().enumerate() {
         if !point.head {
-            folds.push(Fold { train: rows_without(index, &|_| false), test: vec![(point.input, point.target)] });
+            // Later visits to a dot belong to the fold of its first.
+            if training[..index].iter().any(|earlier| same_dot(earlier, point)) {
+                continue;
+            }
+            folds.push(Fold {
+                train: rows_without(&|other, _| same_dot(&training[other], point)),
+                test: training.iter().filter(|p| same_dot(p, point)).map(|p| (p.input, p.target)).collect(),
+            });
             continue;
         }
         let stretch = point.samples.len().div_ceil(HEAD_FOLDS).max(1);
         for start in (0..point.samples.len()).step_by(stretch) {
             let held = start..start + stretch;
             folds.push(Fold {
-                train: rows_without(index, &|frame| !held.contains(&frame)),
+                train: rows_without(&|other, frame| other == index && held.contains(&frame)),
                 test: point.samples[start..(start + stretch).min(point.samples.len())]
                     .iter()
                     .map(|sample| (*sample, point.target))
@@ -421,10 +430,11 @@ fn measure_scale(dots: &[&Point]) -> Input {
 /// Fits the non-validation dots and scores every dot against the fit.
 pub fn fit_points(points: &[Point]) -> Result<(Model, CalibrationResult), String> {
     let dots: Vec<&Point> = points.iter().filter(|p| !p.validation && !p.head).collect();
-    if dots.len() < MIN_POINTS {
+    let places = dots.iter().enumerate().filter(|(i, p)| !dots[..*i].iter().any(|q| q.target == p.target)).count();
+    if places < MIN_POINTS {
         return Err(format!(
             "Only {} dots could be used; at least {MIN_POINTS} are needed. Keep your eyes on each dot and try again",
-            dots.len()
+            places
         ));
     }
     let scale = measure_scale(&dots);
@@ -780,6 +790,15 @@ pub mod tests {
         let [x, y] = model.predict(&eye_for([300.0, 800.0]));
         assert!((x - 300.0).abs() < 40.0 && (y - 800.0).abs() < 40.0, "predicted {x}, {y}");
         assert!(!result.model.contains("head"), "chose {}", result.model);
+    }
+
+    #[test]
+    fn two_visits_to_a_dot_are_left_out_together() {
+        let twice: Vec<Point> = points(&[]).into_iter().chain(points(&[])).collect();
+        let folds = folds(&twice, 1.0);
+        assert_eq!(folds.len(), 16);
+        // Neither visit's frames are in the training half of its own fold.
+        assert!(folds.iter().all(|f| f.test.len() == 2 && f.train.iter().all(|row| row.1 != f.test[0].1)));
     }
 
     #[test]

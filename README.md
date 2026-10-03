@@ -294,7 +294,8 @@ Whatever the source, gaze only sets the gaze target. It never selects.
    error.
 3. **Calibrate**. Look at the dot, then select (Enter, a click, a switch:
    any input) while you are looking at it, and keep looking until the ring
-   has closed. Sixteen dots are fitted. A dot you blinked through or looked
+   has closed. Sixteen dots are fitted, each visited twice: a second look
+   from another direction tells the fit more than a longer first one. A dot you blinked through or looked
    away from is asked for once more. Then one dot in the middle: select,
    keep looking at it for a few seconds and slowly turn your head a little, which teaches the tracker to allow for
    head movement. Five more dots only measure the result: the average error

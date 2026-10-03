@@ -27,8 +27,10 @@ function bridge(begin: typeof viewport | null = viewport) {
 const atOnce = async () => undefined;
 
 describe("calibration plan", () => {
-  it("has sixteen fitted dots, a head step and five validation dots, all on screen", () => {
-    expect(CALIBRATION_DOTS.filter((d) => !d.validation && !d.head)).toHaveLength(16);
+  it("has sixteen fitted dots visited twice, a head step and five validation dots, all on screen", () => {
+    const fitted = CALIBRATION_DOTS.filter((d) => !d.validation && !d.head);
+    expect(fitted).toHaveLength(32);
+    expect(new Set(fitted.map((d) => `${d.x},${d.y}`)).size).toBe(16);
     expect(CALIBRATION_DOTS.filter((d) => d.head)).toHaveLength(1);
     expect(CALIBRATION_DOTS.filter((d) => d.validation)).toHaveLength(5);
     for (const dot of CALIBRATION_DOTS) {
@@ -46,12 +48,12 @@ describe("calibration plan", () => {
 
     expect(result).toBe(fit);
     expect(shown).toEqual(CALIBRATION_DOTS.map((_, index) => index));
-    expect(native.points).toHaveLength(22);
+    expect(native.points).toHaveLength(38);
     // First dot: 8% into a window whose corner is at (400, 200).
     expect(native.points[0]).toEqual([400 + 0.08 * 1600, 200 + 0.08 * 900, false, DWELL_MS, false]);
     // The head step is fitted, in the middle of the window, and takes longer.
-    expect(native.points[16]).toEqual([400 + 0.5 * 1600, 200 + 0.5 * 900, false, HEAD_DWELL_MS, true]);
-    expect(native.points[21][2]).toBe(true);
+    expect(native.points[32]).toEqual([400 + 0.5 * 1600, 200 + 0.5 * 900, false, HEAD_DWELL_MS, true]);
+    expect(native.points[37][2]).toBe(true);
   });
 
   it("shows a dot again when too few frames were usable", async () => {
@@ -63,7 +65,7 @@ describe("calibration plan", () => {
       return ++calls === 3 ? { ...quality, ok: false } : quality;
     };
     await runCalibration(native, () => undefined, () => false, atOnce);
-    expect(native.points).toHaveLength(23);
+    expect(native.points).toHaveLength(39);
     expect(native.points[3]).toEqual(native.points[2]);
   });
 

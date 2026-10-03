@@ -31,9 +31,16 @@ export const HEAD_DWELL_MS = 7000;
 const dots = (positions: number[], validation: boolean): CalibrationDot[] =>
   positions.flatMap((y) => positions.map((x) => ({ x, y, validation, dwellMs: DWELL_MS })));
 
-/** Sixteen dots to fit, the head step, then five dots to check the fit against. */
+/**
+ * Sixteen dots to fit, each visited twice; the head step; then five dots to
+ * check the fit against. A longer look at a dot adds little, because the
+ * error wanders slowly rather than frame by frame (measured: the two halves
+ * of one look disagree almost as much as single frames do). Coming back to
+ * the dot later, from another direction, is a second independent reading.
+ */
 export const CALIBRATION_DOTS: CalibrationDot[] = [
   ...dots(GRID, false),
+  ...dots(GRID, false).reverse(),
   { x: 0.5, y: 0.5, validation: false, dwellMs: HEAD_DWELL_MS, head: true },
   ...dots(BETWEEN, true),
   { x: 0.5, y: 0.5, validation: true, dwellMs: DWELL_MS },
