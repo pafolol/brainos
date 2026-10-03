@@ -8,7 +8,9 @@
 
 use serde::Serialize;
 
-use super::calibration::{inputs, Model};
+use std::collections::VecDeque;
+
+use super::calibration::{inputs, Input, Model};
 use super::features::{blink_factor, Features};
 use super::filter::{OneEuro, OutlierGate};
 use super::mapping::{screen_to_viewport, Viewport};
@@ -46,7 +48,7 @@ pub struct Output {
     pub state: Tracking,
     pub sample: Option<Sample>,
     /// Set when the frame is clean enough to calibrate from.
-    pub calibration_input: Option<[f64; 4]>,
+    pub calibration_input: Option<Input>,
 }
 
 /// A jump this large (px) must persist for a second frame to be believed.
@@ -61,6 +63,13 @@ const BLINK_USABLE: f32 = 0.5;
 const OPEN_REFERENCE_DECAY: f32 = 0.999;
 /// Faces the model is this unsure about are not calibrated from.
 const MIN_CALIBRATION_SCORE: f32 = 0.5;
+/// Drift correction looks at the predictions of the last this-many ms.
+const LOOK_WINDOW_MS: f64 = 400.0;
+const LOOK_MIN_FRAMES: usize = 3;
+/// How much of the observed error one confirmed look removes. Small, because
+/// "the user was looking at what they selected" is likely, not certain, and
+/// the centre of a large target is only roughly where they looked.
+const DRIFT_GAIN: f64 = 0.2;
 
 pub struct Pipeline {
     model: Option<Model>,
@@ -73,6 +82,11 @@ pub struct Pipeline {
     /// The most open this user's eyes have recently been.
     open_reference: f32,
     blink_until: f64,
+    /// Recent raw predictions (time, screen px), before any correction.
+    recent: VecDeque<(f64, [f64; 2])>,
+    /// Slow correction for drift since calibration (the head settling into
+    /// a new position), learnt from targets the user is known to have looked at.
+    drift: [f64; 2],
 }
 
 impl Pipeline {
@@ -86,12 +100,37 @@ impl Pipeline {
             last_time: 0.0,
             open_reference: 0.0,
             blink_until: 0.0,
+            recent: VecDeque::new(),
+            drift: [0.0, 0.0],
         }
     }
 
     pub fn set_model(&mut self, model: Option<Model>) {
         self.model = model;
+        self.drift = [0.0, 0.0];
+        self.recent.clear();
         self.forget();
+    }
+
+    /// The user just chose the target at `target` (screen px) with another
+    /// input, so that is very likely where they were looking: nudge the
+    /// mapping towards it. `reach` is how far off (px) the gaze may have been
+    /// for this to be believed; further than that and they were not looking.
+    /// Returns whether the look was used.
+    pub fn confirm_look(&mut self, target: [f64; 2], now_ms: f64, reach: f64) -> bool {
+        let recent: Vec<[f64; 2]> =
+            self.recent.iter().filter(|(t, _)| now_ms - t <= LOOK_WINDOW_MS).map(|(_, p)| *p).collect();
+        if recent.len() < LOOK_MIN_FRAMES {
+            return false;
+        }
+        let n = recent.len() as f64;
+        let looked = [0, 1].map(|axis| recent.iter().map(|p| p[axis]).sum::<f64>() / n + self.drift[axis]);
+        let error = [target[0] - looked[0], target[1] - looked[1]];
+        if error[0].hypot(error[1]) > reach {
+            return false;
+        }
+        self.drift = [self.drift[0] + DRIFT_GAIN * error[0], self.drift[1] + DRIFT_GAIN * error[1]];
+        true
     }
 
     fn forget(&mut self) {
@@ -132,7 +171,12 @@ impl Pipeline {
                 let predicted = model.predict(&input);
                 let usable = eyes >= BLINK_USABLE && predicted.iter().all(|v| v.is_finite());
                 let sample = if usable {
-                    self.smooth(predicted, now_ms).map(|p| sample(p, confidence))
+                    self.recent.push_back((now_ms, predicted));
+                    if self.recent.len() > 30 {
+                        self.recent.pop_front();
+                    }
+                    let corrected = [predicted[0] + self.drift[0], predicted[1] + self.drift[1]];
+                    self.smooth(corrected, now_ms).map(|p| sample(p, confidence))
                 } else {
                     blind(self.last_point, confidence.min(0.1))
                 };
@@ -181,13 +225,21 @@ pub mod tests {
     const SCREEN: Viewport = Viewport { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 };
 
     pub fn looking_at(screen: [f64; 2], openness: f32) -> Features {
-        let [x, y, yaw, pitch] = eye_for(screen).map(|v| v as f32);
+        let [x, y, yaw, pitch, _] = eye_for(screen).map(|v| v as f32);
         Features { iris_l: [x, y], iris_r: [x, y], yaw, pitch, openness, score: 0.95, t: 0.0 }
     }
 
     pub fn model() -> Model {
-        let points: Vec<_> = grid().into_iter().map(|target| (eye_for(target), target)).collect();
-        Model::fit(&points).unwrap()
+        // Tests here hold the lids at 0.3, so the model must not lean on them.
+        let rows: Vec<_> = grid()
+            .into_iter()
+            .map(|target| {
+                let mut input = eye_for(target);
+                input[4] = 0.3;
+                (input, target, 1.0)
+            })
+            .collect();
+        Model::fit(&rows).unwrap()
     }
 
     fn run(pipeline: &mut Pipeline, frames: &[Reading]) -> Vec<Output> {
@@ -257,6 +309,52 @@ pub mod tests {
         let shut = Reading::Features(looking_at([960.0, 540.0], 0.03));
         let outputs = run(&mut pipeline, &[open, shut]);
         assert!(outputs[1].calibration_input.is_none());
+    }
+
+    /// Runs steady frames and returns where the pipeline says the user looks, screen px.
+    fn settle(pipeline: &mut Pipeline, looking: [f64; 2], from_ms: f64) -> ([f64; 2], f64) {
+        let mut out = [0.0, 0.0];
+        let mut now = from_ms;
+        for _ in 0..40 {
+            now += 33.0;
+            let sample = pipeline.step(Reading::Features(looking_at(looking, 0.3)), &SCREEN, now).sample.unwrap();
+            out = [sample.x * SCREEN.width, sample.y * SCREEN.height];
+        }
+        (out, now)
+    }
+
+    #[test]
+    fn confirmed_looks_correct_drift_a_little_at_a_time() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        // The head has shifted since calibration: looking at a target 120 px
+        // right of where the model now puts the gaze.
+        let (before, mut now) = settle(&mut pipeline, [900.0, 500.0], 1_000_000.0);
+        let target = [before[0] + 120.0, before[1]];
+
+        assert!(pipeline.confirm_look(target, now, 500.0));
+        let (after_one, t) = settle(&mut pipeline, [900.0, 500.0], now);
+        now = t;
+        let moved = after_one[0] - before[0];
+        assert!(moved > 15.0 && moved < 40.0, "one look moved the point {moved} px");
+
+        for _ in 0..15 {
+            assert!(pipeline.confirm_look(target, now, 500.0));
+            now = settle(&mut pipeline, [900.0, 500.0], now).1;
+        }
+        let (converged, _) = settle(&mut pipeline, [900.0, 500.0], now);
+        assert!((converged[0] - target[0]).abs() < 10.0, "ended {} px away", converged[0] - target[0]);
+    }
+
+    #[test]
+    fn a_selection_made_while_looking_elsewhere_is_ignored() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        let (before, now) = settle(&mut pipeline, [300.0, 300.0], 1_000_000.0);
+        // Selected something on the far side of the screen: not a look.
+        assert!(!pipeline.confirm_look([1700.0, 900.0], now, 500.0));
+        let (after, later) = settle(&mut pipeline, [300.0, 300.0], now);
+        assert!((after[0] - before[0]).abs() < 1.0);
+        // And with no recent gaze at all there is nothing to learn from.
+        assert!(!pipeline.confirm_look([300.0, 300.0], later + 5_000.0, 500.0));
     }
 
     #[test]

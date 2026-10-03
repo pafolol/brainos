@@ -12,9 +12,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 function Eye({ centre, iris, openness }: { centre: number; iris: [number, number]; openness: number }) {
   const open = clamp(openness / OPEN_REFERENCE, 0.06, 1.15);
   const ry = (EYE_HEIGHT / 2) * open;
-  // Offsets arrive in eye widths (x) and eye heights (y) from the eye's centre.
+  // Offsets arrive in eye widths from the eye's centre, on both axes.
   const x = centre + clamp(iris[0], -0.5, 0.5) * EYE_WIDTH;
-  const y = 60 + clamp(iris[1], -0.6, 0.6) * EYE_HEIGHT * open;
+  const y = 60 + clamp(iris[1], -0.25, 0.25) * EYE_WIDTH;
   return (
     <>
       <ellipse cx={centre} cy={60} rx={EYE_WIDTH / 2} ry={ry} className="fill-panel-strong stroke-line-strong" strokeWidth={2} />

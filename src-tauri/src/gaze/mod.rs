@@ -318,7 +318,7 @@ pub async fn gaze_calibration_point(
     duration_ms: Option<u64>,
 ) -> Result<PointQuality, String> {
     lock(&state.shared).collector = Some(Collector::new([x, y], validation.unwrap_or(false)));
-    tokio::time::sleep(Duration::from_millis(duration_ms.unwrap_or(DEFAULT_DWELL_MS).clamp(400, 5000))).await;
+    tokio::time::sleep(Duration::from_millis(duration_ms.unwrap_or(DEFAULT_DWELL_MS).clamp(400, 15_000))).await;
 
     let mut shared = lock(&state.shared);
     let collector = shared.collector.take().ok_or("The calibration was restarted")?;
@@ -334,8 +334,22 @@ pub fn gaze_calibration_finish(app: AppHandle, state: State<'_, GazeState>) -> R
     let (model, result) = calibration::fit_points(&shared.points)?;
     shared.points.clear();
     shared.pipeline.set_model(Some(model.clone()));
-    Saved { camera: shared.camera.clone(), screen: shared.screen, model }.save(&calibration_path(&app)?)?;
+    Saved::new(shared.camera.clone(), shared.screen, model).save(&calibration_path(&app)?)?;
     Ok(result)
+}
+
+/// The user just chose the target centred at (`x`, `y`), in viewport
+/// fractions, with some other input. Used as a free calibration point to
+/// correct drift; resolves to whether it was believed. Gaze still never
+/// selects anything: this runs after the fact, on a selection already made.
+#[tauri::command]
+pub fn gaze_confirm_look(state: State<'_, GazeState>, x: f64, y: f64) -> bool {
+    let mut shared = lock(&state.shared);
+    let viewport = shared.viewport;
+    let target = mapping::viewport_to_screen([x, y], &viewport);
+    // Further off than a quarter of the window and they were not looking at it.
+    let reach = viewport.width.hypot(viewport.height) / 4.0;
+    shared.pipeline.confirm_look(target, unix_ms(), reach)
 }
 
 #[tauri::command(async)]

@@ -28,9 +28,11 @@ const MODELS_ENV: &str = "BRAINOS_GAZE_MODELS";
 const DETECTOR_FILE: &str = "face_detector.onnx";
 const LANDMARKS_FILE: &str = "face_landmarks.onnx";
 
-/// Frame rate matters more than resolution: the iris is found on a crop.
-const WIDTH: u32 = 640;
-const HEIGHT: u32 = 480;
+/// The mesh sees a 256 px crop of the face, so beyond the point where the
+/// face fills that crop extra resolution buys nothing. 720p keeps the crop
+/// sharp when sitting further back, where 480p would be upscaled.
+const WIDTH: u32 = 1280;
+const HEIGHT: u32 = 720;
 const FPS: u32 = 30;
 
 const DETECTOR_SIZE: usize = 256;
@@ -42,6 +44,12 @@ const MIN_DETECTION_SCORE: f32 = 0.5;
 const MIN_PRESENCE: f32 = 0.5;
 /// The mesh wants the whole head with some margin, not a tight face box.
 const ROI_SCALE: f32 = 1.5;
+/// The crop stays put until the face moves this far (in crop sizes) or
+/// changes size by `ROI_RESIZE`. Landmarks shift slightly with the crop's
+/// alignment; a crop that follows every twitch turns that into jitter, a
+/// still one turns it into a constant the calibration absorbs.
+const ROI_SHIFT: f32 = 0.04;
+const ROI_RESIZE: f32 = 0.08;
 
 fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
@@ -196,11 +204,16 @@ impl Models {
         let bounds = landmarks.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
             [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
         });
-        self.roi = Some(Roi {
+        let around_face = Roi {
             cx: (bounds[0] + bounds[2]) / 2.0,
             cy: (bounds[1] + bounds[3]) / 2.0,
             size: (bounds[2] - bounds[0]).max(bounds[3] - bounds[1]) * ROI_SCALE,
-        });
+        };
+        let still = self.roi.is_some()
+            && (around_face.cx - roi.cx).abs() < roi.size * ROI_SHIFT
+            && (around_face.cy - roi.cy).abs() < roi.size * ROI_SHIFT
+            && (around_face.size / roi.size - 1.0).abs() < ROI_RESIZE;
+        self.roi = Some(if still { roi } else { around_face });
         Ok(from_landmarks(&landmarks, presence, t).map_or(Reading::NoFace, Reading::Features))
     }
 }
@@ -346,8 +359,9 @@ mod tests {
         let frame = Frame { rgb: &rgb, width, height };
         let mut models = Models::load(&models_dir).unwrap();
 
-        // Twice: once through the detector, once following the face.
-        for pass in 0..2 {
+        // Once through the detector, then following the face.
+        let mut passes = Vec::new();
+        for pass in 0..4 {
             let Reading::Features(features) = models.read(&frame, 0.0).unwrap() else {
                 panic!("no face found on pass {pass}");
             };
@@ -355,7 +369,11 @@ mod tests {
             assert!(features.score > 0.9);
             assert!(features.openness > 0.1 && features.openness < 0.6);
             assert!(features.iris_l[0].abs() < 0.3 && features.iris_r[0].abs() < 0.3);
+            passes.push(features);
         }
+        // A face that does not move must give the same numbers every frame:
+        // the crop has settled, so it adds no jitter of its own.
+        assert_eq!(passes[2], passes[3]);
 
         // A blank frame must lose the face, not hallucinate one.
         let blank = vec![0u8; width * height * 3];

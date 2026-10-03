@@ -11,6 +11,7 @@ function setup(startError: string | null = null) {
   const bridge = {
     gazeStart: vi.fn(async (_camera: string) => startError),
     gazeStop: vi.fn(async () => undefined),
+    gazeConfirmLook: vi.fn(async (_x: number, _y: number) => true),
   };
   const adapter = new NativeGazeAdapter({
     listen: async (event, handler) => {
@@ -71,6 +72,16 @@ describe("NativeGazeAdapter", () => {
     adapter.sync(webcam);
     adapter.sync({ ...webcam, camera: "1" });
     expect(bridge.gazeStart.mock.calls).toEqual([["0"], ["1"]]);
+  });
+
+  it("passes confirmed looks to the tracker only while the webcam is the source", () => {
+    const { adapter, bridge } = setup();
+    adapter.confirmLook({ x: 0.2, y: 0.8 });
+    expect(bridge.gazeConfirmLook).not.toHaveBeenCalled();
+
+    adapter.sync(webcam);
+    adapter.confirmLook({ x: 0.2, y: 0.8 });
+    expect(bridge.gazeConfirmLook).toHaveBeenCalledWith(0.2, 0.8);
   });
 
   it("relays status events and reports a failed start", async () => {

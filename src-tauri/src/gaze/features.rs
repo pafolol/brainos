@@ -16,7 +16,7 @@ pub type Landmark = [f32; 3];
 #[serde(rename_all = "camelCase")]
 pub struct Features {
     /// Iris centre relative to the eye's centre, along the corner-to-corner
-    /// axis (in eye widths) and across it (in eye heights). Image-left eye.
+    /// axis and across it, both in eye widths. Image-left eye.
     pub iris_l: [f32; 2],
     /// Same for the image-right eye.
     pub iris_r: [f32; 2],
@@ -53,10 +53,6 @@ const FACE_RIGHT: usize = 454;
 const FOREHEAD: usize = 10;
 const CHIN: usize = 152;
 
-/// The lids close on the iris during a blink; without a floor the vertical
-/// offset would divide by ~0 just before the sample is discarded anyway.
-const MIN_HEIGHT_RATIO: f32 = 0.15;
-
 fn sub(a: Landmark, b: Landmark) -> [f32; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
@@ -85,9 +81,11 @@ fn eye_features(points: &[Landmark], eye: &Eye) -> Option<([f32; 2], f32)> {
         0.0,
     ];
     let gap = dot(sub(points[eye.lower], points[eye.upper]), across).abs();
-    let height = gap.max(width * MIN_HEIGHT_RATIO);
     let iris = sub(points[eye.iris], centre);
-    Some(([dot(iris, along) / width, dot(iris, across) / height], gap / width))
+    // Both axes are in eye widths. The lid gap is the obvious unit for the
+    // vertical one, but it changes with every glance up or down and with
+    // every half-blink; the distance between the corners does not.
+    Some(([dot(iris, along) / width, dot(iris, across) / width], gap / width))
 }
 
 /// Reduces a face mesh to gaze features. `None` when the mesh is unusable.
@@ -159,11 +157,13 @@ pub mod tests {
     }
 
     #[test]
-    fn iris_offset_is_normalised_by_eye_size() {
+    fn iris_offset_is_in_eye_widths() {
         let f = from_landmarks(&mesh([0.1, 0.05], 12.0), 0.9, 0.0).unwrap();
         assert!((f.iris_l[0] - 0.1).abs() < 1e-5);
-        // 0.05 eye widths = 2 px, over a 12 px lid gap.
-        assert!((f.iris_l[1] - 2.0 / 12.0).abs() < 1e-5);
+        assert!((f.iris_l[1] - 0.05).abs() < 1e-5);
+        // The lid gap must not leak into the vertical offset.
+        let squinting = from_landmarks(&mesh([0.1, 0.05], 5.0), 0.9, 0.0).unwrap();
+        assert!((squinting.iris_l[1] - 0.05).abs() < 1e-5);
         assert_eq!(f.iris_l, f.iris_r);
     }
 

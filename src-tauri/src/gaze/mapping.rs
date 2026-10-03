@@ -25,6 +25,11 @@ pub fn screen_to_viewport(point: [f64; 2], viewport: &Viewport) -> [f64; 2] {
     ]
 }
 
+/// Viewport fractions -> screen point; the inverse of `screen_to_viewport`.
+pub fn viewport_to_screen(point: [f64; 2], viewport: &Viewport) -> [f64; 2] {
+    [viewport.x + point[0] * viewport.width, viewport.y + point[1] * viewport.height]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,6 +46,14 @@ mod tests {
         let window = Viewport { x: 400.0, y: 200.0, width: 1600.0, height: 900.0 };
         assert_eq!(screen_to_viewport([1200.0, 650.0], &window), [0.5, 0.5]);
         assert_eq!(screen_to_viewport([400.0, 200.0], &window), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_two_directions_undo_each_other() {
+        let window = Viewport { x: 400.0, y: 200.0, width: 1600.0, height: 900.0 };
+        let screen = viewport_to_screen([0.25, 0.75], &window);
+        assert_eq!(screen, [800.0, 875.0]);
+        assert_eq!(screen_to_viewport(screen, &window), [0.25, 0.75]);
     }
 
     #[test]

@@ -110,6 +110,7 @@ const tauriSystem: SystemBridge = {
   gazeCalibrationClear: async () => {
     await succeeded("gaze_calibration_clear", {});
   },
+  gazeConfirmLook: (x, y) => native<boolean>("gaze_confirm_look", { x, y }, false),
 };
 
 interface BatteryManagerLike {
@@ -176,6 +177,7 @@ const webSystem: SystemBridge = {
   gazeCalibrationPoint: async () => null,
   gazeCalibrationFinish: async () => ({ error: "Webcam eye tracking needs the desktop app" }),
   gazeCalibrationClear: async () => undefined,
+  gazeConfirmLook: async () => false,
 };
 
 export const system: SystemBridge = isTauri() ? tauriSystem : webSystem;

@@ -292,9 +292,12 @@ Whatever the source, gaze only sets the gaze target. It never selects.
    there is more than one. The status line and the system bar say what the
    tracker sees: `starting`, `no face`, `uncalibrated`, `tracking`, or the
    error.
-3. **Calibrate.** Look at each of the 13 dots; they advance on their own, so
-   nothing has to be pressed. The result shows the average error on four
-   dots the fit never saw; **Accept** or **Redo** with any input. Back cancels.
+3. **Calibrate** (about a minute). Look at each dot; they advance on their
+   own, so nothing has to be pressed. Sixteen dots are fitted. Then one dot
+   stays in the middle for a few seconds while you keep looking at it and
+   slowly turn your head a little, which teaches the tracker to allow for
+   head movement. Five more dots only measure the result: the average error
+   shown is on those. **Accept** or **Redo** with any input. Back cancels.
 4. **Show gaze point** (or F1) draws a marker where BrainOS thinks you are
    looking.
 
@@ -310,13 +313,15 @@ after moving the camera, the screen or your seat, and after switching between
 windowed and fullscreen: dots are shown inside the window, so a windowed
 calibration only covers that part of the screen.
 
-How it works: the Rust side captures 640×480 at 30 fps on its own thread,
+How it works: the Rust side captures 1280×720 at 30 fps on its own thread,
 finds the face (MediaPipe BlazeFace), reads 478 landmarks including the
 irises (MediaPipe FaceMesh V2) with ONNX Runtime, and reduces each frame to
 the iris position within each eye, head yaw and pitch, and eye openness. A
 ridge regression fitted during calibration turns those into a screen point,
 which is filtered, mapped into the window and sent to the webview as a
-`brainos://gaze` event. Blinks and a lost face drop the confidence to zero
+`brainos://gaze` event. While you use BrainOS, every target you select with
+another input counts as a place you were looking, and nudges the mapping
+back if it has drifted. Blinks and a lost face drop the confidence to zero
 rather than moving the point. Details: [docs/architecture.md](docs/architecture.md#native-eye-tracking).
 
 **Models.** `npm run models` downloads three files into
@@ -355,6 +360,7 @@ Images never leave the process and are never stored.
 | `gaze_calibration_point { x, y, validation, durationMs }` | collects while the user looks at that screen pixel; the first 300 ms are discarded; returns `{ samples, ok, spread }` |
 | `gaze_calibration_finish` | fits, applies and saves; returns the error per dot, `fitError`, `validationError` (px) |
 | `gaze_calibration_clear` | forgets the calibration |
+| `gaze_confirm_look { x, y }` | the user just chose the target centred there (window fractions) with another input; corrects drift, returns whether it was believed |
 
 | Event | Payload |
 |---|---|
@@ -407,10 +413,12 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
 - Webcam eye tracking is accurate to roughly 2–5° of visual angle. That is
   fine for tiles, panels and action slots, and marginal for small elements in
   the Code preview; there the hybrid flow helps: gaze picks the area, a P300
-  picks the action. It expects a steady head. Head pose is an input to the
-  fit, but nine dots taken with a still head teach it little, so moving
-  noticeably after calibrating means calibrating again. Glasses glare, low
-  light and a camera far below eye level all cost accuracy.
+  picks the action. Small head movements are allowed for (the head step of
+  the calibration, and drift correction from what you select), but changing
+  seat or moving the camera means calibrating again. Glasses glare, low
+  light and a camera far below eye level all cost accuracy. More camera
+  resolution does not help much: the landmark model looks at a 256-pixel
+  crop of the face.
 - The webcam source has been run end to end on recorded feature sessions and
   its models on a still photo, on macOS. It has not yet been tuned in front
   of a live camera, and the Windows and Linux camera paths are untested. On

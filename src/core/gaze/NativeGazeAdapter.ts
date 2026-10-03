@@ -17,7 +17,7 @@ export interface NativeGazeSample {
 export interface NativeGazeOptions {
   /** `listen` from `@tauri-apps/api/event`, reduced to what is used. */
   listen: <T>(event: string, handler: (payload: T) => void) => Promise<() => void>;
-  bridge: Pick<SystemBridge, "gazeStart" | "gazeStop">;
+  bridge: Pick<SystemBridge, "gazeStart" | "gazeStop" | "gazeConfirmLook">;
   /** Samples go to the Intent Engine as evidence; nothing here dispatches a command. */
   onSignal: (signal: BrainSignal) => void;
   onStatus: (status: GazeStatus) => void;
@@ -50,6 +50,16 @@ export class NativeGazeAdapter {
     void this.options.bridge.gazeStart(camera).then((error) => {
       if (error) this.options.onStatus({ state: "error", camera, fps: 0, error });
     });
+  }
+
+  /**
+   * The user just chose the target centred at this viewport point with some
+   * other input, so they were almost certainly looking at it: a free
+   * calibration point, which the tracker uses to correct drift. Evidence
+   * about gaze only; it never causes a selection.
+   */
+  confirmLook(point: { x: number; y: number }): void {
+    if (this.camera !== null) void this.options.bridge.gazeConfirmLook(point.x, point.y);
   }
 
   /** Listeners stay for the life of the app; they are idle while the camera is off. */

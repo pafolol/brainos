@@ -6,23 +6,36 @@ export interface CalibrationDot {
   y: number;
   /** Held back from the fit and used to measure it instead. */
   validation: boolean;
+  /** Collection time. The native side discards the first 300 ms of it. */
+  dwellMs: number;
+  /**
+   * The head step: the dot stays put while the user turns their head a
+   * little. It is what teaches the fit to allow for head movement.
+   */
+  head?: boolean;
 }
 
 /** Near the edges, because that is where the mapping has to stretch furthest. */
-const GRID = [0.08, 0.5, 0.92];
+const GRID = [0.08, 0.36, 0.64, 0.92];
 /** Between the grid points: places the fit never saw. */
-const BETWEEN = [0.29, 0.71];
-
-const dots = (positions: number[], validation: boolean): CalibrationDot[] =>
-  positions.flatMap((y) => positions.map((x) => ({ x, y, validation })));
-
-/** Nine dots to fit, then four to check the fit against. */
-export const CALIBRATION_DOTS: CalibrationDot[] = [...dots(GRID, false), ...dots(BETWEEN, true)];
+const BETWEEN = [0.22, 0.78];
 
 /** Time to find the next dot before collection starts; the ring shrinks meanwhile. */
 export const TRAVEL_MS = 900;
-/** Collection time per dot. The native side discards the first 300 ms of it. */
 export const DWELL_MS = 1200;
+/** Long enough to turn the head slowly left, right, up and down. */
+export const HEAD_DWELL_MS = 7000;
+
+const dots = (positions: number[], validation: boolean): CalibrationDot[] =>
+  positions.flatMap((y) => positions.map((x) => ({ x, y, validation, dwellMs: DWELL_MS })));
+
+/** Sixteen dots to fit, the head step, then five dots to check the fit against. */
+export const CALIBRATION_DOTS: CalibrationDot[] = [
+  ...dots(GRID, false),
+  { x: 0.5, y: 0.5, validation: false, dwellMs: HEAD_DWELL_MS, head: true },
+  ...dots(BETWEEN, true),
+  { x: 0.5, y: 0.5, validation: true, dwellMs: DWELL_MS },
+];
 
 type Bridge = Pick<SystemBridge, "gazeCalibrationBegin" | "gazeCalibrationPoint" | "gazeCalibrationFinish">;
 
@@ -50,7 +63,7 @@ export async function runCalibration(
     // The native side calibrates in screen pixels; it told us where the webview is.
     const x = viewport.x + dot.x * viewport.width;
     const y = viewport.y + dot.y * viewport.height;
-    await bridge.gazeCalibrationPoint(x, y, dot.validation, DWELL_MS);
+    await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs);
     if (isCancelled()) return null;
   }
   return bridge.gazeCalibrationFinish();

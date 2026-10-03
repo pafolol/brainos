@@ -45,7 +45,7 @@ export interface GazeStatus {
 
 /** What the tracker measured in one frame, before any calibration. */
 export interface GazeFeatures {
-  /** Iris offset from the eye's centre: [eye widths, eye heights]. Image-left eye. */
+  /** Iris offset from the eye's centre, along and across the eye, in eye widths. Image-left eye. */
   irisL: [number, number];
   irisR: [number, number];
   yaw: number;
@@ -129,4 +129,9 @@ export interface SystemBridge {
   /** Fits, applies and saves the calibration. */
   gazeCalibrationFinish(): Promise<GazeCalibrationResult | { error: string }>;
   gazeCalibrationClear(): Promise<void>;
+  /**
+   * Tells the tracker the user just chose the target centred here (viewport
+   * fractions), so it can correct drift. Resolves to whether it was used.
+   */
+  gazeConfirmLook(x: number, y: number): Promise<boolean>;
 }

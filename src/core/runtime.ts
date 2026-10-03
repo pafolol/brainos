@@ -26,6 +26,7 @@ import { NativeGazeAdapter } from "./gaze/NativeGazeAdapter";
 import { GamepadAdapter } from "./input/adapters/GamepadAdapter";
 import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
 import { MouseAdapter } from "./input/adapters/MouseAdapter";
+import type { CommandEvent } from "./input/commands";
 import { inputEngine } from "./input/InputEngine";
 import { IntentEngine } from "./intent/IntentEngine";
 import { KeyboardPolicy } from "./intent/policies";
@@ -174,6 +175,24 @@ const nativeGaze = isTauri()
     })
   : null;
 
+/**
+ * Implicit recalibration: whatever the user just chose, they were looking at
+ * it. `SELECT` acts on the focused target; an `ACTIVATE` counts only when a
+ * P300 caused it, since a number key says nothing about the eyes.
+ */
+function confirmLook(event: CommandEvent): void {
+  if (!nativeGaze) return;
+  const { command, source } = event;
+  const id =
+    command.type === "SELECT" ? focusManager.focusedId : command.type === "ACTIVATE" && source === "p300" ? command.target : null;
+  const rect = id ? focusManager.getRect(id) : null;
+  if (!rect) return;
+  nativeGaze.confirmLook({
+    x: (rect.left + rect.width / 2) / window.innerWidth,
+    y: (rect.top + rect.height / 2) / window.innerHeight,
+  });
+}
+
 function followPointer(event: PointerEvent): void {
   intentEngine.signal({
     kind: "gaze",
@@ -220,6 +239,8 @@ export function startBrainOS(): void {
 
   inputEngine.subscribe((event) => {
     useTelemetry.getState().recordCommand(event);
+    // Before routing: activating a target can replace the screen it is on.
+    confirmLook(event);
     routeCommand(event);
   });
 

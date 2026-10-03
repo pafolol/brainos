@@ -6,7 +6,6 @@ import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
 import {
   CALIBRATION_DOTS,
-  DWELL_MS,
   TRAVEL_MS,
   rateCalibration,
   runCalibration,
@@ -47,7 +46,7 @@ function Dot({ index }: { index: number }) {
         className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze shadow-[0_0_1.6rem_var(--sig-gaze)]"
         initial={{ scale: 0.5 }}
         animate={{ scale: [0.5, 1, 0.5] }}
-        transition={{ delay: TRAVEL_MS / 1000, duration: DWELL_MS / 1000, ease: "easeInOut" }}
+        transition={{ delay: TRAVEL_MS / 1000, duration: dot.dwellMs / 1000, ease: "easeInOut" }}
       />
     </div>
   );
@@ -123,6 +122,11 @@ function CalibrationRun() {
           <>
             {/* Keyed so every dot replays the ring from the start. */}
             <Dot key={phase.dot} index={phase.dot} />
+            {CALIBRATION_DOTS[phase.dot].head && (
+              <p className="absolute inset-x-0 top-[62%] text-center text-[1.3rem] text-text">
+                Keep looking at the dot and slowly turn your head a little: left, right, up, down.
+              </p>
+            )}
             <p className="absolute inset-x-0 bottom-[2.2rem] text-center text-[1rem] text-muted">
               Look at each dot until it moves. {phase.dot + 1} of {CALIBRATION_DOTS.length}. Back cancels.
             </p>

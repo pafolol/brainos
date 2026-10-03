@@ -213,7 +213,7 @@ rule that gaze never selects is untouched.
    ▼  Reading          Features | Screen point | NoFace
  Pipeline
    confidence          face score × eyes-open; 0 during a blink and for 100 ms after
-   calibration         features → screen px (ridge regression)
+   calibration         features → screen px (ridge regression) + drift correction
    outlier gate        a one-frame jump is held; a saccade passes on its second frame
    One Euro filter     hard on jitter at rest, light during movement
    viewport mapping    screen px → 0–1 across the webview
@@ -241,10 +241,19 @@ confidence }` and skips it; that variant is the room left for Tobii
 mutex-guarded struct, and nothing runs on tokio.
 
 **Features** (`features.rs`), per frame: the iris centre relative to the
-eye's centre, measured along the corner-to-corner axis in eye widths and
-across it in eye heights, for both eyes; head yaw and pitch as landmark
-ratios; eye openness (lid gap / eye width); the model's face score. Offsets
-are measured along the eye's own axis, so head roll does not leak in.
+eye's centre, measured along the corner-to-corner axis and across it, both
+in eye widths, for both eyes; head yaw and pitch as landmark ratios; eye
+openness (lid gap / eye width); the model's face score. Offsets are measured
+along the eye's own axis, so head roll does not leak in. The vertical offset
+is deliberately not divided by the lid gap: the gap changes with every
+glance up or down, the distance between the corners does not.
+
+**A steady crop** (`webcam.rs`). The mesh runs on a crop around the face,
+and its landmarks shift slightly with how that crop is aligned. A crop that
+followed every small movement would turn that into frame-to-frame jitter, so
+it stays put until the face moves by a few percent; a still head then gives
+the same crop every frame, and the alignment error becomes a constant the
+calibration absorbs.
 
 **Confidence.** The face score, multiplied by how open the eyes are compared
 with this user's own open eye (a fixed threshold fails across lid shapes). A
@@ -253,16 +262,31 @@ cases the last good point is repeated at that confidence instead of new
 coordinates, so the Intent Engine's `minConfidence` filter clears the gaze
 and nothing wrong is ever reported with confidence.
 
-**Calibration** (`calibration.rs`). Each dot collects frames for its dwell,
-drops the first 300 ms (the saccade and settling) and averages the rest. The
-model is a ridge regression per screen axis over
-`[1, x, y, x², xy, y², yaw, pitch]`, where `x`, `y` are the mean iris offset
-of both eyes. Nine dots cannot determine a full second-order polynomial in
-four inputs (15 terms), so head pose enters linearly; with a still head its
-columns are almost constant and the ridge term keeps them from fitting
-noise. Nine dots are fitted; four more are only scored, and their mean error
-is the number shown to the user. The result is saved in the app data folder
-with the camera id and the screen size and ignored when either differs.
+**Calibration** (`calibration.rs`). Each dot collects frames for its dwell
+and drops the first 300 ms (the saccade and settling). The model is a ridge
+regression per screen axis over
+`[1, x, y, x², xy, y², yaw, pitch, openness]`, where `x`, `y` are the mean
+iris offset of both eyes. A calibration cannot determine a full second-order
+polynomial in five inputs (21 terms), so head pose and openness enter
+linearly; openness is there because the lids follow the eye, which makes it
+a stronger vertical cue than the iris offset. Every usable frame is a row
+(a dot's average is used only to score it), which is what makes the **head
+step** work: one dot stays in the middle while the user turns their head, so
+the target is constant and all the variation is in the features. Sixteen
+dots and the head step are fitted; five more are only scored, and their mean
+error is the number shown to the user. The result is saved in the app data
+folder with the camera id, the screen size and a format number, and ignored
+when any of them differs.
+
+**Drift correction** (`Pipeline::confirm_look`). When a target is chosen by
+another input (`SELECT` on the focused target, or an `ACTIVATE` caused by a
+P300), the user was almost certainly looking at it. The runtime sends the
+target's centre to `gaze_confirm_look`; if the gaze of the last 400 ms was
+within a quarter of the window's diagonal of it, a fifth of the difference is
+added to a running offset on the model's output. It is an offset only, not a
+refit: what drifts in practice is the head settling into a new position,
+which shifts the whole mapping. This is evidence flowing *into* the tracker
+after a selection made by other means; gaze still never selects.
 
 **Two layers of smoothing.** Rust removes what is specific to this sensor:
 single-frame outliers and fixation jitter, with a One Euro filter that
@@ -295,10 +319,9 @@ pipeline's unit tests run that way.
 
 Left open on purpose:
 
-- **Implicit recalibration.** When a target is selected by another input,
-  the user was almost certainly looking at it; that (features, target centre)
-  pair can be fed to the fit to correct drift. The hook is the Intent
-  Engine's listener plus a native command that adds a point to the model.
+- **Refitting from use.** Drift correction moves an offset. Feeding the
+  same (features, target) pairs into the regression itself would also repair
+  scale and curvature, at the cost of deciding how much to trust each pair.
 - **Tobii** behind the `tobii` cargo feature.
 - **Per-user profiles**: the saved calibration is one file keyed by camera
   and screen; a profile id would be a third key.
