@@ -119,10 +119,13 @@ fn candidates() -> Vec<(String, Mask, Eyes)> {
 /// this is its floor and the fallback.
 const TYPICAL_SCALE: Input =
     [0.03, 0.02, 0.05, 0.02, 0.05, 0.05, 0.03, 0.15, 0.1, 0.15, 0.1, 0.03, 0.02, 0.05, 0.03];
-/// Head-step frames further than this many scales from the head pose used
-/// at the dots are dropped: a face turned that far gives poor landmarks,
-/// and nobody uses a screen with their head turned away from it.
-const HEAD_REACH: f64 = 3.0;
+/// Head-step frames whose yaw or pitch is further than this from the head
+/// pose used at the dots are dropped: a face turned that far gives poor
+/// landmarks, and nobody uses a screen with their head turned away from it.
+/// Roughly a 20 degree turn and a 10 degree nod; the overlay's guide shows
+/// the same limits (`HEAD_REACH` in calibrationPlan.ts). A tighter limit
+/// tied to the spread seen at the dots kept 15 of 85 frames on a real run.
+const HEAD_REACH: [f64; 2] = [0.2, 0.08];
 const MIN_HEAD_FRAMES: usize = 10;
 
 /// What the regression sees of a frame: the image-left eye's iris offset,
@@ -441,7 +444,7 @@ pub fn fit_points(points: &[Point]) -> Result<(Model, CalibrationResult), String
 
     // The head step is only useful near the head poses the screen is used at.
     let pose: [f64; 2] = [2, 3].map(|i| dots.iter().map(|p| p.input[i]).sum::<f64>() / dots.len() as f64);
-    let moderate = |sample: &Input| (0..2).all(|k| (sample[2 + k] - pose[k]).abs() <= HEAD_REACH * scale[2 + k]);
+    let moderate = |sample: &Input| (0..2).all(|k| (sample[2 + k] - pose[k]).abs() <= HEAD_REACH[k]);
     let training: Vec<Point> = points
         .iter()
         .filter(|p| !p.validation)

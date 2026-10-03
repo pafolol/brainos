@@ -297,7 +297,8 @@ Whatever the source, gaze only sets the gaze target. It never selects.
    has closed. Sixteen dots are fitted, each visited twice: a second look
    from another direction tells the fit more than a longer first one. A dot you blinked through or looked
    away from is asked for once more. Then one dot in the middle: select,
-   keep looking at it for a few seconds and slowly turn your head a little, which teaches the tracker to allow for
+   keep looking at it for a few seconds and slowly turn your head a little
+   (a marker shows how far: keep it inside the box), which teaches the tracker to allow for
    head movement. Five more dots only measure the result: the average error
    shown is on those. **Accept** or **Redo** with any input. Back cancels.
 4. **Show gaze point** (or F1) draws a marker where BrainOS thinks you are

@@ -6,6 +6,7 @@ import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
 import {
   CALIBRATION_DOTS,
+  HEAD_REACH,
   rateCalibration,
   runCalibration,
 } from "../../core/gaze/calibrationPlan";
@@ -45,6 +46,48 @@ function Dot({ index, collecting }: { index: number; collecting: boolean }) {
         transition={{ duration: collecting ? dot.dwellMs / 1000 : 0.2, ease: "linear" }}
       />
       <div className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze shadow-[0_0_1.6rem_var(--sig-gaze)]" />
+    </div>
+  );
+}
+
+/**
+ * Shown during the head step: where the head is, against how far it may
+ * go. Frames taken with the marker outside the box are not used, so without
+ * this a generous turn of the head teaches the fit nothing.
+ */
+function HeadGuide() {
+  const rest = useRef<{ yaw: number; pitch: number } | null>(null);
+  const [offset, setOffset] = useState<[number, number]>([0, 0]);
+
+  useEffect(
+    () =>
+      system.onGazeFeatures((features) => {
+        if (!features) return;
+        // The head as it was when the step began is the middle of the box.
+        rest.current ??= { yaw: features.yaw, pitch: features.pitch };
+        // Mirrored, like the live view: turn left and the marker goes left.
+        setOffset([
+          -(features.yaw - rest.current.yaw) / HEAD_REACH.yaw,
+          (features.pitch - rest.current.pitch) / HEAD_REACH.pitch,
+        ]);
+      }),
+    [],
+  );
+
+  const inside = Math.abs(offset[0]) <= 1 && Math.abs(offset[1]) <= 1;
+  const at = (value: number) => `${50 + Math.max(-1.6, Math.min(1.6, value)) * 25}%`;
+  return (
+    <div className="absolute inset-x-0 top-[68%] flex flex-col items-center gap-3">
+      <div className="relative h-[7rem] w-[14rem]">
+        <div className={`absolute inset-x-1/4 inset-y-1/4 rounded-lg border-2 ${inside ? "border-gaze" : "border-line-strong"}`} />
+        <div
+          className={`absolute size-[1rem] -translate-x-1/2 -translate-y-1/2 rounded-full ${inside ? "bg-gaze" : "bg-text"}`}
+          style={{ left: at(offset[0]), top: at(offset[1]) }}
+        />
+      </div>
+      <p className="text-[1.1rem] text-muted">
+        {inside ? "This is your head. Wander around inside the box." : "Too far: bring it back inside the box."}
+      </p>
     </div>
   );
 }
@@ -142,14 +185,17 @@ function CalibrationRun() {
             {/* Keyed so every dot starts with an open ring. */}
             <Dot key={phase.dot} index={phase.dot} collecting={phase.collecting} />
             {CALIBRATION_DOTS[phase.dot].head && (
-              <p className="absolute inset-x-0 top-[62%] text-center text-[1.3rem] text-text">
-                Keep looking at the dot and move your head just slightly: a small turn, a small nod.
-              </p>
+              <>
+                <p className="absolute inset-x-0 top-[60%] text-center text-[1.3rem] text-text">
+                  Keep your eyes on the dot and move your head just slightly: a small turn, a small nod.
+                </p>
+                <HeadGuide />
+              </>
             )}
             <p className="absolute inset-x-0 bottom-[2.2rem] text-center text-[1rem] text-muted">
               {phase.collecting
                 ? "Keep looking at the dot."
-                : "Look at the dot, then select (Enter, a click, any input) while you are looking at it."}{" "}
+                : "Move only your eyes to the dot, then select (Enter, a click, any input) while you are looking at it."}{" "}
               {phase.dot + 1} of {CALIBRATION_DOTS.length}. Back cancels.
             </p>
             {/* The whole screen is the button, on top of everything: select, a key or a click anywhere confirms. */}

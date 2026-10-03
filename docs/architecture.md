@@ -310,7 +310,7 @@ nominally support, which is the point. Every usable frame is a row
 (a dot's average is used only to score it), which is what makes the **head
 step** work: one dot stays in the middle while the user turns their head, so
 the target is constant and all the variation is in the features (frames
-where the head is turned far beyond the poses used at the dots are dropped:
+where the head is turned more than about 20° or nodded more than about 10° from the pose used at the dots are dropped; the overlay shows the head against those limits while it moves:
 landmarks are poor there, and nobody uses a screen that way). Sixteen
 dots, each visited twice, and the head step are fitted (both visits are left out together in the cross-validation); five more are only scored, and their mean
 error is the number shown to the user. The result is saved in the app data

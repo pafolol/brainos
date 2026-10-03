@@ -25,6 +25,12 @@ const BETWEEN = [0.22, 0.78];
  * already on the dot; they only have to stay there this long.
  */
 export const DWELL_MS = 1500;
+/**
+ * How far the head may turn and nod during the head step (the tracker's yaw
+ * and pitch units) for a frame to be used; the same limits as `HEAD_REACH`
+ * in calibration.rs.
+ */
+export const HEAD_REACH = { yaw: 0.2, pitch: 0.08 };
 /** Long enough to turn the head slowly left, right, up and down. */
 export const HEAD_DWELL_MS = 7000;
 
