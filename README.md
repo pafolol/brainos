@@ -339,7 +339,9 @@ outside the window is slowly pulled back to its edge.
 
 Landmarks are noisy: the whole screen corresponds to about a fifth of an eye
 width of iris travel, so a hundredth of an eye width of error is a few
-percent of the screen. Three things work against that. Each frame's
+percent of the screen. Several things work against that. The face is read
+through a crop placed from the eyes the same way every frame, so the
+readings do not shift when the head moves and comes back. Each frame's
 landmarks are averaged over three slightly shifted crops. The calibration
 chooses its own model by cross-validation (both eyes or only the one the
 camera reads well, which of the four readings

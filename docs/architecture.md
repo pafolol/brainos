@@ -273,12 +273,20 @@ head and the eyes together, its direction is relative to the camera. Its
 training data is licensed for research only; see
 `src-tauri/resources/models/README.md`.
 
-**A steady crop** (`webcam.rs`). The mesh runs on a crop around the face,
-and its landmarks shift slightly with how that crop is aligned. A crop that
-followed every small movement would turn that into frame-to-frame jitter, so
-it stays put until the face moves by a few percent; a still head then gives
-the same crop every frame, and the alignment error becomes a constant the
-calibration absorbs.
+**A crop tied to the eyes** (`webcam.rs`). The mesh runs on a crop around
+the face, and its landmarks carry an error that depends on where the face
+sits in that crop: on one unchanged photo, moving the crop by 3.5% or
+resizing it by 7% moved the iris reading by a tenth of the screen's width
+and half its height. The crop used to stay put until the head moved and
+then re-centre, which made that error a different constant after every head
+movement; recorded calibrations showed it as a mapping that was right at
+first and then slid, and as check dots that were all off the same way after
+the head step. The crop is now placed from the eyes every frame (3.9 eye
+distances wide, centred half an eye distance below the point between them),
+so the error is one constant wherever the head is, and the calibration
+absorbs it. The eye corners are the mesh's steadiest landmarks, so the crop
+does not jitter: on the same photo, readings started from eight different
+crops agree to 0.0002 eye widths.
 
 **Confidence.** The face score, multiplied by how open the eyes are compared
 with this user's own open eye (a fixed threshold fails across lid shapes). A

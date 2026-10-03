@@ -29,7 +29,7 @@ pub type Input = [f64; INPUTS];
 const TERMS: usize = 18;
 /// Bumped whenever the features or the terms change meaning, so a
 /// calibration saved by an older build is not applied to new numbers.
-const FORMAT: u32 = 8;
+const FORMAT: u32 = 9;
 /// Ridge strengths to choose from: how hard to shrink weights the data does
 /// not support.
 const RIDGES: [f64; 3] = [1.0, 0.1, 0.01];

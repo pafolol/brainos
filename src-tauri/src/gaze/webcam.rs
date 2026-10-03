@@ -4,8 +4,8 @@
 //!                -> face mesh with iris landmarks, on a crop around the face
 //!                -> `features::from_landmarks`
 //!
-//! Once a face is found, the next frame's crop comes from this frame's
-//! landmarks, so the detector only runs to (re)acquire. That is what keeps the
+//! Once a face is found, the next frame's crop is placed from this frame's
+//! eyes, so the detector only runs to (re)acquire. That is what keeps the
 //! loop at camera rate on a CPU. Everything here runs on the gaze worker thread.
 
 use std::path::{Path, PathBuf};
@@ -20,6 +20,8 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
 
 use super::features::{eye_centre, eye_width, from_landmarks, Landmark, EYE_OUTLINES, LANDMARK_COUNT};
+#[cfg(test)]
+use super::features::Features;
 use super::pipeline::Reading;
 use super::pupil::{self, Frame};
 use super::{CameraInfo, GazeSource};
@@ -59,17 +61,22 @@ const MIN_DETECTION_SCORE: f32 = 0.5;
 const MIN_PRESENCE: f32 = 0.5;
 /// The mesh wants the whole head with some margin, not a tight face box.
 const ROI_SCALE: f32 = 1.5;
-/// The crop stays put until the face moves this far (in crop sizes) or
-/// changes size by `ROI_RESIZE`. Landmarks shift slightly with the crop's
-/// alignment; a crop that follows every twitch turns that into jitter, a
-/// still one turns it into a constant the calibration absorbs.
+/// The crop the mesh sees is placed from the eyes, the same way every frame:
+/// this many eye distances wide, its centre this many eye distances below
+/// the point between them. The mesh's landmarks carry an error that depends
+/// on where the face sits in its crop (measured on one photo: moving the
+/// crop by 3.5% moved the iris reading by a tenth of the screen's width and
+/// half its height). A crop that stayed put until the head moved, then
+/// re-centred, turned that into a different constant after every movement,
+/// which the calibration could not know about. Tied to the eyes, the error
+/// is the same constant wherever the head is.
+const ROI_EYE_DISTANCES: f32 = 3.9;
+const ROI_BELOW_EYES: f32 = 0.5;
 /// The mesh is run on a few copies of the crop, each nudged by this fraction
 /// of its size, and the results averaged. Its landmarks carry an error that
 /// depends on how the face sits on the pixel grid; nudging the grid averages
 /// it out (measured: three crops cut iris noise by about 1.6x).
 const NUDGES: [[f32; 2]; 3] = [[0.0, 0.0], [0.011, -0.007], [-0.008, 0.012]];
-const ROI_SHIFT: f32 = 0.04;
-const ROI_RESIZE: f32 = 0.08;
 
 fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
@@ -307,32 +314,22 @@ impl Models {
             self.roi = None;
             return Ok(Reading::NoFace);
         }
-        // Follow the face: the next crop is centred on where the mesh is now.
-        let bounds = landmarks.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
-            [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
-        });
+        // Follow the face: the next crop is placed from where the eyes are now.
+        let (left, right) = (eye_centre(&landmarks, 0), eye_centre(&landmarks, 1));
+        let apart = (right[0] - left[0]).hypot(right[1] - left[1]);
         let around_face = Roi {
-            cx: (bounds[0] + bounds[2]) / 2.0,
-            cy: (bounds[1] + bounds[3]) / 2.0,
-            size: (bounds[2] - bounds[0]).max(bounds[3] - bounds[1]) * ROI_SCALE,
+            cx: (left[0] + right[0]) / 2.0,
+            cy: (left[1] + right[1]) / 2.0 + ROI_BELOW_EYES * apart,
+            size: ROI_EYE_DISTANCES * apart,
         };
-        let still = self.roi.is_some()
-            && (around_face.cx - roi.cx).abs() < roi.size * ROI_SHIFT
-            && (around_face.cy - roi.cy).abs() < roi.size * ROI_SHIFT
-            && (around_face.size / roi.size - 1.0).abs() < ROI_RESIZE;
-        self.roi = Some(if still { roi } else { around_face });
+        self.roi = Some(around_face);
         // The mesh says where each eye is; the pixels say where it is looking.
         let pupils = [0, 1].map(|eye| pupil::locate(frame, &landmarks, &EYE_OUTLINES[eye], eye_width(&landmarks, eye)));
         let Some(mut features) = from_landmarks(&landmarks, presence, t, pupils) else {
             return Ok(Reading::NoFace);
         };
-        let (left, right) = (eye_centre(&landmarks, 0), eye_centre(&landmarks, 1));
         let width = frame.width as f32;
-        features.face = [
-            (left[0] + right[0]) / 2.0 / width,
-            (left[1] + right[1]) / 2.0 / width,
-            (right[0] - left[0]).hypot(right[1] - left[1]) / width,
-        ];
+        features.face = [(left[0] + right[0]) / 2.0 / width, (left[1] + right[1]) / 2.0 / width, apart / width];
         features.gaze = self.gaze(frame, &landmarks)?;
         // The face itself, without the margin the mesh wants around it.
         features.face_gaze = self.face_gaze(frame, Roi { size: around_face.size / ROI_SCALE, ..around_face })?;
@@ -478,6 +475,58 @@ mod tests {
         (bytes[position + 1..].to_vec(), fields[1].parse().unwrap(), fields[2].parse().unwrap())
     }
 
+    /// The eye readings must not depend on where the face crop happened to
+    /// be: the same frame, starting from crops shifted and resized by what a
+    /// head movement leaves behind. Same environment as `models_find_a_face`.
+    #[test]
+    #[ignore = "needs the ONNX models and a face image"]
+    fn readings_do_not_depend_on_the_crop() {
+        let models_dir = PathBuf::from(std::env::var_os(MODELS_ENV).expect(MODELS_ENV));
+        let image = PathBuf::from(std::env::var_os("BRAINOS_GAZE_TEST_IMAGE").expect("BRAINOS_GAZE_TEST_IMAGE"));
+        let (rgb, width, height) = read_ppm(&image);
+        let frame = Frame { rgb: &rgb, width, height };
+        let mut models = Models::load(&models_dir).unwrap();
+        for _ in 0..4 {
+            models.read(&frame, 0.0).unwrap();
+        }
+        let settled = models.roi.unwrap();
+
+        let mut seen: Vec<[f32; 8]> = Vec::new();
+        for (dx, dy, resize) in
+            [(0.0, 0.0, 1.0), (0.035, 0.0, 1.0), (-0.035, 0.0, 1.0), (0.0, 0.035, 1.0), (0.0, -0.035, 1.0), (0.0, 0.0, 1.07), (0.0, 0.0, 0.93), (0.03, -0.03, 1.05)]
+        {
+            // The head moved and the crop was left somewhere else; a few
+            // frames later the readings must be what they were.
+            models.roi = Some(Roi { cx: settled.cx + dx * settled.size, cy: settled.cy + dy * settled.size, size: settled.size * resize });
+            let mut last = None;
+            for _ in 0..4 {
+                last = Some(models.read(&frame, 0.0).unwrap());
+            }
+            let Some(Reading::Features(f)) = last else { panic!("lost the face") };
+            let row = [
+                (f.iris_l[0] + f.iris_r[0]) / 2.0,
+                (f.iris_l[1] + f.iris_r[1]) / 2.0,
+                (f.pupil_l[0] + f.pupil_r[0]) / 2.0,
+                (f.pupil_l[1] + f.pupil_r[1]) / 2.0,
+                f.gaze[0],
+                f.gaze[1],
+                f.yaw,
+                f.pitch,
+            ];
+            println!("crop {dx:+.3} {dy:+.3} x{resize:.2}: {row:.4?}");
+            seen.push(row);
+        }
+        let spread: Vec<f32> = (0..8)
+            .map(|i| seen.iter().map(|r| r[i]).fold(f32::MIN, f32::max) - seen.iter().map(|r| r[i]).fold(f32::MAX, f32::min))
+            .collect();
+        println!("spread iris x,y pupil x,y net x,y yaw pitch: {spread:.4?}");
+        // The whole screen is about 0.15 eye widths of iris travel sideways and
+        // 0.04 up and down: a crop must not move the reading by more than a
+        // few percent of that.
+        assert!(spread[0] < 0.006 && spread[2] < 0.006, "sideways readings move with the crop: {spread:?}");
+        assert!(spread[1] < 0.003 && spread[3] < 0.003, "vertical readings move with the crop: {spread:?}");
+    }
+
     /// Proves the inference path without a camera. Needs the models and a
     /// photo of a face looking at the camera:
     ///
@@ -513,7 +562,10 @@ mod tests {
         println!("one frame takes {:.1} ms", started.elapsed().as_secs_f64() * 1000.0 / 20.0);
         // A face that does not move must give the same numbers every frame:
         // the crop has settled, so it adds no jitter of its own.
-        assert_eq!(passes[2], passes[3]);
+        let settled = |f: &Features| [f.iris_l[0], f.iris_l[1], f.iris_r[0], f.iris_r[1], f.pupil_l[0], f.pupil_l[1]];
+        for (a, b) in settled(&passes[2]).iter().zip(settled(&passes[3])) {
+            assert!((a - b).abs() < 0.001, "a still face read {a} then {b}");
+        }
 
         // A blank frame must lose the face, not hallucinate one.
         let blank = vec![0u8; width * height * 3];
