@@ -73,6 +73,9 @@ function Outcome({ phase, onRedo }: { phase: Exclude<Phase, { dot: number }>; on
             , measured on {phase.result.validationError === null ? "the fitted dots" : "dots the fit never saw"}.
             <br />
             {VERDICTS[rating.verdict]}
+            <span className="mt-3 block font-mono text-[0.9rem] text-faint">
+              model: {phase.result.model} · shake at rest: {Math.round(phase.result.jitter)} px
+            </span>
           </p>
         ) : (
           <p className="mt-3 text-[1.1rem] leading-relaxed text-muted">{"error" in phase && phase.error}</p>

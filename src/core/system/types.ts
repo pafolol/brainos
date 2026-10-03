@@ -41,6 +41,8 @@ export interface GazeStatus {
   camera: string | null;
   fps: number;
   error: string | null;
+  /** The current calibration's measured error in physical pixels; `null` without one. */
+  accuracy: number | null;
 }
 
 /** What the tracker measured in one frame, before any calibration. */
@@ -82,6 +84,10 @@ export interface GazeCalibrationResult {
   fitError: number;
   /** Mean error on the dots held back from the fit; `null` if there were none. */
   validationError: number | null;
+  /** The terms cross-validation chose, e.g. "linear + head". */
+  model: string;
+  /** How far the raw gaze point shakes while the eye rests on a dot, px RMS. */
+  jitter: number;
 }
 
 /**
@@ -125,7 +131,14 @@ export interface SystemBridge {
   /** Starts a calibration run; `null` when tracking is not running. */
   gazeCalibrationBegin(): Promise<GazeViewport | null>;
   /** Collects for `durationMs` while the user looks at a screen pixel, then resolves. */
-  gazeCalibrationPoint(x: number, y: number, validation: boolean, durationMs: number): Promise<GazePointQuality | null>;
+  gazeCalibrationPoint(
+    x: number,
+    y: number,
+    validation: boolean,
+    durationMs: number,
+    /** The head step: the dot is held while the head turns. */
+    head: boolean,
+  ): Promise<GazePointQuality | null>;
   /** Fits, applies and saves the calibration. */
   gazeCalibrationFinish(): Promise<GazeCalibrationResult | { error: string }>;
   gazeCalibrationClear(): Promise<void>;

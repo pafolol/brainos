@@ -48,7 +48,7 @@ export class NativeGazeAdapter {
     }
     this.subscribe();
     void this.options.bridge.gazeStart(camera).then((error) => {
-      if (error) this.options.onStatus({ state: "error", camera, fps: 0, error });
+      if (error) this.options.onStatus({ state: "error", camera, fps: 0, error, accuracy: null });
     });
   }
 

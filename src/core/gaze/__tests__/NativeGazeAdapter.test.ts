@@ -87,11 +87,11 @@ describe("NativeGazeAdapter", () => {
   it("relays status events and reports a failed start", async () => {
     const { adapter, statuses, emit } = setup("No camera found");
     adapter.sync(webcam);
-    emit(GAZE_STATUS_EVENT, { state: "no-face", camera: "0", fps: 30, error: null });
+    emit(GAZE_STATUS_EVENT, { state: "no-face", camera: "0", fps: 30, error: null, accuracy: null });
     await Promise.resolve();
 
     expect(statuses[0].state).toBe("no-face");
-    expect(statuses[1]).toEqual({ state: "error", camera: "0", fps: 0, error: "No camera found" });
+    expect(statuses[1]).toEqual({ state: "error", camera: "0", fps: 0, error: "No camera found", accuracy: null });
   });
 });
 

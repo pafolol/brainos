@@ -28,10 +28,33 @@ pub type Input = [f64; INPUTS];
 const TERMS: usize = 9;
 /// Bumped whenever the features or the terms change meaning, so a
 /// calibration saved by an older build is not applied to new numbers.
-const FORMAT: u32 = 2;
-/// Shrinks weights the data does not support. With a still head the head-pose
-/// columns are nearly constant, and this is what keeps them from fitting noise.
-const RIDGE: f64 = 0.01;
+const FORMAT: u32 = 3;
+/// Ridge strengths to choose from: how hard to shrink weights the data does
+/// not support.
+const RIDGES: [f64; 3] = [1.0, 0.1, 0.01];
+/// A richer model must beat a simpler one by this much to be chosen.
+const WORTH_IT: f64 = 0.97;
+/// The head step is split into this many stretches for cross-validation.
+const HEAD_FOLDS: usize = 4;
+
+/// Which terms of `[1, x, y, x², xy, y², yaw, pitch, openness]` a model uses.
+type Mask = [bool; TERMS];
+const T: bool = true;
+const F: bool = false;
+/// Simplest first. Landmarks are noisy (the whole screen is about a fifth of
+/// an eye width of iris travel), so every extra term is a chance to fit that
+/// noise; which ones earn their place differs per person and per camera, and
+/// is decided by cross-validation on the calibration itself.
+const CANDIDATES: [(&str, Mask); 8] = [
+    ("linear", [T, T, T, F, F, F, F, F, F]),
+    ("linear + lids", [T, T, T, F, F, F, F, F, T]),
+    ("linear + head", [T, T, T, F, F, F, T, T, F]),
+    ("linear + head + lids", [T, T, T, F, F, F, T, T, T]),
+    ("quadratic", [T, T, T, T, T, T, F, F, F]),
+    ("quadratic + lids", [T, T, T, T, T, T, F, F, T]),
+    ("quadratic + head", [T, T, T, T, T, T, T, T, F]),
+    ("quadratic + head + lids", [T, T, T, T, T, T, T, T, T]),
+];
 /// Fixed, not measured: dividing by the spread seen during calibration would
 /// blow sensor noise in a near-constant input (head pose) up to full scale.
 const INPUT_SCALE: Input = [0.1, 0.05, 0.2, 0.2, 0.1];
@@ -54,6 +77,9 @@ pub struct Model {
     centre: Input,
     weights_x: [f64; TERMS],
     weights_y: [f64; TERMS],
+    /// How far the prediction wanders (px, RMS) while the eye rests on one
+    /// dot. The pipeline sizes its smoothing from this.
+    pub jitter: f64,
 }
 
 fn terms(input: &Input, centre: &Input) -> [f64; TERMS] {
@@ -87,9 +113,12 @@ fn solve(mut a: [[f64; TERMS]; TERMS], mut b: [f64; TERMS]) -> Option<[f64; TERM
     Some(w)
 }
 
+type Row = (Input, [f64; 2], f64);
+
 impl Model {
     /// `rows` are (features, the screen pixel being looked at, weight).
-    pub fn fit(rows: &[(Input, [f64; 2], f64)]) -> Option<Self> {
+    /// Terms outside `mask` get a weight of zero.
+    pub fn fit(rows: &[Row], mask: &Mask, ridge: f64) -> Option<Self> {
         let total: f64 = rows.iter().map(|r| r.2).sum();
         if total <= 0.0 {
             return None;
@@ -100,19 +129,26 @@ impl Model {
         let mut rhs = [[0.0; TERMS]; 2];
         for (input, target, weight) in rows {
             let row = terms(input, &centre);
-            for i in 0..TERMS {
-                for j in 0..TERMS {
+            for i in (0..TERMS).filter(|&i| mask[i]) {
+                for j in (0..TERMS).filter(|&j| mask[j]) {
                     normal[i][j] += weight * row[i] * row[j];
                 }
                 rhs[0][i] += weight * row[i] * target[0];
                 rhs[1][i] += weight * row[i] * target[1];
             }
         }
-        // The constant term is the screen position itself; never shrink it.
-        for (i, row) in normal.iter_mut().enumerate().skip(1) {
-            row[i] += RIDGE;
+        for (i, row) in normal.iter_mut().enumerate() {
+            // The constant term is the screen position itself; never shrink
+            // it. An unused term gets the equation `w = 0`.
+            row[i] += if !mask[i] { 1.0 } else if i == 0 { 0.0 } else { ridge };
         }
-        Some(Self { centre, weights_x: solve(normal, rhs[0])?, weights_y: solve(normal, rhs[1])? })
+        Some(Self { centre, weights_x: solve(normal, rhs[0])?, weights_y: solve(normal, rhs[1])?, jitter: 0.0 })
+    }
+
+    /// Every term, light shrinkage: for callers that know the data is clean.
+    #[cfg(test)]
+    pub fn fit_all(rows: &[Row]) -> Option<Self> {
+        Self::fit(rows, &[true; TERMS], 0.01)
     }
 
     /// Screen pixel these features point at.
@@ -127,15 +163,18 @@ impl Model {
 pub struct Collector {
     target: [f64; 2],
     validation: bool,
+    head: bool,
     started: Option<f64>,
     samples: Vec<Input>,
 }
 
 /// One dot: every usable frame, and their average.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Point {
     pub target: [f64; 2],
     pub validation: bool,
+    /// The head step: one dot held while the head turns.
+    pub head: bool,
     pub input: Input,
     pub samples: Vec<Input>,
 }
@@ -152,8 +191,8 @@ pub struct PointQuality {
 }
 
 impl Collector {
-    pub fn new(target: [f64; 2], validation: bool) -> Self {
-        Self { target, validation, started: None, samples: Vec::new() }
+    pub fn new(target: [f64; 2], validation: bool, head: bool) -> Self {
+        Self { target, validation, head, started: None, samples: Vec::new() }
     }
 
     /// `t_ms` is any monotonic clock; frames in the first `SETTLE_MS` are dropped.
@@ -173,7 +212,13 @@ impl Collector {
         let variance = self.samples.iter().map(|s| (s[0] - input[0]).powi(2) + (s[1] - input[1]).powi(2)).sum::<f64>();
         let quality = PointQuality { samples: n, ok: n >= MIN_SAMPLES, spread: (variance / n as f64).sqrt() };
         let point =
-            quality.ok.then_some(Point { target: self.target, validation: self.validation, input, samples: self.samples });
+            quality.ok.then_some(Point {
+            target: self.target,
+            validation: self.validation,
+            head: self.head,
+            input,
+            samples: self.samples,
+        });
         (quality, point)
     }
 }
@@ -197,11 +242,73 @@ pub struct CalibrationResult {
     /// Mean error on the dots held back from the fit, px: the honest number.
     /// `None` when no validation dots were collected.
     pub validation_error: Option<f64>,
+    /// Which terms cross-validation settled on, e.g. "linear + head".
+    pub model: &'static str,
+    /// How far the gaze point wanders while the eye rests on a dot, px (RMS),
+    /// before smoothing.
+    pub jitter: f64,
 }
 
 fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
     let (sum, n) = values.fold((0.0, 0usize), |(s, n), v| (s + v, n + 1));
     (n > 0).then(|| sum / n as f64)
+}
+
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// One cross-validation split: fit on `train`, measure on `test`.
+struct Fold {
+    train: Vec<Row>,
+    test: Vec<(Input, [f64; 2])>,
+}
+
+/// Leaves out one dot at a time, and the head step one stretch at a time.
+/// A dot is scored at its average (does the model put it in the right
+/// place?); the head step frame by frame (does it stay there as the head moves?).
+fn folds(training: &[&Point], weight: f64) -> Vec<Fold> {
+    let rows_without = |skip: usize, keep: &dyn Fn(usize) -> bool| -> Vec<Row> {
+        training
+            .iter()
+            .enumerate()
+            .flat_map(|(index, p)| {
+                p.samples
+                    .iter()
+                    .enumerate()
+                    .filter(move |(frame, _)| index != skip || keep(*frame))
+                    .map(move |(_, sample)| (*sample, p.target, weight))
+            })
+            .collect()
+    };
+    let mut folds = Vec::new();
+    for (index, point) in training.iter().enumerate() {
+        if !point.head {
+            folds.push(Fold { train: rows_without(index, &|_| false), test: vec![(point.input, point.target)] });
+            continue;
+        }
+        let stretch = point.samples.len().div_ceil(HEAD_FOLDS).max(1);
+        for start in (0..point.samples.len()).step_by(stretch) {
+            let held = start..start + stretch;
+            folds.push(Fold {
+                train: rows_without(index, &|frame| !held.contains(&frame)),
+                test: point.samples[start..(start + stretch).min(point.samples.len())]
+                    .iter()
+                    .map(|sample| (*sample, point.target))
+                    .collect(),
+            });
+        }
+    }
+    folds
+}
+
+fn cross_validated_error(folds: &[Fold], mask: &Mask, ridge: f64) -> Option<f64> {
+    let mut total = 0.0;
+    for fold in folds {
+        let model = Model::fit(&fold.train, mask, ridge)?;
+        total += mean(fold.test.iter().map(|(input, target)| distance(model.predict(input), *target)))?;
+    }
+    Some(total / folds.len().max(1) as f64)
 }
 
 /// Fits the non-validation dots and scores every dot against the fit.
@@ -216,19 +323,50 @@ pub fn fit_points(points: &[Point]) -> Result<(Model, CalibrationResult), String
     // independent of the frame rate.
     let frames: usize = training.iter().map(|p| p.samples.len()).sum();
     let weight = training.len() as f64 / frames.max(1) as f64;
-    let rows: Vec<_> =
+    let rows: Vec<Row> =
         training.iter().flat_map(|p| p.samples.iter().map(move |sample| (*sample, p.target, weight))).collect();
-    let model = Model::fit(&rows).ok_or("The calibration data could not be fitted")?;
+
+    // Pick the terms and the shrinkage that predict left-out data best.
+    let folds = folds(&training, weight);
+    let mut best: Option<(f64, &'static str, &Mask, f64)> = None;
+    for (name, mask) in &CANDIDATES {
+        for ridge in RIDGES {
+            let Some(error) = cross_validated_error(&folds, mask, ridge) else { continue };
+            if best.is_none_or(|(top, ..)| error < top * WORTH_IT) {
+                best = Some((error, name, mask, ridge));
+            }
+        }
+    }
+    let (_, name, mask, ridge) = best.ok_or("The calibration data could not be fitted")?;
+    let mut model = Model::fit(&rows, mask, ridge).ok_or("The calibration data could not be fitted")?;
+
+    // How much the point shakes while the eye is still: frames against their dot's average.
+    let wander: Vec<f64> = training
+        .iter()
+        .filter(|p| !p.head)
+        .flat_map(|p| {
+            let rest = model.predict(&p.input);
+            let model = &model;
+            p.samples.iter().map(move |sample| distance(model.predict(sample), rest).powi(2))
+        })
+        .collect();
+    model.jitter = mean(wander.into_iter()).unwrap_or(0.0).sqrt();
+
     let errors: Vec<PointError> = points
         .iter()
         .map(|p| {
-            let [x, y] = model.predict(&p.input);
-            let error = ((x - p.target[0]).powi(2) + (y - p.target[1]).powi(2)).sqrt();
+            let error = distance(model.predict(&p.input), p.target);
             PointError { x: p.target[0], y: p.target[1], validation: p.validation, error }
         })
         .collect();
     let of = |validation: bool| mean(errors.iter().filter(|e| e.validation == validation).map(|e| e.error));
-    let result = CalibrationResult { fit_error: of(false).unwrap_or(0.0), validation_error: of(true), points: errors };
+    let result = CalibrationResult {
+        fit_error: of(false).unwrap_or(0.0),
+        validation_error: of(true),
+        points: errors,
+        model: name,
+        jitter: model.jitter,
+    };
     Ok((model, result))
 }
 
@@ -240,11 +378,14 @@ pub struct Saved {
     pub camera: String,
     pub screen: [u32; 2],
     pub model: Model,
+    /// The error the user was shown for this calibration, px.
+    #[serde(default)]
+    pub error: f64,
 }
 
 impl Saved {
-    pub fn new(camera: String, screen: [u32; 2], model: Model) -> Self {
-        Self { format: FORMAT, camera, screen, model }
+    pub fn new(camera: String, screen: [u32; 2], model: Model, error: f64) -> Self {
+        Self { format: FORMAT, camera, screen, model, error }
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -258,9 +399,9 @@ impl Saved {
     /// `None` when there is nothing saved, it was made with another camera or
     /// on another screen (either one moves the eyes relative to the pixels),
     /// or by a build whose features meant something else.
-    pub fn load(path: &Path, camera: &str, screen: [u32; 2]) -> Option<Model> {
+    pub fn load(path: &Path, camera: &str, screen: [u32; 2]) -> Option<Saved> {
         let saved: Saved = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-        (saved.format == FORMAT && saved.camera == camera && saved.screen == screen).then_some(saved.model)
+        (saved.format == FORMAT && saved.camera == camera && saved.screen == screen).then_some(saved)
     }
 }
 
@@ -287,7 +428,7 @@ pub mod tests {
 
     fn dot(target: [f64; 2], validation: bool) -> Point {
         let input = eye_for(target);
-        Point { target, validation, input, samples: vec![input; 4] }
+        Point { target, validation, head: false, input, samples: vec![input; 4] }
     }
 
     fn points(validation: &[[f64; 2]]) -> Vec<Point> {
@@ -324,6 +465,7 @@ pub mod tests {
         let head_step = Point {
             target: [960.0, 540.0],
             validation: false,
+            head: true,
             input: eye_for([960.0, 540.0]),
             samples: (-10..=10).map(|i| turned(f64::from(i) * 0.01)).collect(),
         };
@@ -338,6 +480,37 @@ pub mod tests {
         assert!((with - 960.0).abs() < 40.0, "the head step should correct it, was {with}");
     }
 
+    /// Small deterministic noise, roughly bell-shaped, in -1..1.
+    pub fn noise(seed: &mut u64) -> f64 {
+        let mut next = || {
+            *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (*seed >> 33) as f64 / (1u64 << 31) as f64
+        };
+        (next() + next() + next()) / 1.5 - 1.0
+    }
+
+    #[test]
+    fn noisy_landmarks_get_a_simpler_model_and_a_jitter_estimate() {
+        // The same eye, but every frame's landmarks are off by a realistic amount.
+        let mut seed = 7;
+        let noisy: Vec<Point> = grid()
+            .into_iter()
+            .map(|target| {
+                let clean = eye_for(target);
+                let samples: Vec<Input> = (0..25)
+                    .map(|_| std::array::from_fn(|i| clean[i] + noise(&mut seed) * [0.012, 0.012, 0.01, 0.01, 0.02][i]))
+                    .collect();
+                let input = std::array::from_fn(|i| samples.iter().map(|s| s[i]).sum::<f64>() / 25.0);
+                Point { target, validation: false, head: false, input, samples }
+            })
+            .collect();
+        let (model, result) = fit_points(&noisy).unwrap();
+        // With a still head there is no evidence for head terms; they must not be picked up.
+        assert!(!result.model.contains("head"), "chose {}", result.model);
+        assert!(model.jitter > 20.0 && model.jitter < 400.0, "jitter {} px", model.jitter);
+        assert!(result.fit_error < 120.0, "fit error {} px", result.fit_error);
+    }
+
     #[test]
     fn too_few_points_is_an_error() {
         let few: Vec<Point> = points(&[]).into_iter().take(3).collect();
@@ -346,7 +519,7 @@ pub mod tests {
 
     #[test]
     fn collector_drops_the_settling_time_and_keeps_the_rest() {
-        let mut collector = Collector::new([100.0, 100.0], false);
+        let mut collector = Collector::new([100.0, 100.0], false, false);
         for frame in 0..30 {
             let t = 1000.0 + f64::from(frame) * 33.0;
             // The eye is still travelling during the first 300 ms.
@@ -362,7 +535,7 @@ pub mod tests {
 
     #[test]
     fn a_dot_nobody_looked_at_is_left_out() {
-        let (quality, point) = Collector::new([0.0, 0.0], false).finish();
+        let (quality, point) = Collector::new([0.0, 0.0], false, false).finish();
         assert!(!quality.ok && point.is_none());
     }
 
@@ -370,19 +543,21 @@ pub mod tests {
     fn saved_calibration_is_tied_to_camera_and_screen() {
         let (model, _) = fit_points(&points(&[])).unwrap();
         let path = std::env::temp_dir().join(format!("brainos-gaze-test-{}.json", std::process::id()));
-        Saved::new("cam-a".into(), [1920, 1080], model.clone()).save(&path).unwrap();
+        Saved::new("cam-a".into(), [1920, 1080], model.clone(), 42.0).save(&path).unwrap();
 
         // JSON does not round-trip the last bit of a float; the predictions agree.
-        let loaded = Saved::load(&path, "cam-a", [1920, 1080]).unwrap();
+        let saved = Saved::load(&path, "cam-a", [1920, 1080]).unwrap();
+        assert_eq!(saved.error, 42.0);
+        let loaded = saved.model;
         let (probe, expected) = (eye_for([300.0, 800.0]), model.predict(&eye_for([300.0, 800.0])));
         assert!((loaded.predict(&probe)[0] - expected[0]).abs() < 1e-6);
-        assert_eq!(Saved::load(&path, "cam-b", [1920, 1080]), None);
-        assert_eq!(Saved::load(&path, "cam-a", [2560, 1440]), None);
+        assert!(Saved::load(&path, "cam-b", [1920, 1080]).is_none());
+        assert!(Saved::load(&path, "cam-a", [2560, 1440]).is_none());
 
         // A file from before the features changed is not trusted.
         let old = std::fs::read_to_string(&path).unwrap().replace(&format!("\"format\":{FORMAT}"), "\"format\":1");
         std::fs::write(&path, old).unwrap();
-        assert_eq!(Saved::load(&path, "cam-a", [1920, 1080]), None);
+        assert!(Saved::load(&path, "cam-a", [1920, 1080]).is_none());
         let _ = std::fs::remove_file(&path);
     }
 }

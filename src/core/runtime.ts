@@ -22,6 +22,7 @@ import { contextRegistry } from "./context/ContextRegistry";
 import { isSlotId, slotPosition } from "./context/types";
 import { focusManager } from "./focus/FocusManager";
 import { useFocusStore } from "./focus/focusStore";
+import { DEFAULT_SNAP_PX, snapRadius } from "./gaze/calibrationPlan";
 import { NativeGazeAdapter } from "./gaze/NativeGazeAdapter";
 import { GamepadAdapter } from "./input/adapters/GamepadAdapter";
 import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
@@ -41,8 +42,15 @@ import { RelaySocketTransport } from "./websocket/RelaySocketTransport";
 import { TauriSocketTransport } from "./websocket/TauriSocketTransport";
 import { DEFAULT_SOCKET_PORT } from "./websocket/transport";
 
-/** Gaze snaps to a target when it lands this close to one (px). */
-const GAZE_SNAP_PX = 24;
+/**
+ * Gaze snaps to a target when it lands this close to one (px). The webcam
+ * tracker knows how accurate its calibration is and reaches that far; other
+ * sources keep the default.
+ */
+function gazeSnap(): number {
+  if (useSettings.getState().eyeTracking.source !== "webcam") return DEFAULT_SNAP_PX;
+  return snapRadius(useTelemetry.getState().gaze.accuracy, window.devicePixelRatio);
+}
 /** Gaze is forgotten when no sample arrives for this long. */
 const GAZE_TIMEOUT_MS = 1500;
 /** External clients are told where BrainOS's own tracker points this often. */
@@ -91,7 +99,7 @@ export const intentEngine = new IntentEngine({
   getFocusedId: () => focusManager.focusedId,
   getGazeTargetId: () => useFocusStore.getState().gazeTargetId,
   targetExists: (id) => focusManager.has(id) && focusManager.get(id)?.scope === focusManager.scope,
-  targetAt: (x, y) => focusManager.targetAt(x, y, GAZE_SNAP_PX),
+  targetAt: (x, y) => focusManager.targetAt(x, y, gazeSnap()),
   setGaze: (point, targetId) => focusManager.setGaze(point, targetId),
   getInteraction: interactionFor,
 });

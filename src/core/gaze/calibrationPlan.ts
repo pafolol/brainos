@@ -63,10 +63,25 @@ export async function runCalibration(
     // The native side calibrates in screen pixels; it told us where the webview is.
     const x = viewport.x + dot.x * viewport.width;
     const y = viewport.y + dot.y * viewport.height;
-    await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs);
+    await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs, dot.head ?? false);
     if (isCancelled()) return null;
   }
   return bridge.gazeCalibrationFinish();
+}
+
+/** Gaze snaps to a target this close to it (CSS px) when nothing better is known. */
+export const DEFAULT_SNAP_PX = 24;
+const MAX_SNAP_PX = 160;
+
+/**
+ * How far from a target the gaze point may land and still count as on it.
+ * A tracker that is off by 80 px on average will rarely land inside a small
+ * target, so the reach grows with the calibration's measured error: the
+ * nearest target within it wins. `accuracyPx` is in physical pixels.
+ */
+export function snapRadius(accuracyPx: number | null, devicePixelRatio: number): number {
+  if (accuracyPx === null) return DEFAULT_SNAP_PX;
+  return Math.min(MAX_SNAP_PX, Math.max(DEFAULT_SNAP_PX, accuracyPx / Math.max(1, devicePixelRatio)));
 }
 
 export interface CalibrationRating {

@@ -32,7 +32,7 @@ export const useTelemetry = create<TelemetryState>((set) => ({
   lastIntent: null,
   socket: { state: "offline", transport: "none", clients: 0 },
   gazeSeenAt: 0,
-  gaze: { state: "off", camera: null, fps: 0, error: null },
+  gaze: { state: "off", camera: null, fps: 0, error: null, accuracy: null },
   recordCommand: (event) =>
     set((state) => ({
       commands: [event, ...state.commands].slice(0, MAX_COMMANDS),

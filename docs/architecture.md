@@ -269,7 +269,13 @@ regression per screen axis over
 iris offset of both eyes. A calibration cannot determine a full second-order
 polynomial in five inputs (21 terms), so head pose and openness enter
 linearly; openness is there because the lids follow the eye, which makes it
-a stronger vertical cue than the iris offset. Every usable frame is a row
+a stronger vertical cue than the iris offset. Not every term is used: eight
+candidates, from plain linear to all nine terms, each at three ridge
+strengths, are compared by leave-one-dot-out cross-validation (the head step
+is left out a stretch at a time and scored frame by frame), and a richer
+model is taken only if it predicts left-out data at least 3% better. With
+noisy landmarks that usually means a simpler model than the data could
+nominally support, which is the point. Every usable frame is a row
 (a dot's average is used only to score it), which is what makes the **head
 step** work: one dot stays in the middle while the user turns their head, so
 the target is constant and all the variation is in the features. Sixteen
@@ -289,12 +295,15 @@ which shifts the whole mapping. This is evidence flowing *into* the tracker
 after a selection made by other means; gaze still never selects.
 
 **Two layers of smoothing.** Rust removes what is specific to this sensor:
-single-frame outliers and fixation jitter, with a One Euro filter that
-barely lags a saccade. The Intent Engine then applies its exponential
+single-frame outliers and fixation jitter. The fit measures how far the
+prediction shakes while the eye rests on a dot, and the pipeline sizes a
+fixation filter from it: a One Euro filter with a cutoff low enough to bring
+that shake down to a few pixels, plus a jump rule: when the median of the
+last five predictions is more than 2.5 shakes from the smoothed point, the
+eyes have moved, and the filter restarts there instead of gliding over. The Intent Engine then applies its exponential
 smoothing, which is the user's "Smoothing" setting and applies to every
-source alike. They are deliberately not both heavy: the Rust layer is tuned
-light (1.5 Hz cutoff at rest), and at the default setting of 50% the second
-layer adds about one frame of lag at 30 fps. Raising the setting trades
+source alike. At the default setting of 50% the second layer adds about one frame of lag
+at 30 fps. Raising the setting trades
 responsiveness for steadiness; it never needs to fight jitter on its own.
 
 **Screen → viewport** (`mapping.rs`). Calibration targets and predictions

@@ -34,6 +34,25 @@ impl OneEuro {
         Self::new(1.5, 0.004)
     }
 
+    /// Sized for a signal that shakes by `jitter` px (RMS) at rest: smooth
+    /// enough to bring that down to a few pixels, and slow to open up, so the
+    /// shaking itself does not read as movement. Large moves are not this
+    /// filter's job; the pipeline jumps to a new fixation instead.
+    pub fn for_jitter(jitter: f64) -> Self {
+        const CALM_PX: f64 = 8.0;
+        const FRAME_S: f64 = 1.0 / 30.0;
+        if jitter <= CALM_PX {
+            return Self::for_gaze();
+        }
+        // An exponential filter with factor `a` scales white noise by sqrt(a / (2 - a)).
+        let wanted = (CALM_PX.max(jitter / 8.0) / jitter).powi(2);
+        let a = 2.0 * wanted / (1.0 + wanted);
+        let cutoff = (a / ((1.0 - a) * TAU * FRAME_S)).clamp(0.25, 1.5);
+        // Frame-to-frame noise looks like a speed of roughly 13 x jitter px/s
+        // after the derivative filter; it must not double the cutoff.
+        Self::new(cutoff, (cutoff / (13.0 * jitter)).min(0.004))
+    }
+
     pub fn reset(&mut self) {
         self.previous = None;
     }
@@ -129,6 +148,23 @@ mod tests {
             out = filter.filter(1100.0, DT); // 200 ms after the jump
         }
         assert!(out > 1000.0, "only reached {out}");
+    }
+
+    #[test]
+    fn a_shaky_signal_gets_a_heavier_filter() {
+        let mut seed = 3u64;
+        let mut filter = OneEuro::for_jitter(100.0);
+        let mut squares = 0.0;
+        for i in 0..300 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let noise = ((seed >> 33) as f64 / (1u64 << 31) as f64 - 0.5) * 346.0; // RMS 100
+            let out = filter.filter(1000.0 + noise, DT);
+            if i >= 60 {
+                squares += (out - 1000.0).powi(2);
+            }
+        }
+        let rms = (squares / 240.0).sqrt();
+        assert!(rms < 30.0, "100 px RMS of shake came out as {rms} px RMS");
     }
 
     #[test]

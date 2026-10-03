@@ -38,6 +38,7 @@ const STATUS_EVENT: &str = "brainos://gaze-status";
 /// Settings. Unlike `brainos://gaze` this flows before calibration too.
 const FEATURES_EVENT: &str = "brainos://gaze-features";
 const CALIBRATION_FILE: &str = "gaze-calibration.json";
+const SESSION_FILE: &str = "gaze-calibration-session.json";
 /// How long a calibration dot collects for unless the caller says otherwise.
 const DEFAULT_DWELL_MS: u64 = 1200;
 
@@ -61,6 +62,8 @@ pub struct GazeStatus {
     camera: Option<String>,
     fps: f32,
     error: Option<String>,
+    /// The current calibration's measured error, physical px; `None` without one.
+    accuracy: Option<f64>,
 }
 
 struct Shared {
@@ -70,6 +73,8 @@ struct Shared {
     /// Size of the monitor BrainOS is on; a calibration is only valid for it.
     screen: [u32; 2],
     pipeline: Pipeline,
+    /// The error the current calibration was measured at, px.
+    accuracy: Option<f64>,
     collector: Option<Collector>,
     points: Vec<Point>,
 }
@@ -87,11 +92,12 @@ pub struct GazeState {
 impl Default for GazeState {
     fn default() -> Self {
         let shared = Shared {
-            status: GazeStatus { state: "off", camera: None, fps: 0.0, error: None },
+            status: GazeStatus { state: "off", camera: None, fps: 0.0, error: None, accuracy: None },
             camera: String::new(),
             viewport: Viewport { x: 0.0, y: 0.0, width: 1.0, height: 1.0 },
             screen: [0, 0],
             pipeline: Pipeline::new(None),
+            accuracy: None,
             collector: None,
             points: Vec::new(),
         };
@@ -147,7 +153,7 @@ fn publish(app: &AppHandle, shared: &Mutex<Shared>, state: &'static str, fps: f3
     let status = {
         let mut shared = lock(shared);
         let camera = (state != "off").then(|| shared.camera.clone());
-        let status = GazeStatus { state, camera, fps, error };
+        let status = GazeStatus { state, camera, fps, error, accuracy: shared.accuracy };
         if shared.status == status {
             return;
         }
@@ -230,8 +236,9 @@ pub fn refresh_viewport(window: &WebviewWindow) {
         // Another screen puts the pixels somewhere else relative to the eyes.
         shared.screen = screen;
         let saved = calibration_path(window.app_handle()).ok();
-        let model = saved.and_then(|path| Saved::load(&path, &shared.camera, screen));
-        shared.pipeline.set_model(model);
+        let saved = saved.and_then(|path| Saved::load(&path, &shared.camera, screen));
+        shared.accuracy = saved.as_ref().map(|s| s.error);
+        shared.pipeline.set_model(saved.map(|s| s.model));
     }
 }
 
@@ -265,6 +272,7 @@ pub fn gaze_start(
         // Forces `refresh_viewport` to load the calibration for this camera.
         shared.screen = [0, 0];
         shared.pipeline = Pipeline::new(None);
+        shared.accuracy = None;
         shared.collector = None;
         shared.points.clear();
     }
@@ -316,8 +324,10 @@ pub async fn gaze_calibration_point(
     y: f64,
     validation: Option<bool>,
     duration_ms: Option<u64>,
+    head: Option<bool>,
 ) -> Result<PointQuality, String> {
-    lock(&state.shared).collector = Some(Collector::new([x, y], validation.unwrap_or(false)));
+    let collector = Collector::new([x, y], validation.unwrap_or(false), head.unwrap_or(false));
+    lock(&state.shared).collector = Some(collector);
     tokio::time::sleep(Duration::from_millis(duration_ms.unwrap_or(DEFAULT_DWELL_MS).clamp(400, 15_000))).await;
 
     let mut shared = lock(&state.shared);
@@ -332,9 +342,18 @@ pub async fn gaze_calibration_point(
 pub fn gaze_calibration_finish(app: AppHandle, state: State<'_, GazeState>) -> Result<CalibrationResult, String> {
     let mut shared = lock(&state.shared);
     let (model, result) = calibration::fit_points(&shared.points)?;
+    let path = calibration_path(&app)?;
+    // The raw session (features only, no images) is kept beside the
+    // calibration: it is what any tuning of the model has to be judged on.
+    if let Ok(session) = serde_json::to_string(&shared.points) {
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path))
+            .and_then(|()| std::fs::write(path.with_file_name(SESSION_FILE), session));
+    }
     shared.points.clear();
+    let error = result.validation_error.unwrap_or(result.fit_error);
+    shared.accuracy = Some(error);
     shared.pipeline.set_model(Some(model.clone()));
-    Saved::new(shared.camera.clone(), shared.screen, model).save(&calibration_path(&app)?)?;
+    Saved::new(shared.camera.clone(), shared.screen, model, error).save(&path)?;
     Ok(result)
 }
 
@@ -356,6 +375,7 @@ pub fn gaze_confirm_look(state: State<'_, GazeState>, x: f64, y: f64) -> bool {
 pub fn gaze_calibration_clear(app: AppHandle, state: State<'_, GazeState>) -> Result<(), String> {
     let mut shared = lock(&state.shared);
     shared.points.clear();
+    shared.accuracy = None;
     shared.pipeline.set_model(None);
     match std::fs::remove_file(calibration_path(&app)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),

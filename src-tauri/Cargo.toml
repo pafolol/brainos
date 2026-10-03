@@ -39,6 +39,12 @@ nokhwa = { version = "0.10.11", features = ["input-native"], optional = true }
 # statically, so there is no runtime library to bundle.
 ort = { version = "=2.0.0-rc.13", optional = true }
 
+# The gaze loop resamples and filters every camera frame; unoptimised it
+# cannot keep up with 30 fps, and a dev build that drops frames tracks worse
+# than the release it is meant to preview.
+[profile.dev.package.brainos]
+opt-level = 3
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1

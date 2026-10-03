@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { CALIBRATION_DOTS, DWELL_MS, HEAD_DWELL_MS, rateCalibration, runCalibration } from "../calibrationPlan";
+import {
+  CALIBRATION_DOTS,
+  DWELL_MS,
+  HEAD_DWELL_MS,
+  rateCalibration,
+  runCalibration,
+  snapRadius,
+} from "../calibrationPlan";
 
 const viewport = { x: 400, y: 200, width: 1600, height: 900 };
-const fit = { points: [], fitError: 30, validationError: 60 };
+const fit = { points: [], fitError: 30, validationError: 60, model: "linear", jitter: 40 };
 
 function bridge(begin: typeof viewport | null = viewport) {
-  const points: [number, number, boolean, number][] = [];
+  const points: [number, number, boolean, number, boolean][] = [];
   return {
     points,
     gazeCalibrationBegin: async () => begin,
-    gazeCalibrationPoint: async (x: number, y: number, validation: boolean, durationMs: number) => {
-      points.push([x, y, validation, durationMs]);
+    gazeCalibrationPoint: async (x: number, y: number, validation: boolean, durationMs: number, head: boolean) => {
+      points.push([x, y, validation, durationMs, head]);
       return { samples: 20, ok: true, spread: 0.01 };
     },
     gazeCalibrationFinish: async () => fit,
@@ -41,9 +48,9 @@ describe("calibration plan", () => {
     expect(shown).toEqual(CALIBRATION_DOTS.map((_, index) => index));
     expect(native.points).toHaveLength(22);
     // First dot: 8% into a window whose corner is at (400, 200).
-    expect(native.points[0]).toEqual([400 + 0.08 * 1600, 200 + 0.08 * 900, false, DWELL_MS]);
+    expect(native.points[0]).toEqual([400 + 0.08 * 1600, 200 + 0.08 * 900, false, DWELL_MS, false]);
     // The head step is fitted, in the middle of the window, and takes longer.
-    expect(native.points[16]).toEqual([400 + 0.5 * 1600, 200 + 0.5 * 900, false, HEAD_DWELL_MS]);
+    expect(native.points[16]).toEqual([400 + 0.5 * 1600, 200 + 0.5 * 900, false, HEAD_DWELL_MS, true]);
     expect(native.points[21][2]).toBe(true);
   });
 
@@ -58,6 +65,13 @@ describe("calibration plan", () => {
   it("explains itself when tracking is not running", async () => {
     const result = await runCalibration(bridge(null), () => undefined, () => false, noWait);
     expect(result).toHaveProperty("error");
+  });
+
+  it("lets gaze reach further for a target the less accurate the calibration is", () => {
+    expect(snapRadius(null, 2)).toBe(24);
+    expect(snapRadius(20, 2)).toBe(24); // already better than the default reach
+    expect(snapRadius(180, 2)).toBe(90);
+    expect(snapRadius(2000, 2)).toBe(160); // capped: a bad calibration must not grab everything
   });
 
   it("rates a fit by its error on the dots it never saw", () => {

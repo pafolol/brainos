@@ -53,6 +53,12 @@ pub struct Output {
 
 /// A jump this large (px) must persist for a second frame to be believed.
 const OUTLIER_PX: f64 = 250.0;
+/// The gaze has moved to a new fixation when the median of the last few
+/// predictions is this many jitters away from the smoothed point...
+const JUMP_JITTERS: f64 = 2.5;
+/// ...and at least this far in pixels.
+const JUMP_MIN_PX: f64 = 40.0;
+const JUMP_WINDOW: usize = 5;
 /// A gap this long means the filters' history is stale.
 const STALE_MS: f64 = 500.0;
 /// The lids are still moving just after a blink; landmarks then are unreliable.
@@ -82,6 +88,11 @@ pub struct Pipeline {
     /// The most open this user's eyes have recently been.
     open_reference: f32,
     blink_until: f64,
+    /// The last few points fed to the filter, for telling a new fixation from noise.
+    window: VecDeque<[f64; 2]>,
+    /// How far from the smoothed point counts as a new fixation; infinite
+    /// when the source's noise is unknown.
+    jump: f64,
     /// Recent raw predictions (time, screen px), before any correction.
     recent: VecDeque<(f64, [f64; 2])>,
     /// Slow correction for drift since calibration (the head settling into
@@ -91,22 +102,34 @@ pub struct Pipeline {
 
 impl Pipeline {
     pub fn new(model: Option<Model>) -> Self {
-        Self {
-            model,
+        let mut pipeline = Self {
+            model: None,
             gate: OutlierGate::new(OUTLIER_PX),
             filter_x: OneEuro::for_gaze(),
             filter_y: OneEuro::for_gaze(),
+            window: VecDeque::new(),
+            jump: f64::INFINITY,
             last_point: None,
             last_time: 0.0,
             open_reference: 0.0,
             blink_until: 0.0,
             recent: VecDeque::new(),
             drift: [0.0, 0.0],
-        }
+        };
+        pipeline.set_model(model);
+        pipeline
     }
 
+    /// Installs a calibration and sizes the smoothing to how noisy it found
+    /// this user's gaze to be: a fixation filter. Within a fixation the point
+    /// is smoothed hard; when the eyes move to a new one it jumps there.
     pub fn set_model(&mut self, model: Option<Model>) {
+        let jitter = model.as_ref().map_or(0.0, |m| m.jitter);
         self.model = model;
+        self.gate = OutlierGate::new(OUTLIER_PX.max(4.0 * jitter));
+        self.filter_x = OneEuro::for_jitter(jitter);
+        self.filter_y = OneEuro::for_jitter(jitter);
+        self.jump = if jitter > 0.0 { (JUMP_JITTERS * jitter).max(JUMP_MIN_PX) } else { f64::INFINITY };
         self.drift = [0.0, 0.0];
         self.recent.clear();
         self.forget();
@@ -134,6 +157,7 @@ impl Pipeline {
     }
 
     fn forget(&mut self) {
+        self.window.clear();
         self.gate.reset();
         self.filter_x.reset();
         self.filter_y.reset();
@@ -209,6 +233,25 @@ impl Pipeline {
         let Some(accepted) = self.gate.accept(point) else {
             return self.last_point;
         };
+        self.window.push_back(accepted);
+        if self.window.len() > JUMP_WINDOW {
+            self.window.pop_front();
+        }
+        // A median ignores the odd wild frame, so it moves only when most of
+        // the recent frames agree the eyes are somewhere else.
+        if let (Some(last), true) = (self.last_point, self.window.len() >= JUMP_WINDOW) {
+            let median = [0, 1].map(|axis| {
+                let mut values: Vec<f64> = self.window.iter().map(|p| p[axis]).collect();
+                values.sort_by(f64::total_cmp);
+                values[values.len() / 2]
+            });
+            if (median[0] - last[0]).hypot(median[1] - last[1]) > self.jump {
+                self.filter_x.reset();
+                self.filter_y.reset();
+                self.last_point = Some([self.filter_x.filter(median[0], dt), self.filter_y.filter(median[1], dt)]);
+                return self.last_point;
+            }
+        }
         let smoothed = [self.filter_x.filter(accepted[0], dt), self.filter_y.filter(accepted[1], dt)];
         self.last_point = Some(smoothed);
         self.last_point
@@ -217,7 +260,7 @@ impl Pipeline {
 
 #[cfg(test)]
 pub mod tests {
-    use super::super::calibration::tests::{eye_for, grid};
+    use super::super::calibration::tests::{eye_for, grid, noise};
     use super::*;
 
     /// The Intent Engine's default `minConfidence`.
@@ -239,7 +282,7 @@ pub mod tests {
                 (input, target, 1.0)
             })
             .collect();
-        Model::fit(&rows).unwrap()
+        Model::fit_all(&rows).unwrap()
     }
 
     fn run(pipeline: &mut Pipeline, frames: &[Reading]) -> Vec<Output> {
@@ -343,6 +386,40 @@ pub mod tests {
         }
         let (converged, _) = settle(&mut pipeline, [900.0, 500.0], now);
         assert!((converged[0] - target[0]).abs() < 10.0, "ended {} px away", converged[0] - target[0]);
+    }
+
+    /// A calibration that found the gaze shaking by ~100 px, and frames that do.
+    fn shaky(pipeline: &mut Pipeline, looking: [f64; 2], frames: usize, now: &mut f64, seed: &mut u64) -> Vec<[f64; 2]> {
+        (0..frames)
+            .map(|_| {
+                *now += 33.0;
+                let mut features = looking_at(looking, 0.3);
+                // 0.006 eye widths of landmark noise is roughly 100 px here.
+                features.iris_l[0] += (noise(seed) * 0.012) as f32;
+                features.iris_r[0] = features.iris_l[0];
+                let sample = pipeline.step(Reading::Features(features), &SCREEN, *now).sample.unwrap();
+                [sample.x * SCREEN.width, sample.y * SCREEN.height]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_noisy_fixation_is_held_steady_and_a_saccade_still_lands_fast() {
+        let mut noisy_model = model();
+        noisy_model.jitter = 50.0;
+        let mut pipeline = Pipeline::new(Some(noisy_model));
+        let (mut now, mut seed) = (1_000_000.0, 11u64);
+
+        let resting = shaky(&mut pipeline, [500.0, 540.0], 120, &mut now, &mut seed);
+        let settled = &resting[60..];
+        let centre = settled.iter().map(|p| p[0]).sum::<f64>() / settled.len() as f64;
+        let wobble = settled.iter().map(|p| (p[0] - centre).abs()).fold(0.0, f64::max);
+        assert!((centre - 500.0).abs() < 30.0, "rested at {centre}");
+        assert!(wobble < 30.0, "a ±100 px shake still wobbled ±{wobble} px");
+
+        // Look 900 px to the right: there within a fifth of a second, not a slow glide.
+        let after = shaky(&mut pipeline, [1400.0, 540.0], 6, &mut now, &mut seed);
+        assert!((after[5][0] - 1400.0).abs() < 120.0, "200 ms after the saccade the point was at {}", after[5][0]);
     }
 
     #[test]

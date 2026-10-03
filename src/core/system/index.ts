@@ -37,8 +37,8 @@ async function succeeded(command: string, args: Record<string, unknown>): Promis
   }
 }
 
-const GAZE_OFF: GazeStatus = { state: "off", camera: null, fps: 0, error: null };
-const GAZE_UNAVAILABLE: GazeStatus = { state: "unavailable", camera: null, fps: 0, error: null };
+const GAZE_OFF: GazeStatus = { state: "off", camera: null, fps: 0, error: null, accuracy: null };
+const GAZE_UNAVAILABLE: GazeStatus = { state: "unavailable", camera: null, fps: 0, error: null, accuracy: null };
 
 const UNKNOWN_INFO: SystemInfo = {
   platform: "unknown",
@@ -103,8 +103,8 @@ const tauriSystem: SystemBridge = {
     };
   },
   gazeCalibrationBegin: () => native<GazeViewport | null>("gaze_calibration_begin", undefined, null),
-  gazeCalibrationPoint: (x, y, validation, durationMs) =>
-    native<GazePointQuality | null>("gaze_calibration_point", { x, y, validation, durationMs }, null),
+  gazeCalibrationPoint: (x, y, validation, durationMs, head) =>
+    native<GazePointQuality | null>("gaze_calibration_point", { x, y, validation, durationMs, head }, null),
   gazeCalibrationFinish: () =>
     invoke<GazeCalibrationResult>("gaze_calibration_finish").catch((error) => ({ error: String(error) })),
   gazeCalibrationClear: async () => {

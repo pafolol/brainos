@@ -321,7 +321,22 @@ ridge regression fitted during calibration turns those into a screen point,
 which is filtered, mapped into the window and sent to the webview as a
 `brainos://gaze` event. While you use BrainOS, every target you select with
 another input counts as a place you were looking, and nudges the mapping
-back if it has drifted. Blinks and a lost face drop the confidence to zero
+back if it has drifted.
+
+Landmarks are noisy: the whole screen corresponds to about a fifth of an eye
+width of iris travel, so a hundredth of an eye width of error is a few
+percent of the screen. Three things work against that. Each frame's
+landmarks are averaged over three slightly shifted crops. The calibration
+chooses its own model (linear or quadratic, with or without head pose and
+lids) by cross-validation, so noise is not fitted as if it were signal. And
+the smoothing is a fixation filter sized from the shake measured during
+calibration: heavy while the eyes rest, jumping at once when they move.
+Gaze also reaches for the nearest target within the calibration's measured
+error (up to 160 px) instead of a fixed 24 px.
+
+The calibration result names the model chosen and the shake at rest. The
+raw session (features per frame, no images) is saved next to the
+calibration as `gaze-calibration-session.json`, for tuning. Blinks and a lost face drop the confidence to zero
 rather than moving the point. Details: [docs/architecture.md](docs/architecture.md#native-eye-tracking).
 
 **Models.** `npm run models` downloads three files into
@@ -357,8 +372,8 @@ Images never leave the process and are never stored.
 | `gaze_stop` | stops it and releases the camera (also done on exit) |
 | `gaze_status` | the last status, same shape as the event |
 | `gaze_calibration_begin` | starts a run; returns the window's rectangle in screen pixels |
-| `gaze_calibration_point { x, y, validation, durationMs }` | collects while the user looks at that screen pixel; the first 300 ms are discarded; returns `{ samples, ok, spread }` |
-| `gaze_calibration_finish` | fits, applies and saves; returns the error per dot, `fitError`, `validationError` (px) |
+| `gaze_calibration_point { x, y, validation, durationMs, head }` | collects while the user looks at that screen pixel; the first 300 ms are discarded; returns `{ samples, ok, spread }` |
+| `gaze_calibration_finish` | fits, applies and saves; returns the error per dot, `fitError`, `validationError`, `jitter` (px) and the `model` chosen |
 | `gaze_calibration_clear` | forgets the calibration |
 | `gaze_confirm_look { x, y }` | the user just chose the target centred there (window fractions) with another input; corrects drift, returns whether it was believed |
 
@@ -366,7 +381,7 @@ Images never leave the process and are never stored.
 |---|---|
 | `brainos://gaze` | `{ x, y, confidence, timestamp }` at camera rate; `x`/`y` 0–1 across the window |
 | `brainos://gaze-features` | the raw per-frame features (`irisL`, `irisR`, `yaw`, `pitch`, `openness`, `score`), or `null` with no face; drives the live view in Settings and flows before calibration too |
-| `brainos://gaze-status` | `{ state: "off" \| "starting" \| "tracking" \| "no-face" \| "uncalibrated" \| "error", camera, fps, error }` |
+| `brainos://gaze-status` | `{ state: "off" \| "starting" \| "tracking" \| "no-face" \| "uncalibrated" \| "error", camera, fps, error, accuracy }`; `accuracy` is the calibration's measured error in px |
 
 **Without a camera.** `BRAINOS_GAZE_RECORD=session.jsonl npm run app` writes
 each frame's features to a file; `BRAINOS_GAZE_REPLAY=session.jsonl npm run app`
