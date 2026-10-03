@@ -20,8 +20,9 @@ use super::features::Features;
 pub const SETTLE_MS: f64 = 300.0;
 /// Fewer usable frames than this at a dot and it is not worth fitting.
 const MIN_SAMPLES: usize = 5;
-/// Fewer dots than this and the quadratic is a guess.
-const MIN_POINTS: usize = 5;
+/// Fewer dots than this (of sixteen) and part of the screen was never seen:
+/// better to say so than to fit the rest and guess.
+const MIN_POINTS: usize = 10;
 /// Regression inputs per frame; see `inputs`.
 pub const INPUTS: usize = 15;
 pub type Input = [f64; INPUTS];
@@ -421,7 +422,10 @@ fn measure_scale(dots: &[&Point]) -> Input {
 pub fn fit_points(points: &[Point]) -> Result<(Model, CalibrationResult), String> {
     let dots: Vec<&Point> = points.iter().filter(|p| !p.validation && !p.head).collect();
     if dots.len() < MIN_POINTS {
-        return Err(format!("Only {} usable calibration points; at least {MIN_POINTS} are needed", dots.len()));
+        return Err(format!(
+            "Only {} dots could be used; at least {MIN_POINTS} are needed. Keep your eyes on each dot and try again",
+            dots.len()
+        ));
     }
     let scale = measure_scale(&dots);
 

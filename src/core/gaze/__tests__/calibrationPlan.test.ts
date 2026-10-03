@@ -54,6 +54,19 @@ describe("calibration plan", () => {
     expect(native.points[21][2]).toBe(true);
   });
 
+  it("shows a dot again when too few frames were usable", async () => {
+    const native = bridge();
+    const collect = native.gazeCalibrationPoint;
+    let calls = 0;
+    native.gazeCalibrationPoint = async (...args) => {
+      const quality = await collect(...args);
+      return ++calls === 3 ? { ...quality, ok: false } : quality;
+    };
+    await runCalibration(native, () => undefined, () => false, noWait);
+    expect(native.points).toHaveLength(23);
+    expect(native.points[3]).toEqual(native.points[2]);
+  });
+
   it("stops collecting once cancelled", async () => {
     const native = bridge();
     let cancelled = false;

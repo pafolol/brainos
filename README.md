@@ -293,7 +293,8 @@ Whatever the source, gaze only sets the gaze target. It never selects.
    tracker sees: `starting`, `no face`, `uncalibrated`, `tracking`, or the
    error.
 3. **Calibrate** (about a minute). Look at each dot; they advance on their
-   own, so nothing has to be pressed. Sixteen dots are fitted. Then one dot
+   own, so nothing has to be pressed. Sixteen dots are fitted. A dot you
+   blinked through or looked away from is shown once more. Then one dot
    stays in the middle for a few seconds while you keep looking at it and
    slowly turn your head a little, which teaches the tracker to allow for
    head movement. Five more dots only measure the result: the average error

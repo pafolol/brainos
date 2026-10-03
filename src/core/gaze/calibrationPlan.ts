@@ -22,7 +22,8 @@ const BETWEEN = [0.22, 0.78];
 
 /** Time to find the next dot before collection starts; the ring shrinks meanwhile. */
 export const TRAVEL_MS = 900;
-export const DWELL_MS = 1200;
+/** Every extra frame at a dot averages away more of the landmark noise. */
+export const DWELL_MS = 1800;
 /** Long enough to turn the head slowly left, right, up and down. */
 export const HEAD_DWELL_MS = 7000;
 
@@ -63,8 +64,14 @@ export async function runCalibration(
     // The native side calibrates in screen pixels; it told us where the webview is.
     const x = viewport.x + dot.x * viewport.width;
     const y = viewport.y + dot.y * viewport.height;
-    await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs, dot.head ?? false);
+    const quality = await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs, dot.head ?? false);
     if (isCancelled()) return null;
+    // A dot lost to a blink or a glance away would leave a hole in the fit:
+    // show it once more.
+    if (quality && !quality.ok) {
+      await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs, dot.head ?? false);
+      if (isCancelled()) return null;
+    }
   }
   return bridge.gazeCalibrationFinish();
 }

@@ -67,6 +67,9 @@ const BLINK_RECOVERY_MS: f64 = 100.0;
 const BLINK_USABLE: f32 = 0.5;
 /// How slowly "what open looks like" forgets (per frame).
 const OPEN_REFERENCE_DECAY: f32 = 0.999;
+/// How much of the way it moves towards a wider eye per frame. One frame
+/// with a wrong mesh must not redefine "open" for the next half minute.
+const OPEN_REFERENCE_RISE: f32 = 0.1;
 /// Faces the model is this unsure about are not calibrated from.
 const MIN_CALIBRATION_SCORE: f32 = 0.5;
 /// Drift correction looks at the predictions of the last this-many ms.
@@ -211,7 +214,13 @@ impl Pipeline {
 
     /// 0 (shut) to 1 (open), judged against this user's own open eye.
     fn eyes_open(&mut self, features: &Features, now_ms: f64) -> f32 {
-        self.open_reference = features.openness.max(self.open_reference * OPEN_REFERENCE_DECAY);
+        self.open_reference = if self.open_reference <= 0.0 {
+            features.openness
+        } else if features.openness > self.open_reference {
+            self.open_reference + (features.openness - self.open_reference) * OPEN_REFERENCE_RISE
+        } else {
+            self.open_reference * OPEN_REFERENCE_DECAY
+        };
         let factor = blink_factor(features.openness, self.open_reference);
         if factor < BLINK_USABLE {
             self.blink_until = now_ms + BLINK_RECOVERY_MS;
@@ -336,6 +345,16 @@ pub mod tests {
         assert!(outputs[5].sample.unwrap().confidence < MIN_CONFIDENCE);
         // ...and trusted again shortly after.
         assert!(outputs[9].sample.unwrap().confidence > 0.9);
+    }
+
+    #[test]
+    fn one_frame_with_a_wrong_mesh_does_not_turn_open_eyes_into_blinks() {
+        let mut pipeline = Pipeline::new(None);
+        let open = Reading::Features(looking_at([960.0, 540.0], 0.3));
+        // A glitch: the lids measured three times further apart than they are.
+        let glitch = Reading::Features(looking_at([960.0, 540.0], 0.9));
+        let outputs = run(&mut pipeline, &[open, open, glitch, open, open, open, open, open]);
+        assert!(outputs[4..].iter().all(|o| o.calibration_input.is_some()));
     }
 
     #[test]
