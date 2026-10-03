@@ -28,6 +28,8 @@ export interface Settings {
     camera: string;
     /** Simulator: treat the pointer as the gaze point. Mirrors `source === "pointer"`. */
     followPointer: boolean;
+    /** Draw the gaze point on screen (developer mode shows it regardless). */
+    showPoint: boolean;
     /** 0 = raw, towards 1 = heavier smoothing. */
     smoothing: number;
     minConfidence: number;
@@ -56,7 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: { muted: false, volume: 0.5 },
   inputs: { keyboard: true, mouse: true, controller: true, external: true },
   bci: { enabled: true, threshold: 0.6, requireGaze: false },
-  eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, smoothing: 0.5, minConfidence: 0.3 },
+  eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, showPoint: false, smoothing: 0.5, minConfidence: 0.3 },
   stimulus: { enabled: false, intervalMs: 320, durationMs: 120, sequence: "random", targets: "all" },
   agent: {
     backend: "opencode",

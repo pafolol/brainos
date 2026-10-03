@@ -1,10 +1,12 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { mockDirectory } from "./mockFiles";
 import type {
   BatteryInfo,
   DirectoryListing,
   GazeCalibrationResult,
   GazeCamera,
+  GazeFeatures,
   GazePointQuality,
   GazeStatus,
   GazeViewport,
@@ -87,6 +89,19 @@ const tauriSystem: SystemBridge = {
     await succeeded("gaze_stop", {});
   },
   gazeStatus: () => native<GazeStatus>("gaze_status", undefined, GAZE_OFF),
+  onGazeFeatures: (handler) => {
+    // `listen` resolves later; an unsubscribe that comes first must still win.
+    let off: (() => void) | undefined;
+    let cancelled = false;
+    void listen<GazeFeatures | null>("brainos://gaze-features", (event) => handler(event.payload)).then((unlisten) => {
+      if (cancelled) unlisten();
+      else off = unlisten;
+    });
+    return () => {
+      cancelled = true;
+      off?.();
+    };
+  },
   gazeCalibrationBegin: () => native<GazeViewport | null>("gaze_calibration_begin", undefined, null),
   gazeCalibrationPoint: (x, y, validation, durationMs) =>
     native<GazePointQuality | null>("gaze_calibration_point", { x, y, validation, durationMs }, null),
@@ -156,6 +171,7 @@ const webSystem: SystemBridge = {
   gazeStart: async () => "Webcam eye tracking needs the desktop app",
   gazeStop: async () => undefined,
   gazeStatus: async () => GAZE_UNAVAILABLE,
+  onGazeFeatures: () => () => undefined,
   gazeCalibrationBegin: async () => null,
   gazeCalibrationPoint: async () => null,
   gazeCalibrationFinish: async () => ({ error: "Webcam eye tracking needs the desktop app" }),

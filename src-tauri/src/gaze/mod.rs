@@ -34,6 +34,9 @@ use pipeline::{Pipeline, Reading, Tracking};
 
 const GAZE_EVENT: &str = "brainos://gaze";
 const STATUS_EVENT: &str = "brainos://gaze-status";
+/// The raw per-frame features (or `null` with no face), for the live view in
+/// Settings. Unlike `brainos://gaze` this flows before calibration too.
+const FEATURES_EVENT: &str = "brainos://gaze-features";
 const CALIBRATION_FILE: &str = "gaze-calibration.json";
 /// How long a calibration dot collects for unless the caller says otherwise.
 const DEFAULT_DWELL_MS: u64 = 1200;
@@ -170,6 +173,14 @@ fn run(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>, camera
         if let Some(recorder) = recorder.as_mut() {
             recorder.write(&reading);
         }
+
+        let _ = app.emit(
+            FEATURES_EVENT,
+            match &reading {
+                Reading::Features(features) => Some(*features),
+                _ => None,
+            },
+        );
 
         let now = unix_ms();
         let output = {

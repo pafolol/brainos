@@ -295,7 +295,14 @@ Whatever the source, gaze only sets the gaze target. It never selects.
 3. **Calibrate.** Look at each of the 13 dots; they advance on their own, so
    nothing has to be pressed. The result shows the average error on four
    dots the fit never saw; **Accept** or **Redo** with any input. Back cancels.
-4. F1 shows the gaze indicator.
+4. **Show gaze point** (or F1) draws a marker where BrainOS thinks you are
+   looking.
+
+Below the Calibrate button, **Live view** shows what the tracker sees in
+real time, before any calibration: both irises moving inside the eyes, the
+lids closing on a blink, the head pose and the face score. If the irises
+there do not follow your eyes, no calibration will help: fix the light or
+the camera position first.
 
 The calibration is saved and reused at the next start. It belongs to one
 camera and one screen size, and is dropped when either changes. Recalibrate
@@ -322,9 +329,14 @@ runtime library to ship; the first build downloads it.
 **Camera permission.**
 
 - macOS asks the first time the webcam source is started
-  (`NSCameraUsageDescription` comes from `src-tauri/Info.plist`). In
-  `npm run app` the prompt names the terminal that launched it. If it was
-  denied: System Settings → Privacy & Security → Camera.
+  (`NSCameraUsageDescription` comes from `src-tauri/Info.plist`). This needs
+  the bundled app: `npm run app` runs a bare binary that macOS cannot
+  attribute a camera request to, so no prompt appears. Build and open a
+  debug bundle instead:
+  `npm run tauri build -- --debug --bundles app`, then
+  `codesign --force --deep -s - src-tauri/target/debug/bundle/macos/BrainOS.app`
+  and `open` it. If access was denied: System Settings → Privacy &
+  Security → Camera. A rebuilt bundle may be asked again.
 - Windows: Settings → Privacy & security → Camera → "Let desktop apps access
   your camera" must be on; BrainOS says so when it is not.
 - Linux: the user needs access to `/dev/video*` (usually the `video` group).
@@ -347,6 +359,7 @@ Images never leave the process and are never stored.
 | Event | Payload |
 |---|---|
 | `brainos://gaze` | `{ x, y, confidence, timestamp }` at camera rate; `x`/`y` 0–1 across the window |
+| `brainos://gaze-features` | the raw per-frame features (`irisL`, `irisR`, `yaw`, `pitch`, `openness`, `score`), or `null` with no face; drives the live view in Settings and flows before calibration too |
 | `brainos://gaze-status` | `{ state: "off" \| "starting" \| "tracking" \| "no-face" \| "uncalibrated" \| "error", camera, fps, error }` |
 
 **Without a camera.** `BRAINOS_GAZE_RECORD=session.jsonl npm run app` writes

@@ -43,6 +43,18 @@ export interface GazeStatus {
   error: string | null;
 }
 
+/** What the tracker measured in one frame, before any calibration. */
+export interface GazeFeatures {
+  /** Iris offset from the eye's centre: [eye widths, eye heights]. Image-left eye. */
+  irisL: [number, number];
+  irisR: [number, number];
+  yaw: number;
+  pitch: number;
+  /** Lid gap / eye width. */
+  openness: number;
+  score: number;
+}
+
 export interface GazeCamera {
   id: string;
   name: string;
@@ -108,6 +120,8 @@ export interface SystemBridge {
   gazeStart(camera: string): Promise<string | null>;
   gazeStop(): Promise<void>;
   gazeStatus(): Promise<GazeStatus>;
+  /** Raw per-frame features, `null` while no face is seen. Returns the unsubscribe. */
+  onGazeFeatures(handler: (features: GazeFeatures | null) => void): () => void;
   /** Starts a calibration run; `null` when tracking is not running. */
   gazeCalibrationBegin(): Promise<GazeViewport | null>;
   /** Collects for `durationMs` while the user looks at a screen pixel, then resolves. */

@@ -3,13 +3,14 @@ import { useFocusStore } from "../../core/focus/focusStore";
 import { useSettings } from "../../stores/settingsStore";
 
 /**
- * Where the tracker thinks the user is looking. Developer mode only: in
- * normal use a cursor that follows your eyes is a distraction.
+ * Where the tracker thinks the user is looking. Off unless asked for
+ * (developer mode, or "Show gaze point" in Settings): in normal use a cursor
+ * that follows your eyes is a distraction.
  *
  * Moved by writing a transform outside React, since gaze updates every frame.
  */
 export function GazeIndicator() {
-  const visible = useSettings((s) => s.developerMode && s.eyeTracking.enabled);
+  const visible = useSettings((s) => s.eyeTracking.enabled && (s.developerMode || s.eyeTracking.showPoint));
   const dot = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

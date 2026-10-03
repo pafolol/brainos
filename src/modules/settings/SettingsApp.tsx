@@ -13,6 +13,7 @@ import { useAgentStore } from "../../stores/agentStore";
 import { useSettings, type AgentBackend, type AnimationLevel, type ThemeName } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
 import { useTelemetry } from "../../stores/telemetryStore";
+import { GazeLiveView } from "./GazeLiveView";
 
 type SectionId = "appearance" | "sound" | "input" | "bci" | "eye" | "agent" | "developer";
 
@@ -285,6 +286,7 @@ function WebcamRows({ camera }: { camera: string }) {
           className="!min-h-[2.8rem]"
         />
       </div>
+      {running && <GazeLiveView />}
     </>
   );
 }
@@ -314,6 +316,13 @@ function EyeTracking() {
         onChange={(source) => patch("eyeTracking", { source })}
       />
       {eye.source === "webcam" && <WebcamRows camera={eye.camera} />}
+      <ToggleRow
+        id="settings.eye.point"
+        label="Show gaze point"
+        description="Draw a marker where BrainOS thinks you are looking"
+        value={eye.showPoint}
+        onChange={(showPoint) => patch("eyeTracking", { showPoint })}
+      />
       <StepperRow
         id="settings.eye.smoothing"
         label="Smoothing"
