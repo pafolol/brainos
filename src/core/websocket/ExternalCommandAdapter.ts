@@ -12,6 +12,7 @@ export type OutboundEvent =
   | { event: "stimulus"; targets: string[]; onset: number; durationMs: number; index: number }
   | { event: "intent"; accepted: boolean; reason: string; confidence: number; target?: string; mode?: string }
   | { event: "context"; [key: string]: unknown }
+  | { event: "gaze"; x: number; y: number; confidence: number; target: string | null }
   | { event: "error"; message: string; received?: unknown };
 
 export interface ExternalAdapterOptions {

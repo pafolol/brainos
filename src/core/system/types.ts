@@ -33,6 +33,45 @@ export interface DirectoryListing {
   mock?: boolean;
 }
 
+/** What the native eye tracker is doing. `unavailable` = no desktop shell. */
+export type GazeTrackerState = "off" | "starting" | "tracking" | "no-face" | "uncalibrated" | "error" | "unavailable";
+
+export interface GazeStatus {
+  state: GazeTrackerState;
+  camera: string | null;
+  fps: number;
+  error: string | null;
+}
+
+export interface GazeCamera {
+  id: string;
+  name: string;
+}
+
+/** The webview's content area on the desktop, in physical screen pixels. */
+export interface GazeViewport {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GazePointQuality {
+  /** Usable frames collected at the dot. */
+  samples: number;
+  /** False when too few to use; the dot is left out of the fit. */
+  ok: boolean;
+  spread: number;
+}
+
+export interface GazeCalibrationResult {
+  points: { x: number; y: number; validation: boolean; error: number }[];
+  /** Mean error on the fitted dots, in screen pixels. */
+  fitError: number;
+  /** Mean error on the dots held back from the fit; `null` if there were none. */
+  validationError: number | null;
+}
+
 /**
  * Everything BrainOS asks of the host machine.
  *
@@ -62,4 +101,18 @@ export interface SystemBridge {
   setFullscreen(fullscreen: boolean): Promise<void>;
   isFullscreen(): Promise<boolean>;
   quit(): Promise<void>;
+
+  // ---- native eye tracking; samples arrive as events, see `core/gaze` ----
+  gazeListCameras(): Promise<GazeCamera[]>;
+  /** Resolves to an error message, or `null` once the camera is starting. */
+  gazeStart(camera: string): Promise<string | null>;
+  gazeStop(): Promise<void>;
+  gazeStatus(): Promise<GazeStatus>;
+  /** Starts a calibration run; `null` when tracking is not running. */
+  gazeCalibrationBegin(): Promise<GazeViewport | null>;
+  /** Collects while the user looks at a screen pixel; resolves after the dwell. */
+  gazeCalibrationPoint(x: number, y: number, validation: boolean): Promise<GazePointQuality | null>;
+  /** Fits, applies and saves the calibration. */
+  gazeCalibrationFinish(): Promise<GazeCalibrationResult | { error: string }>;
+  gazeCalibrationClear(): Promise<void>;
 }

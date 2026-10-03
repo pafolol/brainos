@@ -8,6 +8,7 @@
  * Nothing here renders. React reads the resulting state from the stores.
  */
 import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useAgentStore } from "../stores/agentStore";
 import { notify } from "../stores/notificationStore";
 import { useSettings } from "../stores/settingsStore";
@@ -21,6 +22,7 @@ import { contextRegistry } from "./context/ContextRegistry";
 import { isSlotId, slotPosition } from "./context/types";
 import { focusManager } from "./focus/FocusManager";
 import { useFocusStore } from "./focus/focusStore";
+import { NativeGazeAdapter } from "./gaze/NativeGazeAdapter";
 import { GamepadAdapter } from "./input/adapters/GamepadAdapter";
 import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
 import { MouseAdapter } from "./input/adapters/MouseAdapter";
@@ -42,6 +44,8 @@ import { DEFAULT_SOCKET_PORT } from "./websocket/transport";
 const GAZE_SNAP_PX = 24;
 /** Gaze is forgotten when no sample arrives for this long. */
 const GAZE_TIMEOUT_MS = 1500;
+/** External clients are told where BrainOS's own tracker points this often. */
+const GAZE_PUBLISH_MS = 100;
 
 /** Tracks the selected entity and the actions on offer for it. */
 export const contextEngine = new ContextEngine({
@@ -160,6 +164,16 @@ export const externalAdapter = new ExternalCommandAdapter({
   },
 });
 
+/** The webcam tracker lives in the desktop shell; a browser has none. */
+const nativeGaze = isTauri()
+  ? new NativeGazeAdapter({
+      listen: (event, handler) => listen(event, (message) => handler(message.payload as never)),
+      bridge: system,
+      onSignal: (signal) => intentEngine.signal(signal),
+      onStatus: (gaze) => useTelemetry.setState({ gaze }),
+    })
+  : null;
+
 function followPointer(event: PointerEvent): void {
   intentEngine.signal({
     kind: "gaze",
@@ -188,6 +202,7 @@ function applySettings(): void {
   if (settings.eyeTracking.enabled && settings.eyeTracking.followPointer) {
     window.addEventListener("pointermove", followPointer);
   }
+  nativeGaze?.sync(settings.eyeTracking);
   if (!settings.eyeTracking.enabled) intentEngine.clearGaze();
 }
 
@@ -225,10 +240,26 @@ export function startBrainOS(): void {
   // Gaze arrives at tracker rate; observers only need to know it is alive.
   // A tracker that goes quiet must not leave a stale gaze target behind.
   let lastGazeMark = 0;
+  let lastGazePublish = 0;
   let gazeTimeout: ReturnType<typeof setTimeout> | undefined;
   intentEngine.onGaze((timestamp) => {
     clearTimeout(gazeTimeout);
     gazeTimeout = setTimeout(() => intentEngine.clearGaze(), GAZE_TIMEOUT_MS);
+    // A decoder can weigh a P300 against where BrainOS sees the eyes. A
+    // tracker that is itself a client already knows; don't echo it back.
+    if (timestamp - lastGazePublish >= GAZE_PUBLISH_MS && useSettings.getState().eyeTracking.source !== "external") {
+      lastGazePublish = timestamp;
+      const { gazePoint, gazeTargetId } = useFocusStore.getState();
+      if (gazePoint) {
+        externalAdapter.publish({
+          event: "gaze",
+          x: gazePoint.x / window.innerWidth,
+          y: gazePoint.y / window.innerHeight,
+          confidence: gazePoint.confidence,
+          target: gazeTargetId,
+        });
+      }
+    }
     if (timestamp - lastGazeMark < 250) return;
     lastGazeMark = timestamp;
     useTelemetry.setState((s) => ({
@@ -272,6 +303,8 @@ export function startBrainOS(): void {
       externalAdapter.publish({ event: "module", active: state.activeModuleId });
     }
   });
+
+  if (!system.native) void system.gazeStatus().then((gaze) => useTelemetry.setState({ gaze }));
 
   useSettings.subscribe(applySettings);
   applySettings();

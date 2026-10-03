@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { reconcileEyeSource, type GazeSource } from "../core/gaze/types";
 import type { StimulusConfig } from "../core/stimulus/StimulusController";
 
 export type ThemeName = "ion" | "aurora" | "ember";
@@ -21,7 +22,11 @@ export interface Settings {
   };
   eyeTracking: {
     enabled: boolean;
-    /** Simulator: treat the pointer as the gaze point. */
+    /** Where samples come from. External trackers are accepted whatever this says. */
+    source: GazeSource;
+    /** Camera id for the webcam source; empty picks the first camera. */
+    camera: string;
+    /** Simulator: treat the pointer as the gaze point. Mirrors `source === "pointer"`. */
     followPointer: boolean;
     /** 0 = raw, towards 1 = heavier smoothing. */
     smoothing: number;
@@ -51,7 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: { muted: false, volume: 0.5 },
   inputs: { keyboard: true, mouse: true, controller: true, external: true },
   bci: { enabled: true, threshold: 0.6, requireGaze: false },
-  eyeTracking: { enabled: true, followPointer: false, smoothing: 0.5, minConfidence: 0.3 },
+  eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, smoothing: 0.5, minConfidence: 0.3 },
   stimulus: { enabled: false, intervalMs: 320, durationMs: 120, sequence: "random", targets: "all" },
   agent: {
     backend: "opencode",
@@ -79,7 +84,11 @@ export const useSettings = create<SettingsStore>()(
       ...DEFAULT_SETTINGS,
       set: (patch) => set(patch),
       patch: (section, patch) =>
-        set((state) => ({ [section]: { ...state[section], ...patch } }) as Partial<SettingsStore>),
+        set((state) => {
+          const next = { ...state[section], ...patch };
+          if (section !== "eyeTracking") return { [section]: next } as Partial<SettingsStore>;
+          return { eyeTracking: reconcileEyeSource(state.eyeTracking, next as Settings["eyeTracking"]) };
+        }),
       reset: () => set(DEFAULT_SETTINGS),
     }),
     {
@@ -93,8 +102,15 @@ export const useSettings = create<SettingsStore>()(
           sound: { ...current.sound, ...saved.sound },
           inputs: { ...current.inputs, ...saved.inputs },
           bci: { ...current.bci, ...saved.bci },
-          // Simulators never resume on their own after a restart.
-          eyeTracking: { ...current.eyeTracking, ...saved.eyeTracking, followPointer: false },
+          // Simulators never resume on their own after a restart; a real
+          // camera does. Settings saved before `source` existed had only the
+          // pointer flag, and land on the external source like everyone else.
+          eyeTracking: {
+            ...current.eyeTracking,
+            ...saved.eyeTracking,
+            source: saved.eyeTracking?.source === "webcam" ? "webcam" : "external",
+            followPointer: false,
+          },
           stimulus: { ...current.stimulus, ...saved.stimulus, enabled: false },
           agent: { ...current.agent, ...saved.agent },
         };
