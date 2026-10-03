@@ -291,15 +291,17 @@ and nothing wrong is ever reported with confidence.
 and drops the first 300 ms (the saccade and settling). The model is a ridge
 regression per screen axis over
 `[1, x, y, x², xy, y², yaw, pitch, openness, px, py, gx, gy, fx, fy]`, where
-`x`, `y` are the mean iris offset of both eyes, `px`, `py` the measured pupil
-offset, `gx`, `gy` the eye gaze network's direction and `fx`, `fy` the face
+`x`, `y` are the iris offset, `px`, `py` the measured pupil
+offset (each from both eyes averaged, or from one eye alone), `gx`, `gy` the eye gaze network's direction and `fx`, `fy` the face
 gaze network's yaw and pitch. Inputs are scaled by how
 much they vary from dot to dot, but never by less than twice their noise
 within a dot. A calibration cannot determine a full second-order
 polynomial in eleven inputs, so everything but the iris offset enters
 linearly; openness is there because the lids follow the eye, which makes it
 a stronger vertical cue than the iris offset. Not every term is used:
-candidates built from each reading alone or in pairs, with or without
+candidates built from each reading alone or in pairs, from both eyes or
+either one (a camera often reads one eye worse, and averaging it in spoils
+the other), with or without
 head pose and lids, each at three ridge strengths, are compared by leave-one-dot-out cross-validation (the head step
 is left out a stretch at a time and scored frame by frame), and a richer
 model is taken only if it predicts left-out data at least 3% better. With

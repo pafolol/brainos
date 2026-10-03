@@ -335,7 +335,8 @@ Landmarks are noisy: the whole screen corresponds to about a fifth of an eye
 width of iris travel, so a hundredth of an eye width of error is a few
 percent of the screen. Three things work against that. Each frame's
 landmarks are averaged over three slightly shifted crops. The calibration
-chooses its own model by cross-validation (which of the four readings
+chooses its own model by cross-validation (both eyes or only the one the
+camera reads well, which of the four readings
 to trust, linear or quadratic, with or without head pose and lids), so noise
 is not fitted as if it were signal and a reading that does not work for this
 face, camera or light is simply not used. And
