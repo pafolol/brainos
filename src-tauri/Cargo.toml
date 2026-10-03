@@ -15,8 +15,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 # `webcam` pulls in camera capture and ONNX Runtime. Without it the gaze
 # pipeline still builds and runs from a replay file.
-default = []
-webcam = []
+default = ["webcam"]
+webcam = ["dep:nokhwa", "dep:ort"]
 # Reserved for a Tobii Stream Engine backend; see src/gaze/tobii.rs.
 tobii = []
 
@@ -33,6 +33,11 @@ tokio-tungstenite = "0.26"
 futures-util = "0.3"
 whoami = "1"
 starship-battery = "0.10"
+nokhwa = { version = "0.10.11", features = ["input-native"], optional = true }
+# 2.0 has no stable release yet; pinned so a new release candidate cannot
+# change the API underneath us. Its default features link ONNX Runtime
+# statically, so there is no runtime library to bundle.
+ort = { version = "=2.0.0-rc.13", optional = true }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
