@@ -12,6 +12,14 @@ edition = "2021"
 name = "brainos_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# `webcam` pulls in camera capture and ONNX Runtime. Without it the gaze
+# pipeline still builds and runs from a replay file.
+default = []
+webcam = []
+# Reserved for a Tobii Stream Engine backend; see src/gaze/tobii.rs.
+tobii = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
