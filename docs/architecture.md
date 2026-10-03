@@ -349,8 +349,11 @@ The rectangle is re-read when the window moves or resizes, not per frame.
 in viewport fractions become the screen pixels the fit is made in.
 
 **Calibration overlay** (`src/components/shell/GazeCalibration.tsx`, sequence
-in `src/core/gaze/calibrationPlan.ts`). It runs on timers because many users
-cannot press a key to advance. It takes its own focus scope while open, so
+in `src/core/gaze/calibrationPlan.ts`). Each dot waits for the user to confirm, with any input source, that they
+are looking at it, and only then collects frames: on a timer the eyes were
+sometimes still elsewhere, and those frames taught the fit the wrong thing.
+The whole overlay is one focus target, so SELECT from a key, a click, a
+switch or an external process confirms; gaze never does. It takes its own focus scope while open, so
 nothing underneath can be focused or gazed at, and its Accept and Redo
 buttons are ordinary focus targets.
 

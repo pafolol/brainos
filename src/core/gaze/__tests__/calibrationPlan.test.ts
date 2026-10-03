@@ -24,7 +24,7 @@ function bridge(begin: typeof viewport | null = viewport) {
   };
 }
 
-const noWait = async () => undefined;
+const atOnce = async () => undefined;
 
 describe("calibration plan", () => {
   it("has sixteen fitted dots, a head step and five validation dots, all on screen", () => {
@@ -42,7 +42,7 @@ describe("calibration plan", () => {
   it("advances through every dot on its own and reports them in screen pixels", async () => {
     const native = bridge();
     const shown: number[] = [];
-    const result = await runCalibration(native, (index) => shown.push(index), () => false, noWait);
+    const result = await runCalibration(native, (index, collecting) => collecting && shown.push(index), () => false, atOnce);
 
     expect(result).toBe(fit);
     expect(shown).toEqual(CALIBRATION_DOTS.map((_, index) => index));
@@ -62,21 +62,37 @@ describe("calibration plan", () => {
       const quality = await collect(...args);
       return ++calls === 3 ? { ...quality, ok: false } : quality;
     };
-    await runCalibration(native, () => undefined, () => false, noWait);
+    await runCalibration(native, () => undefined, () => false, atOnce);
     expect(native.points).toHaveLength(23);
     expect(native.points[3]).toEqual(native.points[2]);
+  });
+
+  it("collects nothing until the user says they are looking", async () => {
+    const native = bridge();
+    let looking = () => {};
+    const seen: [number, boolean][] = [];
+    void runCalibration(native, (index, collecting) => seen.push([index, collecting]), () => false, () => new Promise<void>((resolve) => (looking = resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(native.points).toHaveLength(0);
+    expect(seen).toEqual([[0, false]]);
+
+    looking();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(native.points).toHaveLength(1);
+    // The next dot is up, and waiting again.
+    expect(seen).toEqual([[0, false], [0, true], [1, false]]);
   });
 
   it("stops collecting once cancelled", async () => {
     const native = bridge();
     let cancelled = false;
-    const result = await runCalibration(native, (index) => (cancelled = index === 2), () => cancelled, noWait);
+    const result = await runCalibration(native, (index) => (cancelled = index === 2), () => cancelled, atOnce);
     expect(result).toBeNull();
     expect(native.points).toHaveLength(2);
   });
 
   it("explains itself when tracking is not running", async () => {
-    const result = await runCalibration(bridge(null), () => undefined, () => false, noWait);
+    const result = await runCalibration(bridge(null), () => undefined, () => false, atOnce);
     expect(result).toHaveProperty("error");
   });
 

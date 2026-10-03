@@ -1,12 +1,11 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, RotateCcw } from "lucide-react";
-import { useEffect, useState } from "react";
-import { FocusScope } from "../../core/focus/Focusable";
+import { useEffect, useRef, useState } from "react";
+import { Focusable, FocusScope } from "../../core/focus/Focusable";
 import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
 import {
   CALIBRATION_DOTS,
-  TRAVEL_MS,
   rateCalibration,
   runCalibration,
 } from "../../core/gaze/calibrationPlan";
@@ -18,7 +17,10 @@ import { FocusButton } from "../ui/controls";
 /** Its own scope: while calibrating, nothing underneath can be focused or gazed at. */
 const SCOPE = "overlay:calibration";
 
-type Phase = { dot: number } | { result: GazeCalibrationResult } | { error: string };
+type Phase = { dot: number; collecting: boolean } | { result: GazeCalibrationResult } | { error: string };
+
+/** A confirmation this soon after a dot appears is the previous one's key still held. */
+const MIN_LOOK_MS = 350;
 
 const close = () => useShell.setState({ calibrating: false });
 
@@ -28,26 +30,21 @@ const VERDICTS = {
   poor: "Too loose to rely on. Keep your head still, face the camera, and redo it.",
 };
 
-function Dot({ index }: { index: number }) {
+function Dot({ index, collecting }: { index: number; collecting: boolean }) {
   const dot = CALIBRATION_DOTS[index];
   return (
     <div
       className="absolute size-0"
       style={{ left: `${dot.x * 100}%`, top: `${dot.y * 100}%` }}
     >
-      {/* The ring closes in while the eyes travel, then the dot fills while frames are collected. */}
+      {/* The ring waits open until the user confirms, then closes in while frames are collected. */}
       <motion.div
         className="absolute -left-[2.5rem] -top-[2.5rem] size-[5rem] rounded-full border-2 border-gaze"
-        initial={{ scale: 2.4, opacity: 0.2 }}
-        animate={{ scale: 0.3, opacity: 1 }}
-        transition={{ duration: TRAVEL_MS / 1000, ease: "easeOut" }}
+        initial={{ scale: 1, opacity: 0.5 }}
+        animate={collecting ? { scale: 0.3, opacity: 1 } : { scale: 1, opacity: 0.5 }}
+        transition={{ duration: collecting ? dot.dwellMs / 1000 : 0.2, ease: "linear" }}
       />
-      <motion.div
-        className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze shadow-[0_0_1.6rem_var(--sig-gaze)]"
-        initial={{ scale: 0.5 }}
-        animate={{ scale: [0.5, 1, 0.5] }}
-        transition={{ delay: TRAVEL_MS / 1000, duration: dot.dwellMs / 1000, ease: "easeInOut" }}
-      />
+      <div className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze shadow-[0_0_1.6rem_var(--sig-gaze)]" />
     </div>
   );
 }
@@ -94,16 +91,30 @@ function Outcome({ phase, onRedo }: { phase: Exclude<Phase, { dot: number }>; on
 
 function CalibrationRun() {
   const [attempt, setAttempt] = useState(0);
-  const [phase, setPhase] = useState<Phase>({ dot: 0 });
+  const [phase, setPhase] = useState<Phase>({ dot: 0, collecting: false });
+  // Set while a dot waits for "I am looking at it"; calling it starts the collection.
+  const looking = useRef<(() => void) | null>(null);
+  const shownAt = useRef(0);
+
+  const confirm = () => {
+    if (performance.now() - shownAt.current < MIN_LOOK_MS) return;
+    looking.current?.();
+    looking.current = null;
+  };
 
   useEffect(() => {
     let cancelled = false;
-    setPhase({ dot: 0 });
+    setPhase({ dot: 0, collecting: false });
     void runCalibration(
       system,
-      (dot) => !cancelled && setPhase({ dot }),
+      (dot, collecting) => !cancelled && setPhase({ dot, collecting }),
       // Closing must stop the run at once, even while the overlay is still fading out.
       () => cancelled || !useShell.getState().calibrating,
+      () =>
+        new Promise<void>((resolve) => {
+          shownAt.current = performance.now();
+          looking.current = resolve;
+        }),
     ).then((outcome) => {
       if (!cancelled && outcome) setPhase("error" in outcome ? outcome : { result: outcome });
     });
@@ -111,6 +122,11 @@ function CalibrationRun() {
       cancelled = true;
     };
   }, [attempt]);
+
+  const waiting = "dot" in phase;
+  useEffect(() => {
+    if (waiting) focusManager.focus("calibration.look");
+  }, [waiting]);
 
   return (
     <motion.div
@@ -123,16 +139,21 @@ function CalibrationRun() {
       <FocusScope name={SCOPE}>
         {"dot" in phase ? (
           <>
-            {/* Keyed so every dot replays the ring from the start. */}
-            <Dot key={phase.dot} index={phase.dot} />
+            {/* Keyed so every dot starts with an open ring. */}
+            <Dot key={phase.dot} index={phase.dot} collecting={phase.collecting} />
             {CALIBRATION_DOTS[phase.dot].head && (
               <p className="absolute inset-x-0 top-[62%] text-center text-[1.3rem] text-text">
                 Keep looking at the dot and move your head just slightly: a small turn, a small nod.
               </p>
             )}
             <p className="absolute inset-x-0 bottom-[2.2rem] text-center text-[1rem] text-muted">
-              Look at each dot until it moves. {phase.dot + 1} of {CALIBRATION_DOTS.length}. Back cancels.
+              {phase.collecting
+                ? "Keep looking at the dot."
+                : "Look at the dot, then select (Enter, a click, any input) while you are looking at it."}{" "}
+              {phase.dot + 1} of {CALIBRATION_DOTS.length}. Back cancels.
             </p>
+            {/* The whole screen is the button, on top of everything: select, a key or a click anywhere confirms. */}
+            <Focusable id="calibration.look" onSelect={confirm} className="absolute inset-0" />
           </>
         ) : (
           <Outcome phase={phase} onRedo={() => setAttempt((n) => n + 1)} />
@@ -143,8 +164,9 @@ function CalibrationRun() {
 }
 
 /**
- * Hands-free calibration for the webcam tracker: dots that advance on a
- * timer, then a result any input source can accept or redo.
+ * Calibration for the webcam tracker: at each dot the user confirms, with
+ * any input source, that they are looking at it; then a result they can
+ * accept or redo the same way.
  */
 export function GazeCalibration() {
   const open = useShell((s) => s.calibrating);

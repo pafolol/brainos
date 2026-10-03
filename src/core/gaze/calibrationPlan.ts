@@ -20,10 +20,11 @@ const GRID = [0.08, 0.36, 0.64, 0.92];
 /** Between the grid points: places the fit never saw. */
 const BETWEEN = [0.22, 0.78];
 
-/** Time to find the next dot before collection starts; the ring shrinks meanwhile. */
-export const TRAVEL_MS = 900;
-/** Every extra frame at a dot averages away more of the landmark noise. */
-export const DWELL_MS = 1800;
+/**
+ * Collection starts when the user says they are looking, so the eyes are
+ * already on the dot; they only have to stay there this long.
+ */
+export const DWELL_MS = 1500;
 /** Long enough to turn the head slowly left, right, up and down. */
 export const HEAD_DWELL_MS = 7000;
 
@@ -40,37 +41,37 @@ export const CALIBRATION_DOTS: CalibrationDot[] = [
 
 type Bridge = Pick<SystemBridge, "gazeCalibrationBegin" | "gazeCalibrationPoint" | "gazeCalibrationFinish">;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /**
- * Walks the user through every dot on a timer and returns the fit. Nothing
- * here waits for input: many BrainOS users cannot press a key to advance.
+ * Walks the user through every dot and returns the fit. Each dot waits for
+ * `confirm`: the user saying, with any input, "I am looking at it now". A
+ * timer can only hope the eyes have arrived; the user knows.
+ * `onDot` is told which dot is up and whether it is being collected.
  * Resolves to `null` when cancelled.
  */
 export async function runCalibration(
   bridge: Bridge,
-  onDot: (index: number) => void,
+  onDot: (index: number, collecting: boolean) => void,
   isCancelled: () => boolean,
-  wait: (ms: number) => Promise<unknown> = sleep,
+  confirm: () => Promise<unknown>,
 ): Promise<GazeCalibrationResult | { error: string } | null> {
   const viewport = await bridge.gazeCalibrationBegin();
   if (isCancelled()) return null;
   if (!viewport) return { error: "Eye tracking is not running. Choose the webcam source first." };
 
   for (const [index, dot] of CALIBRATION_DOTS.entries()) {
-    onDot(index);
-    await wait(TRAVEL_MS);
-    if (isCancelled()) return null;
     // The native side calibrates in screen pixels; it told us where the webview is.
     const x = viewport.x + dot.x * viewport.width;
     const y = viewport.y + dot.y * viewport.height;
-    const quality = await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs, dot.head ?? false);
-    if (isCancelled()) return null;
     // A dot lost to a blink or a glance away would leave a hole in the fit:
-    // show it once more.
-    if (quality && !quality.ok) {
-      await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs, dot.head ?? false);
+    // ask for it once more.
+    for (let tries = 0; tries < 2; tries += 1) {
+      onDot(index, false);
+      await confirm();
       if (isCancelled()) return null;
+      onDot(index, true);
+      const quality = await bridge.gazeCalibrationPoint(x, y, dot.validation, dot.dwellMs, dot.head ?? false);
+      if (isCancelled()) return null;
+      if (!quality || quality.ok) break;
     }
   }
   return bridge.gazeCalibrationFinish();
