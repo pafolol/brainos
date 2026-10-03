@@ -23,6 +23,7 @@ Requirements: Node 20+, Rust (stable), and the
 
 ```bash
 npm install
+npm run models       # eye-tracking models (5.5 MB), needed for the webcam source
 npm run app          # desktop app (tauri dev); starts windowed in dev builds
 ```
 
@@ -100,6 +101,7 @@ d-pad or stick moves, A selects, B goes back, Start goes home.
 | `src/core/context` | contextual actions: `ContextRegistry`, `ContextEngine` (entity, slots, confirmation, paging) |
 | `src/core/agent` | `CodingAgent` interface, agent events, session reducer, `AgentController`, OpenCode and mock adapters |
 | `src/core/stimulus` | P300 stimulus sequencer |
+| `src/core/gaze` | adapter for the native eye tracker, the source setting, the calibration sequence |
 | `src/core/websocket` | `CommandTransport` interface, native and relay transports, the external command adapter |
 | `src/core/modules` | `BrainModule` type and the module registry |
 | `src/core/system` | `SystemBridge`: the only place React touches the host OS |
@@ -108,7 +110,7 @@ d-pad or stick moves, A selects, B goes back, Start goes home.
 | `src/core/runtime.ts` | composition root that wires the above together |
 | `src/modules/*` | the apps; each folder is self-contained |
 | `src/components/shell` | system bar, module host (launch transition), overlays |
-| `src-tauri/src` | `system.rs` (commands), `platform.rs` (per-OS code), `socket.rs` (WebSocket server), `services.rs` (allowlisted helper programs) |
+| `src-tauri/src` | `system.rs` (commands), `platform.rs` (per-OS code), `socket.rs` (WebSocket server), `services.rs` (allowlisted helper programs), `gaze/` (native eye tracking) |
 
 ### Commands
 
@@ -247,6 +249,7 @@ BrainOS sends back:
 | `module` | a module opened or closed |
 | `stimulus` | a flash began: `targets`, `onset` (Unix ms), `durationMs` |
 | `intent` | a P300 was accepted or rejected, with the reason |
+| `gaze` | about 10 times a second while BrainOS itself tracks the eyes (webcam or pointer source): `{ x, y, confidence, target }`, smoothed, `x`/`y` 0–1 across the window. Not sent for the external source, which already knows |
 | `error` | a message could not be understood |
 
 Test it without hardware:
@@ -270,6 +273,95 @@ python tools/brainos_client.py repl      # pip install websockets
 The transport is behind `CommandTransport` (`start`, `stop`, `send`); swapping
 WebSockets for another channel means writing one class.
 
+## Eye tracking
+
+Settings → Eye tracking → **Source** chooses where gaze comes from:
+
+| Source | What it is |
+|---|---|
+| Webcam | the built-in tracker: an ordinary webcam, read natively. Needs a calibration |
+| External | a tracker in another process sending `{ "signal": "gaze", … }` over the socket. These samples are accepted whatever the source says |
+| Pointer | simulator: the mouse stands in for the eyes. Never resumes after a restart |
+
+Whatever the source, gaze only sets the gaze target. It never selects.
+
+### Webcam
+
+1. `npm run models` once (see below), then start the desktop app.
+2. Settings → Eye tracking → Source → **Webcam**, and pick the camera if
+   there is more than one. The status line and the system bar say what the
+   tracker sees: `starting`, `no face`, `uncalibrated`, `tracking`, or the
+   error.
+3. **Calibrate.** Look at each of the 13 dots; they advance on their own, so
+   nothing has to be pressed. The result shows the average error on four
+   dots the fit never saw; **Accept** or **Redo** with any input. Back cancels.
+4. F1 shows the gaze indicator.
+
+The calibration is saved and reused at the next start. It belongs to one
+camera and one screen size, and is dropped when either changes. Recalibrate
+after moving the camera, the screen or your seat, and after switching between
+windowed and fullscreen: dots are shown inside the window, so a windowed
+calibration only covers that part of the screen.
+
+How it works: the Rust side captures 640×480 at 30 fps on its own thread,
+finds the face (MediaPipe BlazeFace), reads 478 landmarks including the
+irises (MediaPipe FaceMesh V2) with ONNX Runtime, and reduces each frame to
+the iris position within each eye, head yaw and pitch, and eye openness. A
+ridge regression fitted during calibration turns those into a screen point,
+which is filtered, mapped into the window and sent to the webview as a
+`brainos://gaze` event. Blinks and a lost face drop the confidence to zero
+rather than moving the point. Details: [docs/architecture.md](docs/architecture.md#native-eye-tracking).
+
+**Models.** `npm run models` downloads three files into
+`src-tauri/resources/models/` (git-ignored, bundled with the app), each
+pinned to a commit and checked against its SHA-256. Both models are ONNX
+exports of Google's MediaPipe models, Apache-2.0; see the README in that
+folder. ONNX Runtime is linked statically into the app, so there is no
+runtime library to ship; the first build downloads it.
+
+**Camera permission.**
+
+- macOS asks the first time the webcam source is started
+  (`NSCameraUsageDescription` comes from `src-tauri/Info.plist`). In
+  `npm run app` the prompt names the terminal that launched it. If it was
+  denied: System Settings → Privacy & Security → Camera.
+- Windows: Settings → Privacy & security → Camera → "Let desktop apps access
+  your camera" must be on; BrainOS says so when it is not.
+- Linux: the user needs access to `/dev/video*` (usually the `video` group).
+
+Images never leave the process and are never stored.
+
+**Native commands** (through `SystemBridge`, never `invoke` from the UI):
+
+| Command | |
+|---|---|
+| `gaze_list_cameras` | `[{ id, name }]` |
+| `gaze_start { camera }` | starts the tracker thread; an empty id is the first camera |
+| `gaze_stop` | stops it and releases the camera (also done on exit) |
+| `gaze_status` | the last status, same shape as the event |
+| `gaze_calibration_begin` | starts a run; returns the window's rectangle in screen pixels |
+| `gaze_calibration_point { x, y, validation, durationMs }` | collects while the user looks at that screen pixel; the first 300 ms are discarded; returns `{ samples, ok, spread }` |
+| `gaze_calibration_finish` | fits, applies and saves; returns the error per dot, `fitError`, `validationError` (px) |
+| `gaze_calibration_clear` | forgets the calibration |
+
+| Event | Payload |
+|---|---|
+| `brainos://gaze` | `{ x, y, confidence, timestamp }` at camera rate; `x`/`y` 0–1 across the window |
+| `brainos://gaze-status` | `{ state: "off" \| "starting" \| "tracking" \| "no-face" \| "uncalibrated" \| "error", camera, fps, error }` |
+
+**Without a camera.** `BRAINOS_GAZE_RECORD=session.jsonl npm run app` writes
+each frame's features to a file; `BRAINOS_GAZE_REPLAY=session.jsonl npm run app`
+plays one back in place of the camera, through the same calibration,
+filtering and events. `cargo test` needs neither a camera nor the models;
+`cargo test --no-default-features` builds without the camera and ONNX crates
+at all. With the models fetched, this runs them on a photo:
+
+```bash
+cd src-tauri
+BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
+  cargo test -- --ignored models_find_a_face
+```
+
 ## Simulators
 
 - **Demo console (F2)** floats over any screen: send every command, open and
@@ -282,7 +374,8 @@ WebSockets for another channel means writing one class.
 - **Brain module** draws each command travelling from its source through the
   engines, with the intent decision, the targets as the focus system sees
   them, and an illustrative EEG trace.
-- **Gaze follows pointer** turns the mouse into an eye tracker.
+- **Gaze follows pointer** (the Pointer source) turns the mouse into an eye tracker.
+- **Gaze replay** (`BRAINOS_GAZE_REPLAY`) plays a recorded webcam session.
 
 ## Known limits
 
@@ -298,5 +391,19 @@ WebSockets for another channel means writing one class.
 - The Browser module shows pages in a read-only frame; sites that forbid
   framing need "Open in system browser".
 - Network status comes from the webview (`navigator.onLine`), not the OS.
-- macOS has not been built or run from this repository yet; the
-  platform-specific code is confined to `src-tauri/src/platform.rs`.
+- Webcam eye tracking is accurate to roughly 2–5° of visual angle. That is
+  fine for tiles, panels and action slots, and marginal for small elements in
+  the Code preview; there the hybrid flow helps: gaze picks the area, a P300
+  picks the action. It expects a steady head. Head pose is an input to the
+  fit, but nine dots taken with a still head teach it little, so moving
+  noticeably after calibrating means calibrating again. Glasses glare, low
+  light and a camera far below eye level all cost accuracy.
+- The webcam source has been run end to end on recorded feature sessions and
+  its models on a still photo, on macOS. It has not yet been tuned in front
+  of a live camera, and the Windows and Linux camera paths are untested. On
+  Windows, check whether the build places a `DirectML.dll` beside the
+  executable; if it does, it has to ship with the app.
+- The Tobii backend is a documented stub behind the `tobii` cargo feature.
+- macOS release bundles have not been built from this repository yet; the
+  platform-specific code is confined to `src-tauri/src/platform.rs` and
+  `src-tauri/src/gaze/webcam.rs`.

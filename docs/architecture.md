@@ -169,7 +169,9 @@ untouched**, because they only ever see commands and contexts.
    "Flash actions only" restricts flashing to the action slots.
 3. **Report the eyes.** `{ "signal": "gaze", "x": 0.52, "y": 0.31, "confidence": 0.94 }`
    at tracker rate. BrainOS smooths, hit-tests, and after the dwell makes
-   that target the entity.
+   that target the entity. With the built-in webcam tracker there is nothing
+   to send: BrainOS tracks the eyes itself and reports them to the decoder
+   as `gaze` events (about 10 Hz), for gaze agreement on the decoder's side.
 4. **Report the detection.** `{ "signal": "p300", "target": "context-action-2", "confidence": 0.92 }`.
    The Intent Engine applies the policy for that target and, if it accepts,
    dispatches `ACTIVATE context-action-2`. An `intent` event reports the
@@ -193,3 +195,110 @@ Everything below goes through the same Intent Engine entry points.
 `look <target>` is a development aid: BrainOS resolves the target to
 coordinates and then feeds ordinary gaze samples through the Intent Engine,
 exactly as a tracker would.
+
+## Native eye tracking
+
+A webcam is enough to produce the gaze samples above. The tracker lives in
+the Rust layer (`src-tauri/src/gaze`) and is one more signal source: it ends
+in the same `intentEngine.signal({ kind: "gaze", … })` call as an external
+tracker, so nothing downstream of the Intent Engine knows it exists, and the
+rule that gaze never selects is untouched.
+
+```
+ camera frame                                  gaze worker thread (Rust)
+   │
+   ▼
+ GazeSource            webcam: BlazeFace (only to find a face) → FaceMesh V2 with irises
+   │                   replay: a recorded session            tobii: stub, cargo feature
+   ▼  Reading          Features | Screen point | NoFace
+ Pipeline
+   confidence          face score × eyes-open; 0 during a blink and for 100 ms after
+   calibration         features → screen px (ridge regression)
+   outlier gate        a one-frame jump is held; a saccade passes on its second frame
+   One Euro filter     hard on jitter at rest, light during movement
+   viewport mapping    screen px → 0–1 across the webview
+   │
+   ▼  Tauri events     brainos://gaze { x, y, confidence, timestamp }
+   │                   brainos://gaze-status { state, camera, fps, error }
+   ▼
+ NativeGazeAdapter     src/core/gaze; forwards samples while the source is "webcam"
+   │
+   ▼
+ IntentEngine.signal   exponential smoothing, minConfidence, hit-test → gazeTarget
+```
+
+Why native, and why an event: React never touches the OS; camera support
+differs across WebView2, WKWebView and WebKitGTK; and inference in the
+webview would compete with its animations. An in-process Tauri event is
+simpler and faster than looping native samples through the localhost socket,
+which stays reserved for other processes.
+
+**Sources.** `GazeSource::next()` blocks for one frame and returns a
+`Reading`. The webcam returns `Features`, which need the calibration. A
+tracker that already knows the screen point returns `Screen { x, y,
+confidence }` and skips it; that variant is the room left for Tobii
+(`gaze/tobii.rs`). The worker thread owns the source; commands only touch a
+mutex-guarded struct, and nothing runs on tokio.
+
+**Features** (`features.rs`), per frame: the iris centre relative to the
+eye's centre, measured along the corner-to-corner axis in eye widths and
+across it in eye heights, for both eyes; head yaw and pitch as landmark
+ratios; eye openness (lid gap / eye width); the model's face score. Offsets
+are measured along the eye's own axis, so head roll does not leak in.
+
+**Confidence.** The face score, multiplied by how open the eyes are compared
+with this user's own open eye (a fixed threshold fails across lid shapes). A
+blink, and the 100 ms after it, give zero (half-closed lids at most 0.1); so does a lost face. In both
+cases the last good point is repeated at that confidence instead of new
+coordinates, so the Intent Engine's `minConfidence` filter clears the gaze
+and nothing wrong is ever reported with confidence.
+
+**Calibration** (`calibration.rs`). Each dot collects frames for its dwell,
+drops the first 300 ms (the saccade and settling) and averages the rest. The
+model is a ridge regression per screen axis over
+`[1, x, y, x², xy, y², yaw, pitch]`, where `x`, `y` are the mean iris offset
+of both eyes. Nine dots cannot determine a full second-order polynomial in
+four inputs (15 terms), so head pose enters linearly; with a still head its
+columns are almost constant and the ridge term keeps them from fitting
+noise. Nine dots are fitted; four more are only scored, and their mean error
+is the number shown to the user. The result is saved in the app data folder
+with the camera id and the screen size and ignored when either differs.
+
+**Two layers of smoothing.** Rust removes what is specific to this sensor:
+single-frame outliers and fixation jitter, with a One Euro filter that
+barely lags a saccade. The Intent Engine then applies its exponential
+smoothing, which is the user's "Smoothing" setting and applies to every
+source alike. They are deliberately not both heavy: the Rust layer is tuned
+light (1.5 Hz cutoff at rest), and at the default setting of 50% the second
+layer adds about one frame of lag at 30 fps. Raising the setting trades
+responsiveness for steadiness; it never needs to fight jitter on its own.
+
+**Screen → viewport** (`mapping.rs`). Calibration targets and predictions
+are physical screen pixels in desktop coordinates; the viewport is the
+webview's inner position and size in the same units, so the scale factor
+cancels out. Fullscreen is the identity on fractions; a windowed build
+subtracts the window's origin; a second monitor is just a non-zero origin.
+The rectangle is re-read when the window moves or resizes, not per frame.
+`gaze_calibration_begin` hands it to the overlay, which is how dots placed
+in viewport fractions become the screen pixels the fit is made in.
+
+**Calibration overlay** (`src/components/shell/GazeCalibration.tsx`, sequence
+in `src/core/gaze/calibrationPlan.ts`). It runs on timers because many users
+cannot press a key to advance. It takes its own focus scope while open, so
+nothing underneath can be focused or gazed at, and its Accept and Redo
+buttons are ordinary focus targets.
+
+**Replay.** `BRAINOS_GAZE_RECORD` tees each frame's `Features` to a JSON-lines
+file; `BRAINOS_GAZE_REPLAY` plays one back as the source. Everything after
+inference is therefore testable on a machine with no camera, and the
+pipeline's unit tests run that way.
+
+Left open on purpose:
+
+- **Implicit recalibration.** When a target is selected by another input,
+  the user was almost certainly looking at it; that (features, target centre)
+  pair can be fed to the fit to correct drift. The hook is the Intent
+  Engine's listener plus a native command that adds a point to the model.
+- **Tobii** behind the `tobii` cargo feature.
+- **Per-user profiles**: the saved calibration is one file keyed by camera
+  and screen; a profile id would be a third key.
