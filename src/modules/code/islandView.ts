@@ -62,7 +62,7 @@ export function codeIslandView(input: CodeIslandInput, resting = false): IslandV
     return { kind: "offline", title: "The assistant isn't available", detail: "Choose Try again below", steps: [] };
   }
   if (!input.projectName && input.hasProjects === false) {
-    return { kind: "offline", title: "No projects yet", detail: "Add one, then choose Look again below", steps: [] };
+    return { kind: "offline", title: "No projects yet", detail: "Choose Projects below to make one", steps: [] };
   }
   if (!input.projectName) {
     return { kind: "offline", title: "Choose a project", detail: "Choose Projects below to pick one", steps: [] };

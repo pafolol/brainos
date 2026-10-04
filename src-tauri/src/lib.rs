@@ -76,6 +76,7 @@ pub fn run() {
             system::open_path,
             system::open_url,
             system::list_dir,
+            system::create_project,
             system::set_fullscreen,
             system::is_fullscreen,
             system::quit,

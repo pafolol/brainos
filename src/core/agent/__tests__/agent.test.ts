@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AgentController, type AgentView } from "../AgentController";
+import { AgentController, nextProjectName, type AgentView } from "../AgentController";
 import { MockCodingAgent } from "../MockCodingAgent";
 import {
   EMPTY_SESSION,
@@ -186,6 +186,16 @@ describe("AgentController with the mock agent", () => {
     expect(view().project?.name).toBe("mock-site");
     expect(view().previewHtml).toContain("<h1>Hello World</h1>");
     expect(view().testCommand).toBe("npm test");
+  });
+
+  it("creates a project under the next free name and opens it", async () => {
+    expect(nextProjectName(["site-1", "hello-site", "site-3"])).toBe("site-2");
+    const { controller, view } = harness(fast());
+    await controller.connect();
+    expect(await controller.createProject()).toBe(true);
+    expect(view().projects.map((project) => project.name)).toEqual(["mock-site", "site-1"]);
+    expect(view().project?.name).toBe("site-1");
+    expect(view().previewHtml).toContain("<h1>");
   });
 
   it("runs a task end to end: the file really changes and tests are reported", async () => {

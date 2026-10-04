@@ -170,6 +170,22 @@ export class AgentController {
     await this.refreshPreview();
   }
 
+  /** Makes a new project under the next free name and opens it. */
+  async createProject(): Promise<boolean> {
+    const agent = this.agent;
+    if (!agent) return false;
+    try {
+      const { projectsRoot, projects } = this.view;
+      const project = await agent.createProject(projectsRoot, nextProjectName(projects.map((item) => item.name)));
+      this.set({ projects: [...this.view.projects, project] });
+      await this.selectProject(project);
+      return true;
+    } catch (error) {
+      this.options.report?.("Could not create a project", message(error));
+      return false;
+    }
+  }
+
   /** Starts a fresh session in the selected project. */
   async newSession(): Promise<boolean> {
     const { project } = this.view;
@@ -333,4 +349,11 @@ export class AgentController {
     const [diffs] = await Promise.all([this.agent.getChanges(sessionId).catch(() => null), this.refreshPreview()]);
     if (diffs && this.view.session.sessionId === sessionId) this.set({ diffs });
   }
+}
+
+/** The first of site-1, site-2… that is not taken. */
+export function nextProjectName(taken: string[]): string {
+  let n = 1;
+  while (taken.includes(`site-${n}`)) n++;
+  return `site-${n}`;
 }

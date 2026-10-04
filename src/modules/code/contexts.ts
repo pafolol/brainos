@@ -79,9 +79,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
       id: "code.agent.no-project",
       label: view.hasProjects ? "Choose a project" : "No projects found",
       actions: [
-        ...(view.hasProjects
-          ? [{ id: "projects", label: "Projects", icon: "open", execute: () => ops.show("projects") }]
-          : []),
+        { id: "projects", label: "Projects", icon: "open", execute: () => ops.show("projects") },
         { id: "reconnect", label: "Look again", icon: "retry", execute: ops.reconnect },
         { id: "home", label: "Home", icon: "back", exit: true, execute: ops.goHome },
       ],

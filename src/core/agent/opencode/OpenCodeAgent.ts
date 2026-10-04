@@ -1,3 +1,4 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import type {
   AgentAvailability,
   AgentEvent,
@@ -138,6 +139,12 @@ export class OpenCodeAgent implements CodingAgent {
       .filter((node) => node.type === "directory" && !node.name.startsWith("."))
       .map((node) => ({ name: node.name, path: node.absolute }));
     return { root, projects };
+  }
+
+  /** OpenCode cannot make folders or run git on its own, so the shell does it. */
+  async createProject(root: string, name: string): Promise<AgentProject> {
+    if (!isTauri()) throw new Error("Creating a project needs the desktop app");
+    return { name, path: await invoke<string>("create_project", { root, name }) };
   }
 
   async listSessions(project: AgentProject): Promise<AgentSessionInfo[]> {

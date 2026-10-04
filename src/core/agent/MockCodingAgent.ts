@@ -92,7 +92,13 @@ export class MockCodingAgent implements CodingAgent {
   }
 
   async listProjects() {
-    return { root: "/mock/projects", projects: this.projects };
+    return { root: "/mock/projects", projects: [...this.projects] };
+  }
+
+  async createProject(root: string, name: string): Promise<AgentProject> {
+    const project = { name, path: `${root}/${name}` };
+    this.projects.push(project);
+    return project;
   }
 
   async listSessions(project: AgentProject): Promise<AgentSessionInfo[]> {

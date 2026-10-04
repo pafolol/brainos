@@ -78,10 +78,16 @@ function ProjectList() {
 
   return (
     <div className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 p-1">
+      <FocusButton
+        id="code.project.new"
+        label="New project"
+        icon={<Plus />}
+        block
+        onSelect={() => void agentController.createProject().then((created) => created && closeSheet())}
+      />
       {projects.length === 0 && (
         <p className="px-2 text-[1rem] leading-relaxed text-muted">
-          No projects in <span className="font-mono text-text">{projectsRoot}</span> yet. Create one with{" "}
-          <span className="font-mono text-text">npm run sample</span>.
+          No projects in <span className="font-mono text-text">{projectsRoot}</span> yet.
         </p>
       )}
       {projects.map((item, index) => (
@@ -278,7 +284,7 @@ export default function CodeApp() {
                   : availability?.available
                     ? island.hasProjects
                       ? "Your page will appear here. Point at anything on it to change it."
-                      : `BrainOS looks for projects in ${store.projectsRoot}. Add a project folder there, then choose Look again below.`
+                      : `BrainOS looks for projects in ${store.projectsRoot}. Choose Projects below to make a new one.`
                     : "Choose Try again below. If it keeps failing, the assistant may not be installed."}
               </p>
             </div>
