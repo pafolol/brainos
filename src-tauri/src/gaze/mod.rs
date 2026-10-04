@@ -17,8 +17,6 @@ mod pipeline;
 #[cfg_attr(not(feature = "webcam"), allow(dead_code))]
 mod pupil;
 mod replay;
-#[cfg(feature = "tobii")]
-mod tobii;
 #[cfg(feature = "webcam")]
 mod webcam;
 

@@ -32,6 +32,14 @@ export interface ContextEngineOptions {
    */
   dwellMs?: number;
   slotCount?: number;
+  /**
+   * What can be done with an entity that no provider has actions for, or
+   * only supplementary ones: its
+   * name and the one action of activating it. With this, selecting anything
+   * on any screen leads somewhere, whether or not its module thought of it.
+   * Null for things that cannot be activated.
+   */
+  entityFallback?: (entityId: string) => { label: string; action: ContextAction } | null;
   onError?: (action: ContextAction, error: unknown) => void;
   onExecuted?: (action: ContextAction, context: ActionContext) => void;
 }
@@ -186,6 +194,17 @@ export class ContextEngine {
     };
   }
 
+  /** The providers' answer, or failing one about the entity itself, the fallback's. */
+  private resolve({ scope, moduleId, entityId }: ContextState): ActionContext | null {
+    const resolved = this.registry.resolve({ scope, moduleId, entityId });
+    if (!entityId || !this.options.entityFallback) return resolved;
+    // A module that answers on purpose (an agent waiting to be allowed) keeps its slots.
+    if (resolved && !resolved.supplementary) return resolved;
+    const own = this.options.entityFallback(entityId);
+    if (!own) return resolved;
+    return { id: "entity.activate", label: own.label, actions: [own.action, ...(resolved?.actions ?? [])] };
+  }
+
   private emptySlots(): ActionSlot[] {
     return Array.from({ length: this.slotCount }, (_, index) => ({
       position: index + 1,
@@ -196,9 +215,7 @@ export class ContextEngine {
 
   private update(patch: Partial<ContextState>): void {
     const next = { ...this.state, ...patch };
-    const resolved =
-      this.override ??
-      this.registry.resolve({ scope: next.scope, moduleId: next.moduleId, entityId: next.entityId });
+    const resolved = this.override ?? this.resolve(next);
 
     // A different situation always starts on its first page.
     if (resolved?.id !== this.state.context?.id && patch.page === undefined) next.page = 0;

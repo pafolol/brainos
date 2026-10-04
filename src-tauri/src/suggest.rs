@@ -6,6 +6,7 @@
 //! the request except its two texts is fixed below, so a compromised webview
 //! cannot use the key for anything but a small suggestion call.
 
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -20,8 +21,28 @@ const MAX_OUTPUT_TOKENS: u32 = 400;
 const MAX_INPUT_BYTES: usize = 8 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(8);
 
+/// The key as last read or written in this run: `None` until the keychain
+/// has been asked, `Some(None)` when it had no key or would not give it.
+/// Reading the keychain can put a permission prompt in front of the user, so
+/// it happens once, and only when a suggestion is actually wanted.
+static KEY: Mutex<Option<Option<String>>> = Mutex::new(None);
+
 fn entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, ACCOUNT).map_err(|e| e.to_string())
+}
+
+fn key() -> Result<String, String> {
+    let mut cached = KEY.lock().map_err(|e| e.to_string())?;
+    if cached.is_none() {
+        *cached = Some(entry().and_then(|e| e.get_password().map_err(|e| e.to_string())).ok());
+    }
+    cached.clone().flatten().ok_or_else(|| "No key is available".into())
+}
+
+fn remember(key: Option<String>) {
+    if let Ok(mut cached) = KEY.lock() {
+        *cached = Some(key);
+    }
 }
 
 #[tauri::command]
@@ -30,20 +51,18 @@ pub fn suggest_key_set(key: String) -> Result<(), String> {
     if key.is_empty() {
         return Err("The key is empty".into());
     }
-    entry()?.set_password(key).map_err(|e| e.to_string())
+    entry()?.set_password(key).map_err(|e| e.to_string())?;
+    remember(Some(key.to_owned()));
+    Ok(())
 }
 
 #[tauri::command]
 pub fn suggest_key_clear() -> Result<(), String> {
+    remember(None);
     match entry()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.to_string()),
     }
-}
-
-#[tauri::command]
-pub fn suggest_key_present() -> bool {
-    entry().and_then(|e| e.get_password().map_err(|e| e.to_string())).is_ok()
 }
 
 /// Every move takes one argument, so one shape serves every module.
@@ -87,7 +106,7 @@ pub async fn suggest(instructions: String, situation: String) -> Result<String, 
     if instructions.len() + situation.len() > MAX_INPUT_BYTES {
         return Err("The situation is too long to send".into());
     }
-    let key = entry()?.get_password().map_err(|e| e.to_string())?;
+    let key = key()?;
     let body = json!({
         "model": MODEL,
         "instructions": instructions,

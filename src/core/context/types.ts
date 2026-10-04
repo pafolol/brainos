@@ -30,6 +30,11 @@ export interface ActionContext {
   label?: string;
   detail?: string;
   actions: ContextAction[];
+  /**
+   * Extras for the screen as a whole (suggestions), not a statement about
+   * what is happening: a selected entity's own activation goes ahead of them.
+   */
+  supplementary?: true;
 }
 
 export interface ContextInput {

@@ -16,8 +16,6 @@ export type BrainSignal =
    */
   | { kind: "ssvep"; target: string; confidence: number; frequency?: number };
 
-export type BrainSignalKind = BrainSignal["kind"];
-
 /**
  * What kind of interaction a signal belongs to. Each mode has its own policy,
  * so "pick a tile", "pick an action for the selected entity" and "confirm

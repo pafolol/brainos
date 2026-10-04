@@ -108,7 +108,6 @@ export type AgentEvent = EventBody & {
 };
 
 export type AgentEventType = AgentEvent["type"];
-export type AgentEventOf<T extends AgentEventType> = Extract<AgentEvent, { type: T }>;
 export type AgentEventListener = (event: AgentEvent) => void;
 
 /**

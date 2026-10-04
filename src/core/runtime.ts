@@ -9,8 +9,7 @@
  */
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useAgentStore, useSceneAgentStore } from "../stores/agentStore";
-import { useSceneStore } from "../stores/sceneStore";
+import { useAgentStore, useSceneAgentStore, useSceneStore } from "../stores/agentStore";
 import { notify } from "../stores/notificationStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
@@ -84,6 +83,34 @@ const GAZE_PUBLISH_MS = 100;
 /** Tracks the selected entity and the actions on offer for it. */
 export const contextEngine = new ContextEngine({
   registry: contextRegistry,
+  // Anything that can be pressed or typed into can be selected and acted on,
+  // even where its module offers no actions for it.
+  entityFallback: (id) => {
+    const target = focusManager.get(id);
+    // Things that only become the entity when pressed have nothing more to do.
+    if (!target || target.disabled || target.actions.includes("select-entity")) return null;
+    if (!target.onSelect && !target.onText) return null;
+    // Its first real line of text: a lone initial or prompt sign is decoration.
+    const lines = (target.element.getAttribute("aria-label") ?? target.element.innerText ?? "").split("\n");
+    const name = lines.map((line) => line.trim()).find((line) => line.length > 1) ?? "";
+    const typing = Boolean(target.onText);
+    return {
+      label: name.slice(0, 60) || (typing ? "Text field" : "Selected"),
+      action: {
+        id: "activate",
+        label: typing ? "Type here" : "Select",
+        icon: typing ? "edit" : "check",
+        // Through the Input Engine, as if it had been focused and pressed.
+        execute: () => {
+          inputEngine.dispatch({ type: "FOCUS", target: id }, "system");
+          if (!typing) inputEngine.dispatch({ type: "SELECT" }, "system");
+          // What the id names may have changed with that (a folder opened):
+          // nothing is selected any more.
+          contextEngine.setEntity(null);
+        },
+      },
+    };
+  },
   onError: (action, error) =>
     notify(`"${action.label}" failed`, error instanceof Error ? error.message : String(error), "warning"),
 });
@@ -521,6 +548,8 @@ export function startBrainOS(): void {
 
   useFocusStore.subscribe((state, previous) => {
     if (state.focusedId !== previous.focusedId) externalAdapter.publish({ event: "focus", target: state.focusedId });
+    // Targets came, went or changed: the entity's id may now name something else.
+    if (state.revision !== previous.revision) contextEngine.refresh();
 
     // Focus moved by a key, a controller or a command nominates the entity
     // that actions apply to. The eyes (and a pointer standing in for them)

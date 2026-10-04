@@ -12,12 +12,11 @@ import { inputEngine } from "../../core/input/InputEngine";
 import { contextEngine, sceneAgentController, sceneController } from "../../core/runtime";
 import { isOnScreen, sceneContext, targetRect } from "../../core/scene/types";
 import { pushBackHandler } from "../../core/shell/shell";
-import { askMove } from "../../core/suggest/moves";
+import { askMove } from "../../core/suggest";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
 import { useSuggestions } from "../../hooks/useSuggestions";
-import { useSceneAgentStore } from "../../stores/agentStore";
+import { useSceneAgentStore, useSceneStore } from "../../stores/agentStore";
 import { notify } from "../../stores/notificationStore";
-import { useSceneStore } from "../../stores/sceneStore";
 import { useSettings } from "../../stores/settingsStore";
 import {
   OBJECT_PREFIX,

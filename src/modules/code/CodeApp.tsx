@@ -9,7 +9,7 @@ import { Focusable } from "../../core/focus/Focusable";
 import { inputEngine } from "../../core/input/InputEngine";
 import { agentController, contextEngine } from "../../core/runtime";
 import { pushBackHandler } from "../../core/shell/shell";
-import { askMove } from "../../core/suggest/moves";
+import { askMove } from "../../core/suggest";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
 import { useSuggestions } from "../../hooks/useSuggestions";
 import { useAgentStore } from "../../stores/agentStore";

@@ -278,3 +278,62 @@ describe("ContextEngine", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+describe("an entity with no actions of its own", () => {
+  const open = () => action("select", { label: "Select" });
+  function withFallback() {
+    const registry = new ContextRegistry();
+    const engine = new ContextEngine({
+      registry,
+      dwellMs: 0,
+      entityFallback: (id) => (id.startsWith("plain.") ? { label: `the ${id}`, action: open() } : null),
+    });
+    engine.setScope("module:files", "files");
+    return { registry, engine };
+  }
+
+  it("is offered its own activation, so selecting it always leads somewhere", () => {
+    const { engine } = withFallback();
+    engine.setEntity("plain.file");
+    expect(engine.getState().context?.label).toBe("the plain.file");
+    expect(labels(engine)).toEqual(["Select", null, null, null]);
+  });
+
+  it("leads the screen's supplementary actions rather than replacing them", () => {
+    const { registry, engine } = withFallback();
+    registry.register({
+      id: "files",
+      scope: "module:files",
+      resolve: () => ({ id: "files.general", actions: [action("refresh")], supplementary: true }),
+    });
+    engine.setEntity("plain.file");
+    expect(labels(engine)).toEqual(["Select", "refresh", null, null]);
+    engine.setEntity(null);
+    expect(labels(engine)).toEqual(["refresh", null, null, null]);
+  });
+
+  it("is left alone when a provider answers for it, or nothing can be done with it", () => {
+    const { registry, engine } = withFallback();
+    registry.register({
+      id: "files.entity",
+      scope: "module:files",
+      priority: 10,
+      resolve: ({ entityId }) => (entityId === "plain.special" ? { id: "files.special", actions: [action("rename")] } : null),
+    });
+    engine.setEntity("plain.special");
+    expect(labels(engine)).toEqual(["rename", null, null, null]);
+    engine.setEntity("other.thing");
+    expect(engine.getState().context).toBeNull();
+  });
+
+  it("does not push in front of what the module says is happening", () => {
+    const { registry, engine } = withFallback();
+    registry.register({
+      id: "code.agent",
+      scope: "module:files",
+      resolve: () => ({ id: "agent.waiting", actions: [action("Allow"), action("Deny"), action("Stop")] }),
+    });
+    engine.setEntity("plain.file");
+    expect(labels(engine)).toEqual(["Allow", "Deny", "Stop", null]);
+  });
+});

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { EMPTY_SESSION, type SessionState } from "../core/agent/sessionState";
+import { EMPTY_SCENE, type SceneView } from "../core/scene/SceneController";
 import type { AgentAvailability, AgentProject, AgentSessionInfo, FileChange } from "../core/agent/types";
 
 /** Everything the Code module shows about the agent. Written by AgentController only. */
@@ -45,3 +46,6 @@ export function createAgentStore() {
 export const useAgentStore = createAgentStore();
 /** The 3D module's agent: a separate session that works in Blender. */
 export const useSceneAgentStore = createAgentStore();
+
+/** What BrainOS knows about the 3D scene. Written by SceneController only. */
+export const useSceneStore = create<SceneView>(() => EMPTY_SCENE);

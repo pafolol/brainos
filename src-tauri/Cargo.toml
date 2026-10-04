@@ -17,14 +17,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # pipeline still builds and runs from a replay file.
 default = ["webcam"]
 webcam = ["dep:nokhwa", "dep:ort"]
-# Reserved for a Tobii Stream Engine backend; see src/gaze/tobii.rs.
-tobii = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# `unstable` is what allows a second web view inside the window: the Browser's page.
+tauri = { version = "2", features = ["unstable"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

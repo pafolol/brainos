@@ -4,6 +4,7 @@
 //! registered here, and anything that differs between Windows and macOS lives
 //! behind `platform`.
 
+mod browser;
 mod gaze;
 mod platform;
 mod services;
@@ -82,9 +83,15 @@ pub fn run() {
             socket::socket_broadcast,
             services::service_start,
             services::service_stop,
+            browser::browser_show,
+            browser::browser_place,
+            browser::browser_hide,
+            browser::browser_run,
+            browser::browser_links,
+            browser::browser_link,
+            browser::browser_youtube,
             suggest::suggest_key_set,
             suggest::suggest_key_clear,
-            suggest::suggest_key_present,
             suggest::suggest,
             gaze::gaze_list_cameras,
             gaze::gaze_start,

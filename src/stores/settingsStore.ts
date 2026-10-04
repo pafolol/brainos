@@ -66,6 +66,11 @@ export interface Settings {
   /** Suggestions of what to do next, from a model asked with the user's own key. */
   suggestions: {
     enabled: boolean;
+    /**
+     * A key has been saved. Remembered here so that the keychain, which may
+     * ask the user's permission, is only read when a suggestion is wanted.
+     */
+    keySaved: boolean;
     /** Most requests in one day; a ceiling on what the key can be charged. */
     dailyCap: number;
   };
@@ -102,7 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
     projectsRoot: "",
     serverUrl: "http://127.0.0.1:4096",
   },
-  suggestions: { enabled: false, dailyCap: 1000 },
+  suggestions: { enabled: false, keySaved: false, dailyCap: 1000 },
   pinned: [],
   developerMode: false,
 };
@@ -127,7 +132,12 @@ export const useSettings = create<SettingsStore>()(
           if (section !== "eyeTracking") return { [section]: next } as Partial<SettingsStore>;
           return { eyeTracking: reconcileEyeSource(state.eyeTracking, next as Settings["eyeTracking"]) };
         }),
-      reset: () => set(DEFAULT_SETTINGS),
+      // Reset does not touch the keychain, so a saved key is still saved.
+      reset: () =>
+        set((state) => ({
+          ...DEFAULT_SETTINGS,
+          suggestions: { ...DEFAULT_SETTINGS.suggestions, keySaved: state.suggestions.keySaved },
+        })),
     }),
     {
       name: "brainos.settings",
@@ -161,7 +171,12 @@ export const useSettings = create<SettingsStore>()(
           stimulus: { ...current.stimulus, ...saved.stimulus, enabled: false },
           agent: { ...current.agent, ...saved.agent },
           view: { ...current.view, ...saved.view },
-          suggestions: { ...current.suggestions, ...saved.suggestions },
+          // Settings from before `keySaved`: switching on always followed saving a key.
+          suggestions: {
+            ...current.suggestions,
+            keySaved: saved.suggestions?.enabled ?? false,
+            ...saved.suggestions,
+          },
         };
       },
     },

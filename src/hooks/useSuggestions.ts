@@ -61,7 +61,7 @@ export function useSuggestedContext(id: string, label: string, situation: Situat
   const suggestions = useSuggestions(situation);
   useContextProvider(
     id,
-    () => (suggestions.length ? { id, label, actions: suggestedActions(suggestions) } : null),
+    () => (suggestions.length ? { id, label, actions: suggestedActions(suggestions), supplementary: true } : null),
     [suggestions],
   );
 }

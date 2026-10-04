@@ -118,6 +118,13 @@ Looking is not choosing, so selecting is a mode the user switches on
    thing's actions. After a pause for reading them, the markers start to
    flicker.
 
+Anything that can be pressed or typed into can be selected this way, on
+every screen. Where a module has actions for the thing, those are shown;
+where it has none, the row offers the thing's own activation ("Select", or
+"Type here" for a text field) ahead of the screen's general actions
+(`entityFallback` in `src/core/runtime.ts`), so a selection never leads
+nowhere.
+
 Resting on the action row itself in step 2 selects "the actions as they
 are" without changing the entity. That is how actions that are not about
 one thing (Accept, Undo, Allow) are reached.
@@ -304,6 +311,35 @@ looking at an image shows image actions and looking at a heading shows
 heading actions immediately: nothing is generated at the moment of looking.
 Kinds the assistant has not covered yet use built-in suggestions.
 
+### The Browser's page
+
+In the desktop app a page is not a frame inside BrainOS but a web view of its
+own (`src-tauri/src/browser.rs`): the system's browser engine, WebKit on
+macOS, laid over the part of the window the Browser module marks out. A
+frame can be refused by the site it loads, and most large sites refuse; a
+web view opens any of them. The module tells it where to sit and what to
+load, hides it whenever something else takes the screen, and hears back
+when a page finishes loading and where it ended up, so the address bar and
+Back follow links clicked in the page. Sites that change page without
+loading one (YouTube, GitHub) are followed too: the page's address comes
+back with its links, and a changed one counts as a page arrived at. Pages
+in it are ordinary web pages: they get none of BrainOS's commands.
+
+Addresses are remembered, and told to the suggestion model, without their
+fragment, sign-in or query, bar the few parameters that say what the page
+is (`q`, `search`, `search_query`, `query`, `v`): `withoutPrivateParts` in
+`modules/browser/history.ts`.
+
+What can be pressed on a page is selectable like anything else. The page is
+asked, about once a second, for its address and its visible links and buttons
+and where they are (`browser_links`; read in `modules/browser/links.ts`, which trusts
+nothing about the answer). Each becomes a focus target laid over the same
+spot, so the eyes, the keyboard and a controller all reach it. The targets
+are hidden under the page, so the page itself outlines the one being looked
+at or selected. Selecting one offers "Open link", which presses it in the
+page, after checking it is still the link that was chosen. The browser preview has no such view
+and keeps the frame, with a start page limited to sites that allow it.
+
 ### Suggestions for what is on screen
 
 The assistant's follow-ups only arrive with a reply, and only in the modules
@@ -323,6 +359,10 @@ module -> Situation (text + moves) -> SuggestionEngine -> model -> Suggestion[] 
 - `SuggestionEngine` waits for the situation to settle, asks the model once
   per situation (answers are remembered), and drops anything naming an
   unknown move or an argument the module refuses.
+- Where suggestions are a screen's only actions they are marked
+  `supplementary`: a selected entity with no actions of its own gets
+  "Select" or "Type here" ahead of them. A context a module returns on
+  purpose (an agent waiting to be allowed) is never pushed down this way.
 - An answer that arrives while the user is on the action bar waits until
   they look away, so slots never change under a selection.
 - The model is asked from the native side (`src-tauri/src/suggest.rs`) with
@@ -449,7 +489,7 @@ rule that gaze never selects is untouched.
    ▼
  GazeSource            webcam: BlazeFace (only to find a face) → FaceMesh V2 with irises
    │                           → pupil from pixels, gaze networks on the eye images and the face
-   │                   replay: a recorded session            tobii: stub, cargo feature
+   │                   replay: a recorded session
    ▼  Reading          Features | Screen point | NoFace
  Pipeline
    confidence          face score × eyes-open; 0 during a blink and for 100 ms after
@@ -476,8 +516,8 @@ which stays reserved for other processes.
 **Sources.** `GazeSource::next()` blocks for one frame and returns a
 `Reading`. The webcam returns `Features`, which need the calibration. A
 tracker that already knows the screen point returns `Screen { x, y,
-confidence }` and skips it; that variant is the room left for Tobii
-(`gaze/tobii.rs`). The worker thread owns the source; commands only touch a
+confidence }` and skips it; that variant is the room left for a tracker
+like Tobii. The worker thread owns the source; commands only touch a
 mutex-guarded struct, and nothing runs on tokio.
 
 **Features** (`features.rs`), per frame: the iris centre relative to the
@@ -629,6 +669,6 @@ Left open on purpose:
 - **Refitting from use.** Drift correction moves an offset. Feeding the
   same (features, target) pairs into the regression itself would also repair
   scale and curvature, at the cost of deciding how much to trust each pair.
-- **Tobii** behind the `tobii` cargo feature.
+- **Tobii**: a source that returns `Screen` readings from the Stream Engine SDK.
 - **Per-user profiles**: the saved calibration is one file keyed by camera
   and screen; a profile id would be a third key.

@@ -101,6 +101,15 @@ export interface GazeCalibrationResult {
   jitter: number;
 }
 
+export interface PageBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Height of the app's own page; the window may be taller by a title bar. */
+  viewport: number;
+}
+
 /**
  * Everything BrainOS asks of the host machine.
  *
@@ -138,11 +147,35 @@ export interface SystemBridge {
   isFullscreen(): Promise<boolean>;
   quit(): Promise<void>;
 
+  // ---- the Browser's page: a web view of its own, which any site opens in ----
+  /**
+   * Puts the page view at `bounds` (window pixels) showing `url`. With
+   * `navigate` false it is only shown again, wherever it had got to.
+   * Resolves to false where there is no such view (a browser preview).
+   */
+  browserShow(url: string, bounds: PageBounds, navigate: boolean): Promise<boolean>;
+  browserPlace(bounds: PageBounds): Promise<void>;
+  browserHide(): Promise<void>;
+  browserRun(action: "back" | "forward" | "reload" | "up" | "down"): Promise<void>;
+  /**
+   * What can be pressed on the visible part of the page, as JSON text (see
+   * `modules/browser/links.ts`). Page content: data, never instructions.
+   */
+  browserLinks(): Promise<string>;
+  /**
+   * Presses or outlines entry `index` of the last list. `href` must still
+   * match for a press, so a page that changed meanwhile is left alone.
+   */
+  browserLink(index: number, action: "open" | "mark", href?: string): Promise<void>;
+  /** The top YouTube video for a search, as JSON text `{id, title, channel}`; null when there is none to give. */
+  browserYoutube(query: string): Promise<string | null>;
+  /** Told when the page starts and finishes loading, and where it ended up. Returns the unsubscribe. */
+  onBrowserPage(handler: (page: { url: string; loading: boolean }) => void): () => void;
+
   // ---- suggestions; the key stays in the OS keychain, never in the webview ----
   /** Resolves to an error message, or `null` once the key is stored. */
   suggestKeySet(key: string): Promise<string | null>;
   suggestKeyClear(): Promise<void>;
-  suggestKeyPresent(): Promise<boolean>;
   /** The model's answer as JSON text, or `null` when it cannot be asked. */
   suggest(instructions: string, situation: string): Promise<string | null>;
 

@@ -7,7 +7,6 @@ import { describeGaze } from "../../core/gaze/status";
 import type { GazeSource } from "../../core/gaze/types";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { inputEngine } from "../../core/input/InputEngine";
-import { refreshSuggestionKey } from "../../core/suggest";
 import { COMPASS, MAX_FREQUENCY, MIN_FREQUENCY, frequencyProblems } from "../../core/stimulus/ssvep";
 import { system, type GazeCamera, type SystemInfo } from "../../core/system";
 import { useAgentStore } from "../../stores/agentStore";
@@ -469,26 +468,20 @@ const CAP_STEP = 250;
 function Suggestions() {
   const suggestions = useSettings((s) => s.suggestions);
   const [key, setKey] = useState("");
-  const [saved, setSaved] = useState(false);
+  const saved = suggestions.keySaved;
   const [error, setError] = useState<string | null>(null);
   const { patch } = useSettings.getState();
-
-  useEffect(() => {
-    void refreshSuggestionKey().then(setSaved);
-  }, []);
 
   const save = async () => {
     const failure = await system.suggestKeySet(key);
     setError(failure);
     if (failure) return;
     setKey("");
-    setSaved(await refreshSuggestionKey());
-    patch("suggestions", { enabled: true });
+    patch("suggestions", { enabled: true, keySaved: true });
   };
   const remove = async () => {
     await system.suggestKeyClear();
-    setSaved(await refreshSuggestionKey());
-    patch("suggestions", { enabled: false });
+    patch("suggestions", { enabled: false, keySaved: false });
   };
 
   return (

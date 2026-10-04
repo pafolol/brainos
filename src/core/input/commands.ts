@@ -43,18 +43,6 @@ export type InputSource =
   | "demo"
   | "system";
 
-export const INPUT_SOURCES: readonly InputSource[] = [
-  "ssvep",
-  "gaze",
-  "keyboard",
-  "mouse",
-  "controller",
-  "websocket",
-  "api",
-  "demo",
-  "system",
-];
-
 /** A command as it travelled through the Input Engine. */
 export interface CommandEvent {
   id: number;
@@ -62,17 +50,6 @@ export interface CommandEvent {
   source: InputSource;
   /** `performance.now()` at dispatch. */
   timestamp: number;
-}
-
-const MOVE_BY_DIRECTION: Record<Direction, BrainCommand> = {
-  up: { type: "MOVE_UP" },
-  down: { type: "MOVE_DOWN" },
-  left: { type: "MOVE_LEFT" },
-  right: { type: "MOVE_RIGHT" },
-};
-
-export function moveCommand(direction: Direction): BrainCommand {
-  return MOVE_BY_DIRECTION[direction];
 }
 
 export function directionOf(command: BrainCommand): Direction | null {

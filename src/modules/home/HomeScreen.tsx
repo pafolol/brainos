@@ -8,6 +8,7 @@ import { openModule } from "../../core/shell/shell";
 import { useContextProvider } from "../../hooks/useContextActions";
 import { suggestedActions, useSuggestions } from "../../hooks/useSuggestions";
 import { notify } from "../../stores/notificationStore";
+import { remember, useRecent } from "../../stores/recentStore";
 import { useSettings } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
 import { ModuleTile } from "./ModuleTile";
@@ -21,12 +22,9 @@ function columnsFor(count: number): number {
   return Math.min(MAX_COLUMNS, Math.ceil(count / 2));
 }
 
-/** Apps opened in this sitting, newest first: what the user has been doing. */
-const recent: string[] = [];
+// Which apps get opened is what Home's suggestions build on.
 useShell.subscribe((state, previous) => {
-  const id = state.activeModuleId;
-  if (!id || id === previous.activeModuleId) return;
-  recent.splice(0, recent.length, id, ...recent.filter((item) => item !== id).slice(0, 4));
+  if (state.activeModuleId && state.activeModuleId !== previous.activeModuleId) remember("apps", state.activeModuleId);
 });
 
 /**
@@ -43,6 +41,7 @@ export function HomeScreen() {
   ];
   const active = useShell((s) => s.activeModuleId !== null);
 
+  const recent = useRecent((s) => s.apps);
   const ideas = useSuggestions({
     text: homeSituation(modules, recent, new Date().getHours()),
     moves: [

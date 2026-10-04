@@ -86,6 +86,36 @@ const tauriSystem: SystemBridge = {
   quit: async () => {
     await succeeded("quit", {});
   },
+  browserShow: (url, bounds, navigate) => succeeded("browser_show", { url, bounds, navigate }),
+  browserPlace: async (bounds) => {
+    await succeeded("browser_place", { bounds });
+  },
+  browserHide: async () => {
+    await succeeded("browser_hide", {});
+  },
+  browserRun: async (action) => {
+    await succeeded("browser_run", { action });
+  },
+  browserYoutube: (query) => native<string | null>("browser_youtube", { query }, null),
+  browserLinks: () => native<string>("browser_links", undefined, "[]"),
+  browserLink: async (index, action, href) => {
+    await succeeded("browser_link", { index, action, href: href ?? "" });
+  },
+  onBrowserPage: (handler) => {
+    // `listen` resolves later; an unsubscribe that comes first must still win.
+    let off: (() => void) | undefined;
+    let cancelled = false;
+    void listen<{ url: string; loading: boolean }>("brainos://browser-page", (event) => handler(event.payload)).then(
+      (unlisten) => {
+        if (cancelled) unlisten();
+        else off = unlisten;
+      },
+    );
+    return () => {
+      cancelled = true;
+      off?.();
+    };
+  },
   suggestKeySet: (key) =>
     invoke("suggest_key_set", { key }).then(
       () => null,
@@ -94,7 +124,6 @@ const tauriSystem: SystemBridge = {
   suggestKeyClear: async () => {
     await succeeded("suggest_key_clear", {});
   },
-  suggestKeyPresent: () => native<boolean>("suggest_key_present", undefined, false),
   suggest: (instructions, situation) => native<string | null>("suggest", { instructions, situation }, null),
   gazeListCameras: () => native<GazeCamera[]>("gaze_list_cameras", undefined, []),
   gazeStart: (camera) =>
@@ -188,9 +217,16 @@ const webSystem: SystemBridge = {
   isFullscreen: async () => Boolean(document.fullscreenElement),
   quit: async () => undefined,
   // The camera and the models live in the desktop shell only.
+  browserShow: async () => false,
+  browserPlace: async () => undefined,
+  browserHide: async () => undefined,
+  browserRun: async () => undefined,
+  browserYoutube: async () => null,
+  browserLinks: async () => "[]",
+  browserLink: async () => undefined,
+  onBrowserPage: () => () => undefined,
   suggestKeySet: async () => "Suggestions need the desktop app",
   suggestKeyClear: async () => undefined,
-  suggestKeyPresent: async () => false,
   suggest: async () => null,
   gazeListCameras: async () => [],
   gazeStart: async () => "Webcam eye tracking needs the desktop app",

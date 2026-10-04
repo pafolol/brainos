@@ -90,6 +90,9 @@ const RECENTRE_MIN_FRAMES: usize = 8;
 /// The eyes count as resting when the predictions stay this close together
 /// (RMS, px), or four times the calibration's own shake if that is more.
 const RECENTRE_SPREAD_PX: f64 = 120.0;
+/// And as settled when the first and second half of those predictions
+/// average to within this of each other (px), or twice what shake explains.
+const RECENTRE_SETTLED_PX: f64 = 60.0;
 /// A point that sits outside the window is pulled back to its edge by this
 /// share of the overshoot per frame: about twenty seconds to get there.
 /// Someone using the window is looking inside it, so a point that stays out
@@ -243,6 +246,18 @@ impl Pipeline {
         let spread = (recent.iter().map(|p| (p[0] - mean[0]).powi(2) + (p[1] - mean[1]).powi(2)).sum::<f64>() / n).sqrt();
         let jitter = self.model.as_ref().map_or(0.0, |m| m.jitter);
         if spread > RECENTRE_SPREAD_PX.max(4.0 * jitter) {
+            return false;
+        }
+        // A shaky calibration passes that test wherever the eyes go, so also
+        // ask that they were in the same place early in the window as late.
+        // Otherwise the look across to the dot is averaged in with the rest
+        // on it, and the correction is made towards somewhere in between.
+        let (early, late) = recent.split_at(recent.len() / 2);
+        let middle = |half: &[[f64; 2]]| [0, 1].map(|axis| half.iter().map(|p| p[axis]).sum::<f64>() / half.len() as f64);
+        let (early, late) = (middle(early), middle(late));
+        // Two half-averages of a rest differ by about this much from shake alone.
+        let by_chance = jitter * (4.0 / n).sqrt();
+        if (late[0] - early[0]).hypot(late[1] - early[1]) > RECENTRE_SETTLED_PX.max(2.0 * by_chance) {
             return false;
         }
         let error = [target[0] - mean[0] - self.drift[0], target[1] - mean[1] - self.drift[1]];
@@ -692,6 +707,61 @@ pub mod tests {
         let (_, now) = settle(&mut pipeline, [1850.0, 1000.0], now);
         assert!(!pipeline.recentre([960.0, 540.0], now, 700.0));
         assert_eq!(pipeline.drift(), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn recentring_does_not_mistake_the_glance_over_to_the_dot_for_a_rest() {
+        // A webcam calibration as shaky as they come: by its own measure the
+        // gaze wanders 260 px at rest, so "the readings stay close together"
+        // is true of nearly anything.
+        let mut shaky_model = model();
+        shaky_model.jitter = 260.0;
+        let mut pipeline = Pipeline::new(Some(shaky_model));
+        let dot = [960.0, 540.0];
+        // The user has moved: looking at the dot now reads 180 px right, 90 px low.
+        let at_dot = [1140.0, 630.0];
+
+        // Reading something top left when the dot appears, and for the third
+        // of a second it takes to notice it and look over.
+        let (_, appeared) = settle(&mut pipeline, [400.0, 250.0], 1_000_000.0);
+        let mut now = appeared;
+        let mut look = |pipeline: &mut Pipeline, at: [f64; 2], until: f64| {
+            while now < until {
+                now += 33.0;
+                pipeline.step(Reading::Features(looking_at(at, 0.3)), &SCREEN, now);
+            }
+            now
+        };
+        let asked = look(&mut pipeline, [400.0, 250.0], appeared + 350.0);
+        let asked = look(&mut pipeline, at_dot, asked.max(appeared + 700.0));
+        // Half of what was seen is from before the eyes arrived.
+        assert!(!pipeline.recentre(dot, asked, 700.0), "took a glance across the screen for a rest on the dot");
+        assert_eq!(pipeline.drift(), [0.0, 0.0]);
+
+        // A second later the eyes have been on the dot all along.
+        let asked = look(&mut pipeline, at_dot, appeared + 1700.0);
+        assert!(pipeline.recentre(dot, asked, 700.0));
+        let [dx, dy] = pipeline.drift();
+        assert!((dx + 180.0).abs() < 15.0 && (dy + 90.0).abs() < 15.0, "corrected by {dx}, {dy}");
+    }
+
+    #[test]
+    fn recentring_accepts_a_rest_as_shaky_as_the_calibration_says() {
+        let mut noisy_model = model();
+        noisy_model.jitter = 100.0;
+        let mut pipeline = Pipeline::new(Some(noisy_model));
+        let (mut now, mut seed) = (1_000_000.0, 5u64);
+        // Asked every 300 ms, as the dot does: a real rest is taken within a few asks.
+        let mut asks = 0;
+        let accepted = loop {
+            shaky(&mut pipeline, [1140.0, 630.0], if asks == 0 { 30 } else { 9 }, &mut now, &mut seed);
+            asks += 1;
+            if pipeline.recentre([960.0, 540.0], now, 700.0) || asks == 6 {
+                break asks < 6;
+            }
+        };
+        assert!(accepted, "a steady look at the dot was never accepted");
+        assert!((pipeline.drift()[0] + 180.0).abs() < 70.0, "corrected by {:?}", pipeline.drift());
     }
 
     #[test]

@@ -494,7 +494,6 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
   of a live camera, and the Windows and Linux camera paths are untested. On
   Windows, check whether the build places a `DirectML.dll` beside the
   executable; if it does, it has to ship with the app.
-- The Tobii backend is a documented stub behind the `tobii` cargo feature.
 - macOS release bundles have not been built from this repository yet; the
   platform-specific code is confined to `src-tauri/src/platform.rs` and
   `src-tauri/src/gaze/webcam.rs`.
