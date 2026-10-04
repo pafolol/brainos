@@ -36,6 +36,15 @@ const importBundle = (code: string): Promise<{ default?: unknown }> =>
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Stored entries are unvalidated JSON from disk; check what the installer reads from them. */
+function isStored(value: unknown): value is StoredApp {
+  const { manifest, source } = (value ?? {}) as Partial<Record<"manifest" | "source", Record<string, unknown> | null>>;
+  const text = (item: unknown) => typeof item === "string";
+  return (
+    text(manifest?.id) && text(manifest?.name) && text(manifest?.entry) && text(source?.repo) && text(source?.sha)
+  );
+}
+
 /** The icon as an image, never as markup: it comes from a stranger's repository. */
 function looks(app: StoredApp): Pick<BrainModule, "icon" | "artwork"> {
   if (!app.manifest.icon) return { icon: null };
@@ -46,6 +55,8 @@ function looks(app: StoredApp): Pick<BrainModule, "icon" | "artwork"> {
 export function createInstaller(host: AppHost) {
   let apps: InstalledApp[] = [];
   const listeners = new Set<() => void>();
+  /** Ids this installer put in the registry, so it never replaces or removes a built-in module. */
+  const mine = new Set<string>();
 
   const put = (app: InstalledApp) => {
     apps = [...apps.filter((item) => item.manifest.id !== app.manifest.id), app].sort((a, b) =>
@@ -56,6 +67,7 @@ export function createInstaller(host: AppHost) {
 
   async function load(app: StoredApp, bundle: string): Promise<void> {
     const { id, name, description, accent, permissions } = app.manifest;
+    if (moduleRegistry.get(id) && !mine.has(id)) throw new Error(`"${id}" is a built-in app`);
     const factory = (await importBundle(bundle)).default;
     if (typeof factory !== "function") throw new Error("the bundle has no default export");
     const parts = factory(host.sdkFor(id)) as Partial<BrainModule> | null;
@@ -73,21 +85,31 @@ export function createInstaller(host: AppHost) {
       order: ORDER,
       ...looks(app),
     });
+    mine.add(id);
   }
 
   return {
     /** Runs the app, then stores it. Installing over an installed app replaces it. Throws with the reason. */
     async install(app: StoredApp, bundle: string): Promise<void> {
+      const id = app.manifest.id;
+      const previous = moduleRegistry.get(id);
       await load(app, bundle);
-      if (!(await host.store.appsSave(app, bundle))) {
-        moduleRegistry.unregister(app.manifest.id);
-        throw new Error("The app could not be saved");
+      try {
+        if (!(await host.store.appsSave(app, bundle))) throw new Error("The app could not be saved");
+      } catch (error) {
+        // Put things back as they were: a failed update must not take down the running app.
+        if (previous) moduleRegistry.register(previous);
+        else {
+          moduleRegistry.unregister(id);
+          mine.delete(id);
+        }
+        throw error;
       }
       put(app);
     },
 
     async remove(id: string): Promise<void> {
-      moduleRegistry.unregister(id);
+      if (mine.delete(id)) moduleRegistry.unregister(id);
       await host.store.appsRemove(id);
       apps = apps.filter((item) => item.manifest.id !== id);
       for (const listener of listeners) listener();
@@ -95,7 +117,19 @@ export function createInstaller(host: AppHost) {
 
     /** Starts every stored app. One that fails is reported and skipped. */
     async loadInstalled(): Promise<void> {
-      for (const app of await host.store.appsList()) {
+      let stored: unknown[];
+      try {
+        stored = await host.store.appsList();
+      } catch (error) {
+        host.report("Installed apps could not be read", reason(error));
+        return;
+      }
+      for (const app of stored) {
+        // Not listed: without an id and name it could not be shown or removed safely.
+        if (!isStored(app)) {
+          host.report("An installed app could not start", "its stored details are damaged");
+          continue;
+        }
         try {
           const bundle = await host.store.appsRead(app.manifest.id);
           if (bundle === null) throw new Error("its files are missing");
