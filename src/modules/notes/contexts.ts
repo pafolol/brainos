@@ -1,5 +1,7 @@
 // src/modules/notes/contexts.ts
 import type { ActionContext, ContextAction } from "../../core/context/types";
+import type { SessionState } from "../../core/agent/sessionState";
+import type { AgentAvailability, PermissionReply } from "../../core/agent/types";
 import type { NoteSummary } from "../../core/notes/NotesStore";
 import { PALETTE, resizeNode, type Board, type BoardEdge, type BoardNode, type NodeKind } from "./board";
 
@@ -53,6 +55,31 @@ export interface ListOps {
   goHome(): void;
 }
 
+/** Everything an action that involves the assistant can do. */
+export interface AgentOps {
+  /** Moves to the prompt, to say what to change. */
+  ask(): void;
+  tidy(): void;
+  /** Hands the assistant a task, with the board and the selection as context. */
+  send(task: string): void;
+  retry(): void;
+  stop(): void;
+  respond(reply: PermissionReply, answer?: string): void;
+  dismissError(): void;
+  reconnect(): void;
+  useMockAgent(): void;
+  pickModel(): void;
+  toggleDetails(): void;
+  goHome(): void;
+  say(title: string, detail?: string): void;
+}
+
+export interface AgentViewState {
+  /** null until the first connection attempt has finished. */
+  availability: AgentAvailability | null;
+  session: SessionState;
+}
+
 export interface BoardViewState {
   board: Board;
   mode: BoardMode;
@@ -69,7 +96,7 @@ const named = (node: BoardNode | undefined) => (node?.text ? `“${node.text}”
  * The board as a whole: what can be added to it, or, in the middle of
  * placing, moving, connecting or typing, how to back out.
  */
-export function boardContext(view: BoardViewState, ops: BoardOps): ActionContext {
+export function boardContext(view: BoardViewState, ops: BoardOps, agent?: { state: AgentViewState; ops: AgentOps }): ActionContext {
   const { mode, board } = view;
   const cancel: ContextAction = { id: "cancel", label: "Cancel", icon: "x", execute: ops.cancel };
 
@@ -88,19 +115,42 @@ export function boardContext(view: BoardViewState, ops: BoardOps): ActionContext
       };
   }
 
+  const add = (id: string, label: string, icon: string, kind: NodeKind): ContextAction => ({ id, label, icon, execute: () => ops.place(kind) });
+  const ready = agent?.state.availability?.available ?? false;
+  const suggestions = ready ? agent!.state.session.suggestions : [];
+
   return {
     id: "notes.board",
     label: board.title,
     detail: board.nodes.length ? "Look at a shape to change it" : "Add a shape to begin",
     actions: [
-      { id: "add-box", label: "Add box", icon: "new", execute: () => ops.place("box") },
-      { id: "add-text", label: "Add text", icon: "edit", execute: () => ops.place("text") },
-      { id: "add-sticky", label: "Add sticky", icon: "pin", execute: () => ops.place("sticky") },
-      { id: "add-ellipse", label: "Add ellipse", icon: "new", execute: () => ops.place("ellipse") },
+      // The assistant's idea for what next leads; adding by hand stays within reach.
+      ...suggestions.slice(0, 1).map((suggestion) => ({
+        id: "suggestion-0",
+        label: suggestion,
+        icon: "sparkles",
+        description: "Suggested by the assistant",
+        execute: () => agent!.ops.send(suggestion),
+      })),
+      add("add-box", "Add box", "new", "box"),
+      add("add-text", "Add text", "edit", "text"),
+      add("add-sticky", "Add sticky", "pin", "sticky"),
+      ...(ready ? [{ id: "ask", label: "Ask agent", icon: "sparkles", execute: agent!.ops.ask }] : []),
+      add("add-ellipse", "Add ellipse", "new", "ellipse"),
+      ...(ready
+        ? [{ id: "tidy", label: "Tidy", icon: "fix", disabled: board.nodes.length === 0, description: "The assistant lines things up and fixes spelling", execute: agent!.ops.tidy }]
+        : []),
       { id: "undo", label: "Undo", icon: "undo", disabled: view.undoable === 0, execute: ops.undo },
       { id: "redo", label: "Redo", icon: "run", disabled: view.redoable === 0, execute: ops.redo },
       { id: "rename", label: "Rename", icon: "edit", execute: () => ops.editText({ kind: "title" }) },
       { id: "close", label: "Back to notes", icon: "back", execute: ops.close },
+      // The board works without the assistant; these bring it back.
+      ...(agent && agent.state.availability && !ready
+        ? [
+            { id: "reconnect", label: "Try again", icon: "retry", description: agent.state.availability.detail, execute: agent.ops.reconnect },
+            { id: "mock", label: "Use mock agent", icon: "sparkles", execute: agent.ops.useMockAgent },
+          ]
+        : []),
     ],
   };
 }
@@ -206,4 +256,74 @@ export function noteContext(note: NoteSummary, ops: ListOps): ActionContext {
       remove,
     ],
   };
+}
+
+/**
+ * While the assistant is working on the board, waiting for an answer, or has
+ * failed: its actions replace the board's, so Stop and Allow stay in reach.
+ * Null at rest, which leaves the board to `boardContext`.
+ */
+export function agentContext(agent: AgentViewState, ops: AgentOps): ActionContext | null {
+  const { session } = agent;
+  if (!agent.availability?.available) return null;
+
+  switch (session.status) {
+    case "working":
+      return {
+        id: "notes.agent.working",
+        label: "The assistant is working on the note",
+        detail: session.lastTask?.text,
+        actions: [
+          { id: "status", label: "Status", icon: "info", execute: () => ops.say("The assistant is working on the note", session.lastTask?.text) },
+          { id: "stop", label: "Stop", icon: "stop", execute: ops.stop },
+          { id: "details", label: "Details", icon: "explain", execute: ops.toggleDetails },
+          { id: "background", label: "Background", icon: "back", execute: ops.goHome },
+        ],
+      };
+
+    case "waiting": {
+      const request = session.request;
+      if (request?.reason === "question") {
+        return {
+          id: "notes.agent.question",
+          label: request.title,
+          actions: [
+            ...(request.options ?? []).slice(0, 3).map((option, index) => ({
+              id: `answer-${index}`,
+              label: option,
+              execute: () => ops.respond("once", option),
+            })),
+            { id: "skip", label: "Skip", icon: "x", execute: () => ops.respond("reject") },
+          ],
+        };
+      }
+      return {
+        id: "notes.agent.permission",
+        label: "The assistant needs your OK",
+        detail: request?.detail,
+        actions: [
+          { id: "allow", label: "Allow", icon: "permit", execute: () => ops.respond("once") },
+          { id: "always", label: "Always allow", icon: "check", execute: () => ops.respond("always") },
+          { id: "reject", label: "Reject", icon: "x", execute: () => ops.respond("reject") },
+          { id: "stop", label: "Stop", icon: "stop", execute: ops.stop },
+        ],
+      };
+    }
+
+    case "error":
+      return {
+        id: "notes.agent.error",
+        label: "The assistant ran into a problem",
+        detail: session.error?.message,
+        actions: [
+          { id: "retry", label: "Retry", icon: "retry", disabled: !session.lastTask, execute: ops.retry },
+          { id: "model", label: "Change model", icon: "model", execute: ops.pickModel },
+          { id: "details", label: "Details", icon: "info", execute: () => ops.say("Agent error", session.error?.message) },
+          { id: "dismiss", label: "Dismiss", icon: "x", execute: ops.dismissError },
+        ],
+      };
+
+    default:
+      return null;
+  }
 }

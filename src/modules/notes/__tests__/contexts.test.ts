@@ -1,12 +1,16 @@
 // src/modules/notes/__tests__/contexts.test.ts
 import { describe, expect, it, vi } from "vitest";
 import { addNode, connect, emptyBoard, type Board } from "../board";
+import { EMPTY_SESSION, type SessionState } from "../../../core/agent/sessionState";
 import {
+  agentContext,
   boardContext,
   edgeContext,
   listContext,
   nodeContext,
   noteContext,
+  type AgentOps,
+  type AgentViewState,
   type BoardMode,
   type BoardOps,
   type BoardViewState,
@@ -148,5 +152,70 @@ describe("the list of notes", () => {
     const context = noteContext({ name: "b.board.json", title: "b", nodes: 0, error: "The note is not valid JSON" }, spies<ListOps>());
     expect(labels(context)).toEqual(["Delete"]);
     expect(context.detail).toBe("The note is not valid JSON");
+  });
+});
+
+const agentState = (session: Partial<SessionState> = {}, available = true): AgentViewState => ({
+  availability: { available, detail: available ? "Mock agent" : "no server", models: [] },
+  session: { ...EMPTY_SESSION, sessionId: "s", ...session },
+});
+
+describe("the board with the assistant", () => {
+  it("offers Ask agent in the fourth slot and Tidy on the second page", () => {
+    const ops = spies<AgentOps>();
+    const context = boardContext(view(), spies<BoardOps>(), { state: agentState(), ops });
+    expect(labels(context)).toEqual([
+      "Add box", "Add text", "Add sticky", "Ask agent",
+      "Add ellipse", "Tidy", "Undo", "Redo",
+      "Rename", "Back to notes",
+    ]);
+    pick(context, "Tidy");
+    expect(ops.tidy).toHaveBeenCalled();
+  });
+
+  it("has nothing to tidy on an empty board", () => {
+    const context = boardContext(view({ board: emptyBoard() }), spies<BoardOps>(), { state: agentState(), ops: spies<AgentOps>() });
+    expect(context.actions.find((a) => a.label === "Tidy")?.disabled).toBe(true);
+  });
+
+  it("leads with the assistant's own suggestions when it has some", () => {
+    const ops = spies<AgentOps>();
+    const context = boardContext(view(), spies<BoardOps>(), { state: agentState({ suggestions: ["Add a title"] }), ops });
+    expect(labels(context).slice(0, 2)).toEqual(["Add a title", "Add box"]);
+    pick(context, "Add a title");
+    expect(ops.send).toHaveBeenCalledWith("Add a title");
+  });
+
+  it("offers a way back to the assistant when it is not available", () => {
+    const context = boardContext(view(), spies<BoardOps>(), { state: agentState({}, false), ops: spies<AgentOps>() });
+    expect(labels(context)).toContain("Try again");
+    expect(labels(context)).toContain("Use mock agent");
+    expect(labels(context)).not.toContain("Ask agent");
+  });
+});
+
+describe("while the assistant has the board", () => {
+  it("stays out of the way at rest and before the first connection", () => {
+    expect(agentContext(agentState(), spies<AgentOps>())).toBeNull();
+    expect(agentContext({ availability: null, session: EMPTY_SESSION }, spies<AgentOps>())).toBeNull();
+  });
+
+  it("working: Stop is in reach", () => {
+    const context = agentContext(agentState({ status: "working" }), spies<AgentOps>());
+    expect(context?.id).toBe("notes.agent.working");
+    expect(labels(context!)).toEqual(["Status", "Stop", "Details", "Background"]);
+  });
+
+  it("waiting for permission: Allow, Always allow, Reject, Stop", () => {
+    const ops = spies<AgentOps>();
+    const context = agentContext(agentState({ status: "waiting" }), ops);
+    expect(labels(context!)).toEqual(["Allow", "Always allow", "Reject", "Stop"]);
+    pick(context!, "Allow");
+    expect(ops.respond).toHaveBeenCalledWith("once");
+  });
+
+  it("error: Retry, Change model, Details, Dismiss", () => {
+    const context = agentContext(agentState({ status: "error" }), spies<AgentOps>());
+    expect(labels(context!)).toEqual(["Retry", "Change model", "Details", "Dismiss"]);
   });
 });
