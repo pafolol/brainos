@@ -61,6 +61,12 @@ export interface Settings {
     projectsRoot: string;
     serverUrl: string;
   };
+  /** Suggestions of what to do next, from a model asked with the user's own key. */
+  suggestions: {
+    enabled: boolean;
+    /** Most requests in one day; a ceiling on what the key can be charged. */
+    dailyCap: number;
+  };
   /** Module ids the user pinned; they come first on the home screen. */
   pinned: string[];
   /** Shows the developer overlay and the gaze indicator. */
@@ -94,11 +100,12 @@ export const DEFAULT_SETTINGS: Settings = {
     projectsRoot: "",
     serverUrl: "http://127.0.0.1:4096",
   },
+  suggestions: { enabled: false, dailyCap: 1000 },
   pinned: [],
   developerMode: false,
 };
 
-type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view";
+type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view" | "suggestions";
 
 interface SettingsStore extends Settings {
   set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode" | "pinned">>) => void;
@@ -152,6 +159,7 @@ export const useSettings = create<SettingsStore>()(
           stimulus: { ...current.stimulus, ...saved.stimulus, enabled: false },
           agent: { ...current.agent, ...saved.agent },
           view: { ...current.view, ...saved.view },
+          suggestions: { ...current.suggestions, ...saved.suggestions },
         };
       },
     },

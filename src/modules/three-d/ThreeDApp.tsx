@@ -12,7 +12,9 @@ import { inputEngine } from "../../core/input/InputEngine";
 import { contextEngine, sceneAgentController, sceneController } from "../../core/runtime";
 import { isOnScreen, sceneContext, targetRect } from "../../core/scene/types";
 import { pushBackHandler } from "../../core/shell/shell";
+import { askMove } from "../../core/suggest/moves";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
+import { useSuggestions } from "../../hooks/useSuggestions";
 import { useSceneAgentStore } from "../../stores/agentStore";
 import { notify } from "../../stores/notificationStore";
 import { useSceneStore } from "../../stores/sceneStore";
@@ -28,6 +30,7 @@ import {
 } from "./contexts";
 
 import { islandView } from "./islandView";
+import { sceneSituation } from "./situation";
 
 /** Starting points, offered until the assistant has suggestions of its own. */
 const STARTERS = ["Add a sphere next to it", "Light the scene with a warm sun", "Put everything on a ground plane"];
@@ -69,6 +72,8 @@ async function send(task: string): Promise<void> {
   await sceneController.beginTask();
   await sceneAgentController.sendTask(text, "build", context);
 }
+
+const ASK = askMove((text) => void send(text));
 
 const ops: SceneOps = {
   send: (task) => void send(task),
@@ -247,18 +252,30 @@ export default function ThreeDApp() {
     [scene, agent],
   );
 
-  useContextProvider("three-d.agent", () => sceneAgentContext(view, ops), [view]);
-
   const objects = scene.snapshot?.objects;
+  // What fits this scene, or the object pointed at, right now. Until the
+  // model has answered, the assistant's own follow-ups stand in.
+  const pointed = (entityName && objects?.find((item) => item.name === entityName)) || null;
+  const text = sceneSituation(view, scene.snapshot, pointed);
+  const ideas = useSuggestions(text === null ? null : { text, moves: [ASK] }).map((idea) => idea.label);
+  const general = !pointed && ideas.length ? ideas : agent.session.suggestions;
+  const forObject = pointed ? ideas.join("\n") : "";
+
+  useContextProvider(
+    "three-d.agent",
+    () => sceneAgentContext({ ...view, session: { ...view.session, suggestions: general } }, ops),
+    [view, general.join("|")],
+  );
+
   useContextProvider(
     "three-d.object",
     ({ entityId: id }) => {
       // While the agent is working or asking, Stop and Allow must stay in reach.
       if (!id?.startsWith(OBJECT_PREFIX) || busy || !ready) return null;
       const object = objects?.find((item) => item.name === id.slice(OBJECT_PREFIX.length));
-      return object ? objectContext(object, menu, ops) : null;
+      return object ? objectContext(object, menu, ops, forObject ? forObject.split("\n") : []) : null;
     },
-    [objects, menu, busy, ready],
+    [objects, menu, busy, ready, forObject],
     10,
   );
 
@@ -298,7 +315,7 @@ export default function ThreeDApp() {
         <div className="absolute inset-x-0 bottom-[1.1rem] z-10 flex flex-col items-center gap-[0.7rem]">
           {!busy && !draft && (
             <div className="flex flex-wrap justify-center gap-2">
-              {(session.suggestions.length ? session.suggestions : STARTERS).map((suggestion, index) => (
+              {(general.length ? general : STARTERS).map((suggestion, index) => (
                 <FocusButton
                   key={suggestion}
                   id={`three-d.suggest.${index}`}

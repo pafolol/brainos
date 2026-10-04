@@ -211,8 +211,16 @@ const MENUS: Record<ObjectMenu, { title: string; options: { id: string; label: s
 
 const TYPE_NAMES: Record<string, string> = { MESH: "Mesh", LIGHT: "Light", CAMERA: "Camera", EMPTY: "Empty", CURVE: "Curve" };
 
-/** An object the user pointed at: change it without describing it. */
-export function objectContext(object: SceneObject, menu: ObjectMenu | null, ops: SceneOps): ActionContext {
+/**
+ * An object the user pointed at: change it without describing it.
+ * `suggestions` are ideas for this very object; they lead when there are any.
+ */
+export function objectContext(
+  object: SceneObject,
+  menu: ObjectMenu | null,
+  ops: SceneOps,
+  suggestions: string[] = [],
+): ActionContext {
   const label = `${TYPE_NAMES[object.type] ?? object.type} “${object.name}”`;
 
   if (menu) {
@@ -237,6 +245,13 @@ export function objectContext(object: SceneObject, menu: ObjectMenu | null, ops:
     label,
     detail: `at ${object.location.map((v) => Number(v.toFixed(2))).join(", ")}`,
     actions: [
+      ...suggestions.map((suggestion, index) => ({
+        id: `suggestion-${index}`,
+        label: suggestion,
+        icon: "sparkles",
+        description: "Suggested for this object",
+        execute: () => ops.send(suggestion),
+      })),
       { id: "move", label: "Move", icon: "move", execute: () => ops.openMenu("move") },
       { id: "scale", label: "Scale", icon: "new", execute: () => ops.openMenu("scale") },
       {

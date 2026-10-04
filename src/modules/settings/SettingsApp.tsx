@@ -1,12 +1,13 @@
 import { Bot, Brain, Eye, Gamepad2, Palette, Volume2, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { ChoiceRow, FocusButton, StepperRow, TextTarget, ToggleRow } from "../../components/ui/controls";
+import { ChoiceRow, FocusButton, SectionTitle, StepperRow, TextTarget, ToggleRow } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
 import { focusManager } from "../../core/focus/FocusManager";
 import { describeGaze } from "../../core/gaze/status";
 import type { GazeSource } from "../../core/gaze/types";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { inputEngine } from "../../core/input/InputEngine";
+import { refreshSuggestionKey } from "../../core/suggest";
 import { COMPASS, MAX_FREQUENCY, MIN_FREQUENCY, frequencyProblems } from "../../core/stimulus/ssvep";
 import { system, type GazeCamera, type SystemInfo } from "../../core/system";
 import { useAgentStore } from "../../stores/agentStore";
@@ -434,6 +435,78 @@ function Agent() {
           className="w-[26rem]"
         />
       </div>
+      <Suggestions />
+    </>
+  );
+}
+
+/** How far one press of the stepper moves the daily allowance. */
+const CAP_STEP = 250;
+
+function Suggestions() {
+  const suggestions = useSettings((s) => s.suggestions);
+  const [key, setKey] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { patch } = useSettings.getState();
+
+  useEffect(() => {
+    void refreshSuggestionKey().then(setSaved);
+  }, []);
+
+  const save = async () => {
+    const failure = await system.suggestKeySet(key);
+    setError(failure);
+    if (failure) return;
+    setKey("");
+    setSaved(await refreshSuggestionKey());
+    patch("suggestions", { enabled: true });
+  };
+  const remove = async () => {
+    await system.suggestKeyClear();
+    setSaved(await refreshSuggestionKey());
+    patch("suggestions", { enabled: false });
+  };
+
+  return (
+    <>
+      <SectionTitle>Suggestions</SectionTitle>
+      <div className="row !items-start justify-between gap-6 !py-3">
+        <span className="flex-none">
+          <span className="block text-[1.1rem] font-semibold text-text">OpenAI key</span>
+          <span className="block text-[0.92rem] text-muted">
+            {error ?? (saved ? "Saved in this computer's keychain" : "Kept in this computer's keychain, never in BrainOS")}
+          </span>
+        </span>
+        <span className="flex items-center gap-3">
+          <TextTarget
+            id="settings.suggest.key"
+            value={key}
+            onChange={setKey}
+            onSubmit={() => void save()}
+            placeholder={saved ? "replace the saved key" : "sk-…"}
+            mono
+            className="w-[20rem]"
+          />
+          <FocusButton id="settings.suggest.save" label="Save" disabled={!key.trim()} onSelect={() => void save()} className="!min-h-[2.8rem]" />
+          <FocusButton id="settings.suggest.remove" label="Remove" disabled={!saved} onSelect={() => void remove()} className="!min-h-[2.8rem]" />
+        </span>
+      </div>
+      <ToggleRow
+        id="settings.suggest.enabled"
+        label="Suggest what to do next"
+        description="Sends a short description of what is on screen (file names, addresses, the page or scene) to OpenAI."
+        value={suggestions.enabled && saved}
+        onChange={(enabled) => patch("suggestions", { enabled })}
+      />
+      <StepperRow
+        id="settings.suggest.cap"
+        label="Requests per day"
+        description="Suggestions stop for the day once this many have been asked for"
+        value={String(suggestions.dailyCap)}
+        onDecrease={() => patch("suggestions", { dailyCap: Math.max(CAP_STEP, suggestions.dailyCap - CAP_STEP) })}
+        onIncrease={() => patch("suggestions", { dailyCap: suggestions.dailyCap + CAP_STEP })}
+      />
     </>
   );
 }

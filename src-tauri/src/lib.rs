@@ -8,6 +8,7 @@ mod gaze;
 mod platform;
 mod services;
 mod socket;
+mod suggest;
 mod system;
 
 use std::sync::Arc;
@@ -81,6 +82,10 @@ pub fn run() {
             socket::socket_broadcast,
             services::service_start,
             services::service_stop,
+            suggest::suggest_key_set,
+            suggest::suggest_key_clear,
+            suggest::suggest_key_present,
+            suggest::suggest,
             gaze::gaze_list_cameras,
             gaze::gaze_start,
             gaze::gaze_stop,

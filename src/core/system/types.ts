@@ -138,6 +138,14 @@ export interface SystemBridge {
   isFullscreen(): Promise<boolean>;
   quit(): Promise<void>;
 
+  // ---- suggestions; the key stays in the OS keychain, never in the webview ----
+  /** Resolves to an error message, or `null` once the key is stored. */
+  suggestKeySet(key: string): Promise<string | null>;
+  suggestKeyClear(): Promise<void>;
+  suggestKeyPresent(): Promise<boolean>;
+  /** The model's answer as JSON text, or `null` when it cannot be asked. */
+  suggest(instructions: string, situation: string): Promise<string | null>;
+
   // ---- native eye tracking; samples arrive as events, see `core/gaze` ----
   gazeListCameras(): Promise<GazeCamera[]>;
   /** Resolves to an error message, or `null` once the camera is starting. */

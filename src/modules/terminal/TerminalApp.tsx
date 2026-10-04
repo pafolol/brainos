@@ -3,9 +3,11 @@ import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { inputEngine } from "../../core/input/InputEngine";
 import { moduleRegistry } from "../../core/modules/registry";
+import { useSuggestedContext } from "../../hooks/useSuggestions";
 import { system } from "../../core/system";
 import { useSettings } from "../../stores/settingsStore";
 import { useTelemetry } from "../../stores/telemetryStore";
+import { terminalMoves, terminalSituation } from "./situation";
 
 interface Line {
   id: number;
@@ -106,6 +108,11 @@ export default function TerminalApp() {
           ].slice(-200),
     );
   };
+
+  useSuggestedContext("terminal.suggestions", "Run next", {
+    text: terminalSituation(lines, HELP),
+    moves: terminalMoves(HELP, (command) => void run(command)),
+  });
 
   return (
     <div className="flex h-full flex-col gap-[1.2rem]">

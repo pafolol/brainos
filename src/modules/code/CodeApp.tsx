@@ -9,15 +9,18 @@ import { Focusable } from "../../core/focus/Focusable";
 import { inputEngine } from "../../core/input/InputEngine";
 import { agentController, contextEngine } from "../../core/runtime";
 import { pushBackHandler } from "../../core/shell/shell";
+import { askMove } from "../../core/suggest/moves";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
+import { useSuggestions } from "../../hooks/useSuggestions";
 import { useAgentStore } from "../../stores/agentStore";
 import { notify } from "../../stores/notificationStore";
 import { useSettings } from "../../stores/settingsStore";
 import { ChangesPane } from "./ChangesPane";
-import { CHANGE_PREFIX, ELEMENT_SUGGESTION_INSTRUCTIONS, PREVIEW_PREFIX, PROMPT_ID, labelElement, useCodeUi } from "./codeUi";
+import { CHANGE_PREFIX, ELEMENT_SUGGESTION_INSTRUCTIONS, PREVIEW_PREFIX, PROMPT_ID, elementKind, labelElement, useCodeUi } from "./codeUi";
 import { agentContext, changeContext, elementContext, type CodeOps, type CodeView } from "./contexts";
 import { codeIslandView } from "./islandView";
 import { PreviewPane } from "./PreviewPane";
+import { codeSituation } from "./situation";
 
 /** Starting points, offered until the assistant has suggestions of its own. */
 const STARTERS = ["Change the heading to BrainOS", "Add a dark colour theme", "Add a pricing section with three plans"];
@@ -59,6 +62,8 @@ const ops: CodeOps = {
   goHome: () => void inputEngine.dispatch({ type: "HOME" }, "system"),
   say: (title, detail) => notify(title, detail),
 };
+
+const ASK = askMove((text) => send(text));
 
 const closeSheet = () => useCodeUi.setState({ sheet: null });
 
@@ -180,8 +185,25 @@ export default function CodeApp() {
     [store],
   );
 
+  // What fits this page, or the element pointed at, right now. Until the
+  // model has answered, the assistant's own follow-ups stand in.
+  const pointed = (entityId?.startsWith(PREVIEW_PREFIX) && elements.find((item) => item.id === entityId)) || null;
+  const text = codeSituation(view, elements, pointed);
+  const ideas = useSuggestions(text === null ? null : { text, moves: [ASK] }).map((idea) => idea.label);
+  const general = !pointed && ideas.length ? ideas : session.suggestions;
+  const forElements = useMemo(
+    () => (pointed && ideas.length ? { ...session.targetSuggestions, [elementKind(pointed)]: ideas } : session.targetSuggestions),
+    // `ideas` is a new array each render; its content is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pointed, ideas.join("|"), session.targetSuggestions],
+  );
+
   // What can be done about the conversation with the agent, whatever is selected.
-  useContextProvider("code.agent", () => agentContext(view, ops), [view]);
+  useContextProvider(
+    "code.agent",
+    () => agentContext({ ...view, session: { ...view.session, suggestions: general } }, ops),
+    [view, general.join("|")],
+  );
 
   // Pointing at something specific offers actions for that thing instead.
   const files = useMemo(
@@ -196,7 +218,7 @@ export default function CodeApp() {
       if (!id || busy) return null;
       if (id.startsWith(PREVIEW_PREFIX)) {
         const element = elements.find((item) => item.id === id);
-        return element ? elementContext(element, false, ops, session.targetSuggestions) : null;
+        return element ? elementContext(element, false, ops, forElements) : null;
       }
       if (id.startsWith(CHANGE_PREFIX)) {
         const file = files[Number(id.slice(CHANGE_PREFIX.length))];
@@ -204,7 +226,7 @@ export default function CodeApp() {
       }
       return null;
     },
-    [elements, files, busy, session.targetSuggestions],
+    [elements, files, busy, forElements],
     10,
   );
 
@@ -271,7 +293,7 @@ export default function CodeApp() {
         <div className="absolute inset-x-0 bottom-[1.1rem] z-10 flex flex-col items-center gap-[0.7rem]">
           {!busy && !draft && (
             <div className="flex flex-wrap justify-center gap-2">
-              {(session.suggestions.length ? session.suggestions : STARTERS).map((suggestion, index) => (
+              {(general.length ? general : STARTERS).map((suggestion, index) => (
                 <FocusButton
                   key={suggestion}
                   id={`code.suggest.${index}`}

@@ -304,6 +304,34 @@ looking at an image shows image actions and looking at a heading shows
 heading actions immediately: nothing is generated at the moment of looking.
 Kinds the assistant has not covered yet use built-in suggestions.
 
+### Suggestions for what is on screen
+
+The assistant's follow-ups only arrive with a reply, and only in the modules
+that have an assistant. `core/suggest` covers the rest: every module, and
+every moment in between.
+
+```
+module -> Situation (text + moves) -> SuggestionEngine -> model -> Suggestion[] -> action slots
+```
+
+- A module reports its **situation**: a few lines on what is on screen and
+  what is pointed at (`modules/*/situation.ts`), and the **moves** a
+  suggestion may make there. A move has one string argument and a check on
+  it: Browser opens only `https` pages, Files only what the folder lists,
+  Terminal only commands its shell knows. In Code and 3D the one move is a
+  request to the assistant.
+- `SuggestionEngine` waits for the situation to settle, asks the model once
+  per situation (answers are remembered), and drops anything naming an
+  unknown move or an argument the module refuses.
+- An answer that arrives while the user is on the action bar waits until
+  they look away, so slots never change under a selection.
+- The model is asked from the native side (`src-tauri/src/suggest.rs`) with
+  the user's own OpenAI key, kept in the OS keychain. The endpoint, model
+  and answer shape are fixed there; the webview supplies only the two texts.
+- Off, without a key, offline, past the day's allowance (Settings → Agent)
+  or in the browser preview, nothing is asked and the built-in starters and
+  the assistant's own follow-ups are what the user sees.
+
 ### How the agent modules look
 
 Code and 3D share one layout, built for people who are not technical:

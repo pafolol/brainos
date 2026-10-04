@@ -6,10 +6,12 @@ import { inputEngine } from "../../core/input/InputEngine";
 import { useModules } from "../../core/modules/registry";
 import { openModule } from "../../core/shell/shell";
 import { useContextProvider } from "../../hooks/useContextActions";
+import { suggestedActions, useSuggestions } from "../../hooks/useSuggestions";
 import { notify } from "../../stores/notificationStore";
 import { useSettings } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
 import { ModuleTile } from "./ModuleTile";
+import { homeSituation } from "./situation";
 
 const MAX_COLUMNS = 5;
 
@@ -18,6 +20,14 @@ function columnsFor(count: number): number {
   if (count <= 4) return Math.max(count, 1);
   return Math.min(MAX_COLUMNS, Math.ceil(count / 2));
 }
+
+/** Apps opened in this sitting, newest first: what the user has been doing. */
+const recent: string[] = [];
+useShell.subscribe((state, previous) => {
+  const id = state.activeModuleId;
+  if (!id || id === previous.activeModuleId) return;
+  recent.splice(0, recent.length, id, ...recent.filter((item) => item !== id).slice(0, 4));
+});
 
 /**
  * The launcher. It knows nothing about individual apps: tiles, order and
@@ -33,6 +43,18 @@ export function HomeScreen() {
   ];
   const active = useShell((s) => s.activeModuleId !== null);
 
+  const ideas = useSuggestions({
+    text: homeSituation(modules, recent, new Date().getHours()),
+    moves: [
+      {
+        id: "open_module",
+        describe: "opens an app; arg is its id",
+        accepts: (arg) => registered.some((m) => m.id === arg),
+        run: (arg) => void openModule(arg),
+      },
+    ],
+  });
+
   // What can be done with the app that is selected. The home screen knows
   // only that tiles are modules; nothing here is specific to any one app.
   useContextProvider(
@@ -47,6 +69,7 @@ export function HomeScreen() {
         detail: module.description,
         actions: [
           { id: "open", label: "Open", icon: "open", execute: () => void openModule(module.id) },
+          ...suggestedActions(ideas),
           {
             id: "info",
             label: "Info",
@@ -72,7 +95,7 @@ export function HomeScreen() {
         ],
       };
     },
-    [registered, pinned],
+    [registered, pinned, ideas],
   );
   const focusedId = useFocusStore((s) => (s.scope === HOME_SCOPE ? s.focusedId : null));
   const focused = modules.find((m) => m.id === focusedId);

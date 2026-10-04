@@ -86,6 +86,16 @@ const tauriSystem: SystemBridge = {
   quit: async () => {
     await succeeded("quit", {});
   },
+  suggestKeySet: (key) =>
+    invoke("suggest_key_set", { key }).then(
+      () => null,
+      (error) => String(error),
+    ),
+  suggestKeyClear: async () => {
+    await succeeded("suggest_key_clear", {});
+  },
+  suggestKeyPresent: () => native<boolean>("suggest_key_present", undefined, false),
+  suggest: (instructions, situation) => native<string | null>("suggest", { instructions, situation }, null),
   gazeListCameras: () => native<GazeCamera[]>("gaze_list_cameras", undefined, []),
   gazeStart: (camera) =>
     invoke("gaze_start", { camera }).then(
@@ -176,6 +186,10 @@ const webSystem: SystemBridge = {
   isFullscreen: async () => Boolean(document.fullscreenElement),
   quit: async () => undefined,
   // The camera and the models live in the desktop shell only.
+  suggestKeySet: async () => "Suggestions need the desktop app",
+  suggestKeyClear: async () => undefined,
+  suggestKeyPresent: async () => false,
+  suggest: async () => null,
   gazeListCameras: async () => [],
   gazeStart: async () => "Webcam eye tracking needs the desktop app",
   gazeStop: async () => undefined,

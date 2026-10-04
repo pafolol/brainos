@@ -3,8 +3,10 @@ import { useCallback, useEffect, useState } from "react";
 import { FocusButton } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
 import { pushBackHandler } from "../../core/shell/shell";
+import { useSuggestedContext } from "../../hooks/useSuggestions";
 import { system, type DirectoryListing, type FileEntry } from "../../core/system";
 import { notify } from "../../stores/notificationStore";
+import { filesMoves, filesSituation } from "./situation";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -51,6 +53,19 @@ export default function FilesApp() {
     if (opened) notify("Opened", entry.name, "success");
     else notify("Preview only", "Files open in their own app in the desktop build", "info");
   };
+
+  useSuggestedContext(
+    "files.suggestions",
+    "Worth opening",
+    listing && {
+      text: filesSituation(listing),
+      moves: filesMoves(listing, (path) => {
+        const entry = listing.entries.find((item) => item.path === path);
+        if (entry) void open(entry);
+        else load(path);
+      }),
+    },
+  );
 
   if (!listing) return null;
 

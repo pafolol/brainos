@@ -15,9 +15,9 @@
 
 const MARKER = "NEXT:";
 const TARGET_MARKER = "FOR";
-const MAX_SUGGESTIONS = 3;
+export const MAX_SUGGESTIONS = 3;
 /** Long enough for a short command, short enough to fit an action slot. */
-const MAX_LENGTH = 34;
+export const MAX_LENGTH = 34;
 
 /** Added to the instructions sent with every task. */
 export const SUGGESTION_INSTRUCTIONS = [

@@ -3,7 +3,9 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
 import { pushBackHandler } from "../../core/shell/shell";
+import { useSuggestedContext } from "../../hooks/useSuggestions";
 import { system } from "../../core/system";
+import { browserMoves, browserSituation } from "./situation";
 
 interface Site {
   id: string;
@@ -54,12 +56,16 @@ function normalise(input: string): string | null {
   return `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(text)}`;
 }
 
+/** How many visited addresses the suggestions are told about. */
+const HISTORY_LENGTH = 8;
+
 /** Fraction of the viewport moved per scroll step. */
 const SCROLL_STEP = 0.7;
 
 export default function BrowserApp() {
   const [url, setUrl] = useState<string | null>(null);
   const [address, setAddress] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
   const viewport = useRef<HTMLDivElement>(null);
 
   // Back leaves the page before it leaves the app.
@@ -74,7 +80,13 @@ export default function BrowserApp() {
   const open = (target: string) => {
     setUrl(target);
     setAddress(target.replace(/^https?:\/\//, ""));
+    setHistory((visited) => [target, ...visited.filter((item) => item !== target)].slice(0, HISTORY_LENGTH));
   };
+
+  useSuggestedContext("browser.suggestions", "Where next", {
+    text: browserSituation(url, history, SITES.map((site) => site.title)),
+    moves: browserMoves(open),
+  });
 
   const scroll = (direction: 1 | -1) => {
     const element = viewport.current;
