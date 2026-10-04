@@ -59,7 +59,7 @@ export function sceneAgentContext(view: SceneViewState, ops: SceneOps): ActionCo
       actions: [
         { id: "open", label: "Open Blender", icon: "run", disabled: view.sceneConnecting, execute: ops.openBlender },
         { id: "reconnect", label: "Try again", icon: "retry", execute: ops.reconnect },
-        { id: "home", label: "Home", icon: "back", execute: ops.goHome },
+        { id: "home", label: "Home", icon: "back", exit: true, execute: ops.goHome },
       ],
     };
   }
@@ -72,7 +72,7 @@ export function sceneAgentContext(view: SceneViewState, ops: SceneOps): ActionCo
       actions: [
         { id: "reconnect", label: "Try again", icon: "retry", execute: ops.reconnect },
         { id: "mock", label: "Use mock agent", icon: "sparkles", execute: ops.useMockAgent },
-        { id: "home", label: "Home", icon: "back", execute: ops.goHome },
+        { id: "home", label: "Home", icon: "back", exit: true, execute: ops.goHome },
       ],
     };
   }
@@ -96,7 +96,7 @@ export function sceneAgentContext(view: SceneViewState, ops: SceneOps): ActionCo
           { id: "status", label: "Status", icon: "info", execute: () => ops.say("The assistant is working in Blender", session.lastTask?.text) },
           { id: "stop", label: "Stop", icon: "stop", execute: ops.stop },
           { id: "details", label: "Details", icon: "explain", execute: ops.toggleDetails },
-          { id: "background", label: "Background", icon: "back", execute: ops.goHome },
+          { id: "background", label: "Background", icon: "back", exit: true, execute: ops.goHome },
         ],
       };
 
@@ -112,7 +112,7 @@ export function sceneAgentContext(view: SceneViewState, ops: SceneOps): ActionCo
               label: option,
               execute: () => ops.respond("once", option),
             })),
-            { id: "skip", label: "Skip", icon: "x", execute: () => ops.respond("reject") },
+            { id: "skip", label: "Skip", icon: "x", exit: true, execute: () => ops.respond("reject") },
           ],
         };
       }
@@ -123,7 +123,7 @@ export function sceneAgentContext(view: SceneViewState, ops: SceneOps): ActionCo
         actions: [
           { id: "allow", label: "Allow", icon: "permit", execute: () => ops.respond("once") },
           { id: "always", label: "Always allow", icon: "check", execute: () => ops.respond("always") },
-          { id: "reject", label: "Reject", icon: "x", execute: () => ops.respond("reject") },
+          { id: "reject", label: "Reject", icon: "x", exit: true, execute: () => ops.respond("reject") },
           { id: "stop", label: "Stop", icon: "stop", execute: ops.stop },
         ],
       };
@@ -138,7 +138,7 @@ export function sceneAgentContext(view: SceneViewState, ops: SceneOps): ActionCo
           { id: "retry", label: "Retry", icon: "retry", disabled: !session.lastTask, execute: ops.retry },
           { id: "model", label: "Change model", icon: "model", execute: ops.pickModel },
           { id: "details", label: "Details", icon: "info", execute: () => ops.say("Agent error", session.error?.message) },
-          { id: "dismiss", label: "Dismiss", icon: "x", execute: ops.dismissError },
+          { id: "dismiss", label: "Dismiss", icon: "x", exit: true, execute: ops.dismissError },
         ],
       };
 

@@ -182,6 +182,22 @@ The engine asks the active scope's providers in priority order, lays the
 first answer out in four slots, pages longer lists behind **More**, and asks
 for confirmation before any `danger` action.
 
+The slots keep their roles everywhere, because the markers carry no text and
+position is all there is to learn:
+
+| Slot | Role |
+|---|---|
+| 1, top | the main action |
+| 2, left | the alternative |
+| 3, bottom | the next one, or **More** when there are more than three |
+| 4, right | the way out: the context's own (`exit: true`: Cancel, Reject, Dismiss, Home) or, in any module, the shell's **Back** |
+
+So every module can be left with the eyes alone, whether or not it thought
+of offering that, and a selection nobody has actions for still offers Back.
+Home has nowhere to go back to, and leaves the slot empty. A confirmation
+puts **Yes** on slot 2 and **Cancel** on slot 4; slot 1 stays empty, so the
+habitual look at the top never confirms anything.
+
 The slots are focus targets with stable ids, so every input reaches them the
 same way: arrows + Enter, click, number key, or SSVEP.
 
@@ -212,8 +228,8 @@ The markers are as far apart as the screen allows, so one marker's flicker
 stays out of the corner of the eye while looking at another. Modules leave
 room for them on every edge. The marker of an empty or disabled slot is
 hidden. Markers are controls (`context-stimulus-1…4`): looking at one never
-changes the entity. The last slot is **More** whenever there are more than
-four actions.
+changes the entity. The bottom slot is **More** whenever there are more than
+three actions; the right one is always the way out.
 
 ### When the markers flicker
 
@@ -263,19 +279,19 @@ Contexts shipped:
 
 | Context id | Actions |
 |---|---|
-| `home.module.focused` | Open · Info · Pin · Back |
-| `code.project` (idle) | New task · Continue · Plan first · More (Projects, Test, Model, New session) |
+| `home.module.focused` | Open · Info · Pin · — |
+| `code.project` (idle) | New task · Continue · More (Plan first, Projects, Test, Model, New session) · Back |
 | `code.agent.working` | Status · Stop · Details · Background |
-| `code.agent.permission` | Allow · Always allow · Reject · Stop |
+| `code.agent.permission` | Allow · Always allow · Stop · Reject |
 | `code.agent.question` | the agent's options · Skip |
 | `code.agent.plan` | Accept · Modify · Explain · Cancel |
-| `code.agent.changed` | Accept · Test · Modify · Undo |
-| `code.agent.tests_passed` | Accept · Modify · What changed · Undo |
+| `code.agent.changed` | Accept · Test · More (Modify, Undo) · Back |
+| `code.agent.tests_passed` | Accept · Modify · More (What changed, Undo) · Back |
 | `code.agent.tests_failed` | Fix · Show · Rollback · Ignore |
 | `code.agent.error` | Retry · Change model · Details · Dismiss |
-| `code.agent.unavailable` | Try again · Use mock agent · Home |
-| `code.preview.element.selected` | Edit · Restyle · Move up · More (Ask agent, Delete) |
-| `code.file.selected` | Open · Ask agent · Undo all · Accept |
+| `code.agent.unavailable` | Try again · Use mock agent · — · Home |
+| `code.preview.element.selected` | Edit · Restyle · More (Move up, Ask agent, Delete) · Back |
+| `code.file.selected` | Open · Ask agent · More (Undo all, Accept) · Back |
 
 While the agent is working or waiting, its context takes precedence over any
 selected entity, so Stop and Allow are never hidden. Back releases a selected

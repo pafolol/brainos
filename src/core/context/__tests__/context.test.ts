@@ -77,11 +77,11 @@ describe("ContextRegistry", () => {
 });
 
 describe("paginate", () => {
-  it("keeps four actions on one page and pages longer lists three at a time", () => {
-    const four = ["a", "b", "c", "d"].map((id) => action(id));
-    expect(paginate(four, 4)).toHaveLength(1);
+  it("keeps what fits on one page and pages longer lists with one slot left for MORE", () => {
+    const three = ["a", "b", "c"].map((id) => action(id));
+    expect(paginate(three, 3)).toHaveLength(1);
     const seven = ["a", "b", "c", "d", "e", "f", "g"].map((id) => action(id));
-    expect(paginate(seven, 4).map((page) => page.length)).toEqual([3, 3, 1]);
+    expect(paginate(seven, 3).map((page) => page.length)).toEqual([2, 2, 2, 1]);
   });
 });
 
@@ -201,9 +201,12 @@ describe("ContextEngine", () => {
     await engine.executeSlot(1);
     expect(run).not.toHaveBeenCalled();
     expect(engine.getState().confirming).toBe(true);
-    expect(labels(engine)).toEqual(["Yes, undo", "Cancel", null, null]);
-
+    // Not on the first slot, where the look that asked would also confirm.
+    expect(labels(engine)).toEqual([null, "Yes, undo", null, "Cancel"]);
     await engine.executeSlot(1);
+    expect(run).not.toHaveBeenCalled();
+
+    await engine.executeSlot(2);
     expect(run).toHaveBeenCalledOnce();
     expect(engine.getState().confirming).toBe(false);
     expect(labels(engine)[0]).toBe("Undo");
@@ -218,21 +221,47 @@ describe("ContextEngine", () => {
       resolve: () => ({ id: "c", actions: [action("Delete", { danger: true, execute: run })] }),
     });
     await engine.executeSlot(1);
-    await engine.executeSlot(2);
+    await engine.executeSlot(4);
     expect(run).not.toHaveBeenCalled();
     expect(engine.getState().confirming).toBe(false);
     expect(labels(engine)[0]).toBe("Delete");
   });
 
-  it("pages through more than four actions with MORE", async () => {
+  it("pages through more than three actions with MORE, on the third slot", async () => {
     const { registry, engine } = setup();
     const actions = ["a", "b", "c", "d", "e"].map((id) => action(id));
     registry.register({ id: "p", scope: "home", resolve: () => ({ id: "c", actions }) });
-    expect(labels(engine)).toEqual(["a", "b", "c", "More"]);
-    await engine.executeSlot(4);
-    expect(labels(engine)).toEqual(["d", "e", null, "More"]);
-    await engine.executeSlot(4);
-    expect(labels(engine)).toEqual(["a", "b", "c", "More"]);
+    expect(labels(engine)).toEqual(["a", "b", "More", null]);
+    await engine.executeSlot(3);
+    expect(labels(engine)).toEqual(["c", "d", "More", null]);
+    await engine.executeSlot(3);
+    expect(labels(engine)).toEqual(["e", null, "More", null]);
+    await engine.executeSlot(3);
+    expect(labels(engine)).toEqual(["a", "b", "More", null]);
+  });
+
+  it("keeps the way out on the last slot, wherever the context lists it", () => {
+    const { registry, engine } = setup();
+    const actions = [action("Stop", { exit: true }), action("a"), action("b"), action("c"), action("d")];
+    registry.register({ id: "p", scope: "home", resolve: () => ({ id: "c", actions }) });
+    expect(labels(engine)).toEqual(["a", "b", "More", "Stop"]);
+  });
+
+  it("offers the shell's way out wherever a context names none, even with nothing else to do", () => {
+    const registry = new ContextRegistry();
+    const engine = new ContextEngine({
+      registry,
+      dwellMs: 0,
+      exit: ({ moduleId }) => (moduleId ? action("Back") : null),
+    });
+    engine.setScope("module:files", "files");
+    expect(engine.getState().context).toBeNull();
+    engine.setEntity("some-file");
+    expect(labels(engine)).toEqual([null, null, null, "Back"]);
+    registry.register({ id: "p", scope: "module:files", resolve: () => ({ id: "c", actions: [action("Open")] }) });
+    expect(labels(engine)).toEqual(["Open", null, null, "Back"]);
+    registry.register({ id: "p", scope: "module:files", resolve: () => ({ id: "c", actions: [action("Open"), action("Cancel", { exit: true })] }) });
+    expect(labels(engine)).toEqual(["Open", null, null, "Cancel"]);
   });
 
   it("returns to the first page when the situation changes", async () => {
@@ -240,7 +269,7 @@ describe("ContextEngine", () => {
     let id = "one";
     const actions = ["a", "b", "c", "d", "e"].map((name) => action(name));
     registry.register({ id: "p", scope: "home", resolve: () => ({ id, actions }) });
-    await engine.executeSlot(4);
+    await engine.executeSlot(3);
     expect(engine.getState().page).toBe(1);
     id = "two";
     registry.invalidate();

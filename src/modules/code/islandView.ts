@@ -13,6 +13,8 @@ export interface CodeIslandInput {
   connecting: boolean;
   agentAvailable: boolean;
   projectName: string | null;
+  /** False when the projects folder is empty: there is nothing to choose from. */
+  hasProjects?: boolean;
   session: SessionState;
   /** What the user has pointed at on the page, in their words. */
   selectedLabel: string | null;
@@ -59,8 +61,11 @@ export function codeIslandView(input: CodeIslandInput, resting = false): IslandV
   if (!input.agentAvailable) {
     return { kind: "offline", title: "The assistant isn't available", detail: "Choose Try again below", steps: [] };
   }
+  if (!input.projectName && input.hasProjects === false) {
+    return { kind: "offline", title: "No projects yet", detail: "Add one, then choose Look again below", steps: [] };
+  }
   if (!input.projectName) {
-    return { kind: "offline", title: "Choose a project", detail: "Pick one from the list to begin", steps: [] };
+    return { kind: "offline", title: "Choose a project", detail: "Choose Projects below to pick one", steps: [] };
   }
 
   switch (session.status) {

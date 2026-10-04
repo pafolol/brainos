@@ -19,7 +19,8 @@ let nextId = 1;
 
 export const useNotifications = create<NotificationState>((set, get) => ({
   items: [],
-  push: (notification, ttlMs = 3600) => {
+  // Long enough to read: a line or two stays as before, a paragraph stays longer.
+  push: (notification, ttlMs = Math.max(3600, 60 * (notification.title.length + (notification.detail?.length ?? 0)))) => {
     const id = nextId++;
     const item: Notification = { ...notification, tone: notification.tone ?? "info", id };
     set((state) => ({ items: [...state.items, item].slice(-4) }));

@@ -69,7 +69,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
       actions: [
         { id: "reconnect", label: "Try again", icon: "retry", execute: ops.reconnect },
         { id: "mock", label: "Use mock agent", icon: "sparkles", execute: ops.useMockAgent },
-        { id: "home", label: "Home", icon: "back", execute: ops.goHome },
+        { id: "home", label: "Home", icon: "back", exit: true, execute: ops.goHome },
       ],
     };
   }
@@ -79,9 +79,11 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
       id: "code.agent.no-project",
       label: view.hasProjects ? "Choose a project" : "No projects found",
       actions: [
-        { id: "projects", label: "Projects", icon: "open", disabled: !view.hasProjects, execute: () => ops.show("projects") },
+        ...(view.hasProjects
+          ? [{ id: "projects", label: "Projects", icon: "open", execute: () => ops.show("projects") }]
+          : []),
         { id: "reconnect", label: "Look again", icon: "retry", execute: ops.reconnect },
-        { id: "home", label: "Home", icon: "back", execute: ops.goHome },
+        { id: "home", label: "Home", icon: "back", exit: true, execute: ops.goHome },
       ],
     };
   }
@@ -131,7 +133,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
           },
           { id: "stop", label: "Stop", icon: "stop", execute: ops.stop },
           { id: "details", label: "Details", icon: "explain", execute: ops.toggleDetails },
-          { id: "background", label: "Background", icon: "back", execute: ops.goHome },
+          { id: "background", label: "Background", icon: "back", exit: true, execute: ops.goHome },
         ],
       };
 
@@ -148,7 +150,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
               label: option,
               execute: () => ops.respond("once", option),
             })),
-            { id: "skip", label: "Skip", icon: "x", execute: () => ops.respond("reject") },
+            { id: "skip", label: "Skip", icon: "x", exit: true, execute: () => ops.respond("reject") },
           ],
         };
       }
@@ -159,7 +161,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
         actions: [
           { id: "allow", label: "Allow", icon: "permit", execute: () => ops.respond("once") },
           { id: "always", label: "Always allow", icon: "check", execute: () => ops.respond("always") },
-          { id: "reject", label: "Reject", icon: "x", execute: () => ops.respond("reject") },
+          { id: "reject", label: "Reject", icon: "x", exit: true, execute: () => ops.respond("reject") },
           { id: "stop", label: "Stop", icon: "stop", execute: ops.stop },
         ],
       };
@@ -183,7 +185,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
             icon: "explain",
             execute: () => ops.send("Explain the plan in more detail, step by step. Do not change any files.", "plan"),
           },
-          { id: "cancel", label: "Cancel", icon: "x", execute: ops.accept },
+          { id: "cancel", label: "Cancel", icon: "x", exit: true, execute: ops.accept },
         ],
       };
 
@@ -222,7 +224,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
           },
           { id: "show", label: "Show", icon: "preview", execute: () => ops.show("tests") },
           { ...undo("Rollback"), id: "rollback", disabled: changed === 0 },
-          { id: "ignore", label: "Ignore", icon: "x", execute: ops.accept },
+          { id: "ignore", label: "Ignore", icon: "x", exit: true, execute: ops.accept },
         ],
       };
 
@@ -240,7 +242,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
             icon: "info",
             execute: () => ops.say("Agent error", session.error?.message),
           },
-          { id: "dismiss", label: "Dismiss", icon: "x", execute: ops.dismissError },
+          { id: "dismiss", label: "Dismiss", icon: "x", exit: true, execute: ops.dismissError },
         ],
       };
 

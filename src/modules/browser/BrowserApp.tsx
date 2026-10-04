@@ -249,7 +249,7 @@ export default function BrowserApp() {
               icon: "open",
               execute: () => openLink(link),
             })),
-            { id: "cancel", label: "Cancel", icon: "x", execute: () => contextEngine.setEntity(null) },
+            { id: "cancel", label: "Cancel", icon: "x", exit: true, execute: () => contextEngine.setEntity(null) },
           ],
         };
       }
@@ -264,7 +264,7 @@ export default function BrowserApp() {
           ...(link.href
             ? [{ id: "outside", label: "Open outside", icon: "preview", execute: () => void system.openUrl(link.href) }]
             : []),
-          { id: "cancel", label: "Cancel", icon: "x", execute: () => contextEngine.setEntity(null) },
+          { id: "cancel", label: "Cancel", icon: "x", exit: true, execute: () => contextEngine.setEntity(null) },
         ],
       };
     },

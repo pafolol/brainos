@@ -111,6 +111,14 @@ export const contextEngine = new ContextEngine({
       },
     };
   },
+  // Every module can be left by the same slot, whatever it offers itself.
+  exit: ({ moduleId }) =>
+    moduleId
+      ? { id: "back", label: "Back", icon: "back", execute: () => void inputEngine.dispatch({ type: "BACK" }, "system") }
+      : null,
+  onExecuted: () => {
+    if (!useSettings.getState().introduced) useSettings.getState().set({ introduced: true });
+  },
   onError: (action, error) =>
     notify(`"${action.label}" failed`, error instanceof Error ? error.message : String(error), "warning"),
 });

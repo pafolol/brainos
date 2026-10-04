@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FocusScope } from "../../core/focus/Focusable";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { HOME_SCOPE } from "../../core/focus/types";
-import { inputEngine } from "../../core/input/InputEngine";
 import { useModules } from "../../core/modules/registry";
 import { openModule } from "../../core/shell/shell";
 import { useContextProvider } from "../../hooks/useContextActions";
@@ -24,8 +23,36 @@ function columnsFor(count: number): number {
 
 // Which apps get opened is what Home's suggestions build on.
 useShell.subscribe((state, previous) => {
-  if (state.activeModuleId && state.activeModuleId !== previous.activeModuleId) remember("apps", state.activeModuleId);
+  if (state.activeModuleId && state.activeModuleId !== previous.activeModuleId) {
+    remember("apps", state.activeModuleId);
+    if (!useSettings.getState().introduced) useSettings.getState().set({ introduced: true });
+  }
 });
+
+/**
+ * How everything here is operated, said once: it stays until the first thing
+ * is opened or chosen, and comes back with Settings, Reset. It sits just
+ * above the row it describes.
+ */
+function Introduction() {
+  const seconds = useSettings((s) => Math.round(s.view.selectStartMs / 1000));
+  const Step = ({ children }: { children: string }) => <span className="font-semibold text-text">{children}</span>;
+  return (
+    <motion.p
+      role="note"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ delay: 0.7, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+      className="pointer-events-none absolute left-1/2 w-[72rem] -translate-x-1/2 text-balance text-center text-[1.05rem] leading-[1.6] text-muted"
+      style={{ bottom: "calc(12.5rem + var(--dev-dock, 0rem))" }}
+    >
+      <Step>Pick something.</Step> Move to it, or stare at Start selection for {seconds} seconds and then rest your eyes
+      on it. <Step>Read</Step> what you can do with it in the row below. <Step>Choose</Step> with the keys 1 to 4, or by
+      looking at the bar of the same colour at that edge of the screen. The right edge is always the way back.
+    </motion.p>
+  );
+}
 
 /**
  * The launcher. It knows nothing about individual apps: tiles, order and
@@ -40,6 +67,7 @@ export function HomeScreen() {
     ...registered.filter((m) => !pinned.includes(m.id)),
   ];
   const active = useShell((s) => s.activeModuleId !== null);
+  const introduced = useSettings((s) => s.introduced);
 
   const recent = useRecent((s) => s.apps);
   const ideas = useSuggestions({
@@ -90,7 +118,6 @@ export function HomeScreen() {
                 .getState()
                 .set({ pinned: isPinned ? pinned.filter((id) => id !== module.id) : [...pinned, module.id] }),
           },
-          { id: "back", label: "Back", icon: "back", execute: () => void inputEngine.dispatch({ type: "BACK" }, "system") },
         ],
       };
     },
@@ -128,6 +155,9 @@ export function HomeScreen() {
             ))}
           </div>
         </div>
+
+        {/* Not over a grid tall enough to scroll: there is no room left for it. */}
+        <AnimatePresence>{!introduced && !scrolls && <Introduction />}</AnimatePresence>
 
         <footer className="flex h-[8.5rem] flex-none items-start justify-between px-[4.5rem]">
           <div className="relative h-[5rem] flex-1">

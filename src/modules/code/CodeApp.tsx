@@ -57,7 +57,12 @@ const ops: CodeOps = {
   showChange: (path) => useCodeUi.setState({ sheet: "changes", selectedChange: path }),
   toggleDetails: () => useCodeUi.setState((ui) => ({ details: !ui.details })),
   pickModel: () => useCodeUi.setState({ sheet: "model" }),
-  reconnect: () => void agentController.connect(),
+  reconnect: () =>
+    void agentController.connect().then(() => {
+      // Looking again and finding the same nothing should still say so.
+      const { availability, projects, projectsRoot } = useAgentStore.getState();
+      if (availability?.available && projects.length === 0) notify("Still no projects", `Looked in ${projectsRoot}`);
+    }),
   useMockAgent: () => useSettings.getState().patch("agent", { backend: "mock" }),
   goHome: () => void inputEngine.dispatch({ type: "HOME" }, "system"),
   say: (title, detail) => notify(title, detail),
@@ -250,6 +255,7 @@ export default function CodeApp() {
     connecting: store.connecting || availability === null,
     agentAvailable: availability?.available ?? false,
     projectName: project?.name ?? null,
+    hasProjects: store.projects.length > 0,
     session,
     selectedLabel: selected ? labelElement(selected) : null,
   };
@@ -264,13 +270,15 @@ export default function CodeApp() {
           <div className="grid h-full place-items-center text-center">
             <div>
               <div className="font-display text-[2.2rem] font-light leading-tight">
-                {island.connecting ? "Getting the assistant ready" : availability?.available ? "Choose a project to begin" : "The assistant isn't running"}
+                {island.connecting ? "Getting the assistant ready" : availability?.available ? (island.hasProjects ? "Choose a project to begin" : "No projects yet") : "The assistant isn't running"}
               </div>
               <p className="mx-auto mt-4 max-w-[36rem] text-[1.15rem] leading-relaxed text-muted">
                 {island.connecting
                   ? "This takes a few seconds the first time."
                   : availability?.available
-                    ? "Your page will appear here. Point at anything on it to change it."
+                    ? island.hasProjects
+                      ? "Your page will appear here. Point at anything on it to change it."
+                      : `BrainOS looks for projects in ${store.projectsRoot}. Add a project folder there, then choose Look again below.`
                     : "Choose Try again below. If it keeps failing, the assistant may not be installed."}
               </p>
             </div>

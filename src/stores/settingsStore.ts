@@ -78,6 +78,8 @@ export interface Settings {
   pinned: string[];
   /** Shows the developer overlay and the gaze indicator. */
   developerMode: boolean;
+  /** The user has opened or chosen something; Home no longer explains how. */
+  introduced: boolean;
 }
 
 /**
@@ -110,12 +112,13 @@ export const DEFAULT_SETTINGS: Settings = {
   suggestions: { enabled: false, keySaved: false, dailyCap: 1000 },
   pinned: [],
   developerMode: false,
+  introduced: false,
 };
 
 type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view" | "suggestions";
 
 interface SettingsStore extends Settings {
-  set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode" | "pinned">>) => void;
+  set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode" | "pinned" | "introduced">>) => void;
   /** Shallow-merges into one nested section. */
   patch: <K extends Section>(section: K, patch: Partial<Settings[K]>) => void;
   reset: () => void;

@@ -40,16 +40,24 @@ export interface ContextEngineOptions {
    * Null for things that cannot be activated.
    */
   entityFallback?: (entityId: string) => { label: string; action: ContextAction } | null;
+  /**
+   * The way out the shell itself offers (leaving the module), for situations
+   * that name none of their own. Null where there is nowhere to go back to.
+   */
+  exit?: (input: { scope: string; moduleId: string | null; entityId: string | null }) => ContextAction | null;
   onError?: (action: ContextAction, error: unknown) => void;
   onExecuted?: (action: ContextAction, context: ActionContext) => void;
 }
 
 type Listener = (state: ContextState) => void;
 
-/** Splits actions into pages; pages after the first are reached with MORE. */
+/**
+ * Splits actions into pages of the slots left for them (all but the way
+ * out); pages after the first are reached with MORE.
+ */
 export function paginate(actions: ContextAction[], slotCount: number): ContextAction[][] {
   if (actions.length <= slotCount) return [actions];
-  const perPage = slotCount - 1; // last slot is MORE
+  const perPage = slotCount - 1; // the last of them is MORE
   const pages: ContextAction[][] = [];
   for (let i = 0; i < actions.length; i += perPage) pages.push(actions.slice(i, i + perPage));
   return pages;
@@ -183,13 +191,8 @@ export class ContextEngine {
       detail: action.description ?? context.label,
       actions: [
         // Same closure, no longer flagged, so confirming runs it for real.
-        { ...action, id: "confirm", label: `Yes, ${action.label.toLowerCase()}`, icon: "check", danger: false },
-        {
-          id: "cancel",
-          label: "Cancel",
-          icon: "x",
-          execute: () => undefined,
-        },
+        { ...action, id: "confirm", label: `Yes, ${action.label.toLowerCase()}`, icon: "check", danger: false, exit: false },
+        { id: "cancel", label: "Cancel", icon: "x", exit: true, execute: () => undefined },
       ],
     };
   }
@@ -215,25 +218,35 @@ export class ContextEngine {
 
   private update(patch: Partial<ContextState>): void {
     const next = { ...this.state, ...patch };
-    const resolved = this.override ?? this.resolve(next);
+    const shellExit = this.options.exit?.(next) ?? null;
+    // Something nobody has actions for is selected: the way out is still on offer.
+    const resolved =
+      this.override ?? this.resolve(next) ?? (next.entityId && shellExit ? { id: "shell.exit", actions: [] } : null);
 
     // A different situation always starts on its first page.
     if (resolved?.id !== this.state.context?.id && patch.page === undefined) next.page = 0;
 
-    const pages = resolved ? paginate(resolved.actions, this.slotCount) : [[]];
+    const last = this.slotCount - 1;
+    const own = resolved?.actions.find((action) => action.exit) ?? null;
+    const pages = paginate(resolved?.actions.filter((action) => action !== own) ?? [], last);
     next.pageCount = pages.length;
     next.page = Math.min(next.page, pages.length - 1);
-    const visible: (ContextAction | null)[] = [...pages[next.page]];
+    const visible = new Array<ContextAction | null>(this.slotCount).fill(null);
+    // "Yes" is kept off the first slot, where a habitual look would confirm.
+    const lead = this.override ? 1 : 0;
+    pages[next.page].forEach((action, index) => {
+      visible[index + lead] = action;
+    });
     if (pages.length > 1) {
-      while (visible.length < this.slotCount - 1) visible.push(null);
-      visible.push({
+      visible[last - 1] = {
         id: "more",
         label: "More",
         icon: "more",
         description: `Page ${next.page + 1} of ${pages.length}`,
         execute: () => this.update({ page: (this.state.page + 1) % this.state.pageCount }),
-      });
+      };
     }
+    if (resolved) visible[last] = own ?? shellExit;
 
     next.context = resolved;
     next.confirming = this.override !== null;

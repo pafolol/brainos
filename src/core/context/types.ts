@@ -20,6 +20,11 @@ export interface ContextAction {
   /** Destructive: the user is asked to confirm before it runs. */
   danger?: boolean;
   disabled?: boolean;
+  /**
+   * The way out of this situation (cancel, dismiss, leave). It is always
+   * shown on the last slot, so "no" and "back" are in one place everywhere.
+   */
+  exit?: boolean;
   execute: () => void | Promise<void>;
 }
 
@@ -61,6 +66,11 @@ export interface ContextProvider {
 /**
  * How many actions are shown at once. Four is the SSVEP control
  * surface; contexts may hold any number and are paged to fit.
+ *
+ * The slots keep their roles in every situation, because the markers carry
+ * no text and position is all there is to learn: the first is the main
+ * action, the second the alternative, the third the next one or More, and
+ * the last is the way out.
  */
 export const SLOT_COUNT = 4;
 
