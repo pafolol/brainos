@@ -23,7 +23,7 @@ const TREE: Record<string, FileEntry[]> = {
   ],
   [`${ROOT}/Projects`]: [
     dir("brainos", `${ROOT}/Projects`, 0),
-    dir("p300-speller", `${ROOT}/Projects`, 4),
+    dir("ssvep-decoder", `${ROOT}/Projects`, 4),
     file("ideas.txt", `${ROOT}/Projects`, 980, 6),
   ],
   [`${ROOT}/Projects/brainos`]: [
@@ -31,9 +31,9 @@ const TREE: Record<string, FileEntry[]> = {
     file("focus_manager.ts", `${ROOT}/Projects/brainos`, 7_412, 0),
     file("README.md", `${ROOT}/Projects/brainos`, 2_240, 1),
   ],
-  [`${ROOT}/Projects/p300-speller`]: [
-    file("decoder.py", `${ROOT}/Projects/p300-speller`, 9_304, 4),
-    file("classifier.pkl", `${ROOT}/Projects/p300-speller`, 1_204_332, 5),
+  [`${ROOT}/Projects/ssvep-decoder`]: [
+    file("decoder.py", `${ROOT}/Projects/ssvep-decoder`, 9_304, 4),
+    file("classifier.pkl", `${ROOT}/Projects/ssvep-decoder`, 1_204_332, 5),
   ],
   [`${ROOT}/Recordings`]: [
     file("session-014.edf", `${ROOT}/Recordings`, 48_220_160, 1),

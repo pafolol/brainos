@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Crosshair, MousePointer2, Zap, ZapOff } from "lucide-react";
 import { FocusButton, SectionTitle } from "../../components/ui/controls";
 import { SOURCE_COLOR, SOURCE_LABEL } from "../../components/ui/signalColors";
-import { detectP300, randomTarget } from "../../core/demo/demoDirector";
+import { detectSsvep, randomTarget } from "../../core/demo/demoDirector";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { describeCommand } from "../../core/input/commands";
 import { useSettings } from "../../stores/settingsStore";
@@ -83,7 +83,7 @@ function Readout() {
         <div className="mt-2 min-h-[1.5rem] text-[0.98rem] text-muted">
           {lastIntent
             ? `${lastIntent.decision.reason} (${Math.round(confidence * 100)}%, needs ${Math.round(threshold * 100)}%)`
-            : "A P300 above the threshold becomes FOCUS then SELECT."}
+            : "An SSVEP at an action's frequency, above the threshold, runs that action."}
         </div>
       </div>
 
@@ -139,8 +139,8 @@ export default function BrainApp() {
 
       <div className="col-span-2 flex flex-none gap-3">
         <FocusButton
-          id="brain.flash"
-          label={stimulusOn ? "Stop flashing" : "Flash targets"}
+          id="brain.flicker"
+          label={stimulusOn ? "Stop flicker" : "Flicker actions"}
           icon={stimulusOn ? <ZapOff /> : <Zap />}
           active={stimulusOn}
           priority={1}
@@ -148,20 +148,20 @@ export default function BrainApp() {
         />
         <FocusButton
           id="brain.detect"
-          label="Simulate a P300"
+          label="Simulate an SSVEP"
           icon={<Crosshair />}
           onSelect={() => {
             const target = useFocusStore.getState().gazeTargetId ?? randomTarget();
-            if (target) detectP300(target, 0.9);
+            if (target) detectSsvep(target, 0.9);
           }}
         />
         <FocusButton
           id="brain.weak"
-          label="Simulate a weak P300"
+          label="Simulate a weak SSVEP"
           icon={<Crosshair />}
           onSelect={() => {
             const target = useFocusStore.getState().gazeTargetId ?? randomTarget();
-            if (target) detectP300(target, 0.3 + Math.random() * 0.2);
+            if (target) detectSsvep(target, 0.3 + Math.random() * 0.2);
           }}
         />
         <FocusButton

@@ -13,14 +13,14 @@ interface Line {
   text: string;
 }
 
-const QUICK = ["help", "status", "modules", "whoami", "flash on", "flash off", "open brain", "clear"];
+const QUICK = ["help", "status", "modules", "whoami", "flicker on", "flicker off", "open brain", "clear"];
 
 const HELP = [
   "help              list commands",
   "status            input pipeline state",
   "modules           installed apps",
   "open <module>     open an app",
-  "flash on|off      start or stop P300 flashing",
+  "flicker on|off    start or stop the SSVEP flicker",
   "whoami            current user and machine",
   "echo <text>       print text",
   "clear             clear the screen",
@@ -55,15 +55,15 @@ async function execute(input: string): Promise<{ lines: string[]; error?: boolea
         lines: [
           `focused      ${focus.focusedId ?? "none"}`,
           `gaze target  ${focus.gazeTargetId ?? "none"}`,
-          `stimulus     ${settings.stimulus.enabled ? `on, ${settings.stimulus.sequence}` : "off"}`,
+          `stimulus     ${settings.stimulus.enabled ? `on, ${settings.stimulus.frequencies.join(" / ")} Hz` : "off"}`,
           `socket       ${socket.state}${socket.endpoint ? ` at ${socket.endpoint}` : ""}, ${socket.clients} client(s)`,
         ],
       };
     }
-    case "flash":
-      if (args[0] !== "on" && args[0] !== "off") return { lines: ["usage: flash on|off"], error: true };
+    case "flicker":
+      if (args[0] !== "on" && args[0] !== "off") return { lines: ["usage: flicker on|off"], error: true };
       useSettings.getState().patch("stimulus", { enabled: args[0] === "on" });
-      return { lines: [`P300 flashing ${args[0]}`] };
+      return { lines: [`SSVEP flicker ${args[0]}`] };
     case "open":
       if (!args[0] || !moduleRegistry.get(args[0])) {
         return { lines: [`open: no module named "${args[0] ?? ""}". Try "modules".`], error: true };

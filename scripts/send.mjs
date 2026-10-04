@@ -7,9 +7,10 @@
  *   node scripts/send.mjs FOCUS brain SELECT          several in one go
  *   node scripts/send.mjs TEXT "hello"
  *   node scripts/send.mjs gaze 0.52 0.31 0.94         normalised x y [confidence]
- *   node scripts/send.mjs p300 code 0.9               target [confidence]
+ *   node scripts/send.mjs ssvep W 0.9                  N, W, S or E [confidence]
+ *   node scripts/send.mjs ssvep 10hz 0.9               the frequency the decoder found
  *   node scripts/send.mjs look code.preview.el.0      simulated gaze onto a target
- *   node scripts/send.mjs p300 context-action-2 0.92  P300 on an action slot
+ *   node scripts/send.mjs ssvep context-action-2 0.92  the same slot, by target id
  *   node scripts/send.mjs ACTIVATE context-action-1   run an action in place
  *   node scripts/send.mjs state                       print targets, focus, module
  *   node scripts/send.mjs listen                      print everything BrainOS emits
@@ -55,11 +56,15 @@ function parse(tokens) {
       const target = queue.shift();
       if (!target) throw new Error("look needs a target id");
       messages.push({ simulate: "gaze", target });
-    } else if (upper === "P300") {
-      const target = queue.shift();
+    } else if (upper === "SSVEP") {
+      // What was detected: a compass point (N W S E), "10hz", or a target id.
+      const what = queue.shift();
       const confidence = number(queue[0]) !== undefined ? number(queue.shift()) : 0.9;
-      if (!target) throw new Error("p300 needs a target id");
-      messages.push({ signal: "p300", target, confidence });
+      if (!what) throw new Error("ssvep needs N, W, S or E, a frequency like 10hz, or a target id");
+      const hertz = /^(\d+(?:\.\d+)?)hz$/i.exec(what);
+      if (hertz) messages.push({ signal: "ssvep", frequency: Number(hertz[1]), confidence });
+      else if (/^[nwse]$/i.test(what)) messages.push({ signal: "ssvep", position: what.toUpperCase(), confidence });
+      else messages.push({ signal: "ssvep", target: what, confidence });
     } else if (WITH_TARGET.has(upper)) {
       const target = queue.shift();
       if (!target) throw new Error(`${upper} needs a target`);

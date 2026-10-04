@@ -48,7 +48,14 @@ export interface SystemBridge {
   getSystemInfo(): Promise<SystemInfo>;
   getBattery(): Promise<BatteryInfo | null>;
   isOnline(): boolean;
-  launchApp(name: string): Promise<boolean>;
+  /** Opens an application, optionally with arguments. It outlives BrainOS. */
+  launchApp(name: string, args?: string[]): Promise<boolean>;
+  /**
+   * Sends one JSON message to a program listening on a local TCP port and
+   * resolves with its JSON reply, or null when it cannot be reached (always
+   * the case in a browser, which cannot open raw sockets).
+   */
+  localRequest(port: number, payload: string, timeoutMs?: number): Promise<string | null>;
   openFile(path: string): Promise<boolean>;
   openUrl(url: string): Promise<boolean>;
   listDirectory(path?: string): Promise<DirectoryListing>;

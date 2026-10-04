@@ -5,10 +5,10 @@ import { Focusable } from "../../core/focus/Focusable";
 import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { inputEngine } from "../../core/input/InputEngine";
-import type { StimulusSequence } from "../../core/stimulus/StimulusController";
+import { COMPASS, MAX_FREQUENCY, MIN_FREQUENCY, frequencyProblems } from "../../core/stimulus/ssvep";
 import { system, type SystemInfo } from "../../core/system";
 import { useAgentStore } from "../../stores/agentStore";
-import { useSettings, type AgentBackend, type AnimationLevel, type ThemeName } from "../../stores/settingsStore";
+import { MAX_ZOOM, MIN_ZOOM, useSettings, type AgentBackend, type AnimationLevel, type ThemeName } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
 import { useTelemetry } from "../../stores/telemetryStore";
 
@@ -178,16 +178,25 @@ function Input() {
   );
 }
 
+const COMPASS_NAME = { N: "Top", W: "Left", S: "Bottom", E: "Right" } as const;
+
 function Bci() {
   const bci = useSettings((s) => s.bci);
   const stimulus = useSettings((s) => s.stimulus);
   const { patch } = useSettings.getState();
+  const problems = frequencyProblems(stimulus.frequencies);
+  const setFrequency = (index: number, delta: number) =>
+    patch("stimulus", {
+      frequencies: stimulus.frequencies.map((value, at) =>
+        at === index ? clamp(value + delta, MIN_FREQUENCY, MAX_FREQUENCY) : value,
+      ),
+    });
   return (
     <>
       <ToggleRow
         id="settings.bci.enabled"
         label="BCI input"
-        description="Let P300 detections select targets"
+        description="Let SSVEP detections choose actions"
         value={bci.enabled}
         onChange={(enabled) => patch("bci", { enabled })}
       />
@@ -202,41 +211,43 @@ function Bci() {
       <ToggleRow
         id="settings.bci.gaze"
         label="Require gaze agreement"
-        description="Only select what you are also looking at"
+        description="Applies to detections on things other than the four actions"
         value={bci.requireGaze}
         onChange={(requireGaze) => patch("bci", { requireGaze })}
       />
+      <StepperRow
+        id="settings.bci.read"
+        label="Time to read the actions"
+        description="After you select something, the flicker waits this long so you can read the options first"
+        value={`${(bci.readMs / 1000).toFixed(1)} s`}
+        onDecrease={() => patch("bci", { readMs: clamp(bci.readMs - 500, 0, 10000) })}
+        onIncrease={() => patch("bci", { readMs: clamp(bci.readMs + 500, 0, 10000) })}
+      />
       <ToggleRow
         id="settings.stimulus.enabled"
-        label="Flash targets"
-        description="Run the P300 stimulus on whatever screen is showing"
+        label="Flicker the actions"
+        description="Each of the four actions flickers at its own rate. Not for anyone sensitive to flashing light."
         value={stimulus.enabled}
         onChange={(enabled) => patch("stimulus", { enabled })}
       />
-      <ChoiceRow<StimulusSequence>
-        id="settings.stimulus.sequence"
-        label="Flash order"
-        value={stimulus.sequence}
-        options={[
-          { value: "sequential", label: "In order" },
-          { value: "random", label: "Random" },
-          { value: "rows-columns", label: "Rows + columns" },
-        ]}
-        onChange={(sequence) => patch("stimulus", { sequence })}
-      />
+      {COMPASS.map((point, index) => (
+        <StepperRow
+          key={point}
+          id={`settings.stimulus.frequency.${point}`}
+          label={`${COMPASS_NAME[point]} action`}
+          description={index === 0 && problems.length ? problems.join(". ") : undefined}
+          value={`${stimulus.frequencies[index]} Hz`}
+          onDecrease={() => setFrequency(index, -0.5)}
+          onIncrease={() => setFrequency(index, 0.5)}
+        />
+      ))}
       <StepperRow
-        id="settings.stimulus.interval"
-        label="Time between flashes"
-        value={`${stimulus.intervalMs} ms`}
-        onDecrease={() => patch("stimulus", { intervalMs: clamp(stimulus.intervalMs - 40, 80, 1500) })}
-        onIncrease={() => patch("stimulus", { intervalMs: clamp(stimulus.intervalMs + 40, 80, 1500) })}
-      />
-      <StepperRow
-        id="settings.stimulus.duration"
-        label="Flash length"
-        value={`${stimulus.durationMs} ms`}
-        onDecrease={() => patch("stimulus", { durationMs: clamp(stimulus.durationMs - 20, 30, 600) })}
-        onIncrease={() => patch("stimulus", { durationMs: clamp(stimulus.durationMs + 20, 30, 600) })}
+        id="settings.stimulus.depth"
+        label="Flicker strength"
+        description="Stronger is easier to detect and harder on the eyes"
+        value={percent(stimulus.depth)}
+        onDecrease={() => patch("stimulus", { depth: clamp(stimulus.depth - 0.05, 0.2, 1) })}
+        onIncrease={() => patch("stimulus", { depth: clamp(stimulus.depth + 0.05, 0.2, 1) })}
       />
     </>
   );
@@ -244,6 +255,7 @@ function Bci() {
 
 function EyeTracking() {
   const eye = useSettings((s) => s.eyeTracking);
+  const view = useSettings((s) => s.view);
   const { patch } = useSettings.getState();
   return (
     <>
@@ -276,6 +288,55 @@ function EyeTracking() {
         value={percent(eye.minConfidence)}
         onDecrease={() => patch("eyeTracking", { minConfidence: clamp(eye.minConfidence - 0.1, 0, 0.9) })}
         onIncrease={() => patch("eyeTracking", { minConfidence: clamp(eye.minConfidence + 0.1, 0, 0.9) })}
+      />
+      <div className="mt-5 px-4 text-[1.02rem] font-semibold text-muted">Looking to select and scroll</div>
+      <StepperRow
+        id="settings.view.select-start"
+        label="Stare at Start selection for"
+        description="How long you must look at Start selection before selecting switches on"
+        value={`${(view.selectStartMs / 1000).toFixed(1)} s`}
+        onDecrease={() => patch("view", { selectStartMs: clamp(view.selectStartMs - 250, 500, 6000) })}
+        onIncrease={() => patch("view", { selectStartMs: clamp(view.selectStartMs + 250, 500, 6000) })}
+      />
+      <StepperRow
+        id="settings.view.dwell"
+        label="Wait before something is selected or starts"
+        description="How long you must look at a thing to select it, or at scroll or zoom before it moves. Longer is safer."
+        value={`${(view.dwellMs / 1000).toFixed(1)} s`}
+        onDecrease={() => patch("view", { dwellMs: clamp(view.dwellMs - 100, 300, 3000) })}
+        onIncrease={() => patch("view", { dwellMs: clamp(view.dwellMs + 100, 300, 3000) })}
+      />
+      <StepperRow
+        id="settings.view.tolerance"
+        label="Keep going when you glance away"
+        description="A running control carries on this long with your eyes elsewhere, then stops. 0 stops at once."
+        value={`${(view.toleranceMs / 1000).toFixed(1)} s`}
+        onDecrease={() => patch("view", { toleranceMs: clamp(view.toleranceMs - 100, 0, 3000) })}
+        onIncrease={() => patch("view", { toleranceMs: clamp(view.toleranceMs + 100, 0, 3000) })}
+      />
+      <StepperRow
+        id="settings.view.zoom"
+        label="Zoom a page opens at"
+        description="Smaller shows more of the page at once"
+        value={percent(view.defaultZoom)}
+        onDecrease={() => patch("view", { defaultZoom: clamp(Math.round((view.defaultZoom - 0.1) * 10) / 10, MIN_ZOOM, MAX_ZOOM) })}
+        onIncrease={() => patch("view", { defaultZoom: clamp(Math.round((view.defaultZoom + 0.1) * 10) / 10, MIN_ZOOM, MAX_ZOOM) })}
+      />
+      <StepperRow
+        id="settings.view.speed"
+        label="Scroll speed"
+        description="How fast the page moves while you keep looking"
+        value={`${view.scrollSpeed} px/s`}
+        onDecrease={() => patch("view", { scrollSpeed: clamp(view.scrollSpeed - 100, 100, 5000) })}
+        onIncrease={() => patch("view", { scrollSpeed: clamp(view.scrollSpeed + 100, 100, 5000) })}
+      />
+      <StepperRow
+        id="settings.view.step"
+        label="Scroll step"
+        description="How far one press moves (click or Enter on the control)"
+        value={`${view.scrollStep} px`}
+        onDecrease={() => patch("view", { scrollStep: clamp(view.scrollStep - 50, 50, 2000) })}
+        onIncrease={() => patch("view", { scrollStep: clamp(view.scrollStep + 50, 50, 2000) })}
       />
     </>
   );

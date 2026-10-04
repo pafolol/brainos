@@ -6,7 +6,7 @@
 /* ---------------------------------------------------------------------------
    Tokens
    Each input channel has one colour, used everywhere that channel appears:
-   focus ring, gaze ring, stimulus flash, Brain module, developer overlay.
+   focus ring, gaze ring, stimulus flicker, Brain module, developer overlay.
 --------------------------------------------------------------------------- */
 :root {
   --ink: #06070c;
@@ -23,7 +23,7 @@
   --focus: #8b9cff;
   --stim: #fff1cf;
 
-  --sig-p300: #ffc46b;
+  --sig-ssvep: #ffc46b;
   --sig-gaze: #5ce6d0;
   --sig-keyboard: #8b9cff;
   --sig-mouse: #c4a8ff;
@@ -65,7 +65,7 @@
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-focus: var(--focus);
-  --color-p300: var(--sig-p300);
+  --color-ssvep: var(--sig-ssvep);
   --color-gaze: var(--sig-gaze);
 }
 
@@ -123,7 +123,7 @@ body {
      hovered    faint lightening
      gazed      teal outline, offset from the element
      selected   quick press-in
-     stimulated warm full-surface flash (written straight to the DOM)
+     stimulated warm full-surface flicker (brightness written straight to the DOM)
 --------------------------------------------------------------------------- */
 .fx {
   position: relative;
@@ -140,17 +140,16 @@ body {
   inset: 0;
   border-radius: inherit;
   background: var(--stim);
-  box-shadow: 0 0 2.5rem 0.2rem color-mix(in srgb, var(--sig-p300) 70%, transparent);
+  box-shadow: 0 0 2.5rem 0.2rem color-mix(in srgb, var(--sig-ssvep) 70%, transparent);
   opacity: 0;
   pointer-events: none;
-  /* Slow decay only; the onset must be instant for P300 timing. */
-  transition: opacity 140ms ease-out;
   z-index: 5;
 }
 
+/* SSVEP: brightness follows --flicker, set on every frame. No transition:
+   easing would smear the frequency the decoder is looking for. */
 .fx[data-stimulated="true"]::after {
-  opacity: 0.86;
-  transition: none;
+  opacity: var(--flicker, 0);
 }
 
 .fx[data-gazed="true"] {
@@ -443,8 +442,80 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
-   Contextual action slots: the four-target surface a P300 will drive.
+   Contextual actions: a row that names them, for reading, and a coloured
+   marker per action at each edge of the screen, for looking at. The markers
+   are what flickers for SSVEP.
 --------------------------------------------------------------------------- */
+.context-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.context-surface > * {
+  pointer-events: auto;
+}
+
+/* Markers: what to look at. A bar of the action's colour at each edge. */
+.context-marker {
+  position: absolute;
+  transition: opacity 200ms ease;
+}
+
+.context-marker[data-empty] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.context-marker[data-compass="N"] {
+  top: calc(3.5rem + 0.5rem);
+  left: 50%;
+  translate: -50% 0;
+}
+
+.context-marker[data-compass="S"] {
+  bottom: calc(0.8rem + var(--dev-dock, 0rem));
+  left: 50%;
+  translate: -50% 0;
+}
+
+.context-marker[data-compass="W"] {
+  left: 0.8rem;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.context-marker[data-compass="E"] {
+  right: 0.8rem;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.context-marker-pad {
+  width: 16rem;
+  height: 2.6rem;
+  border-radius: 1rem;
+  border: 0.14rem solid var(--slot-color);
+  background: color-mix(in srgb, var(--slot-color) 26%, var(--ink-high));
+}
+
+.context-marker[data-compass="W"] .context-marker-pad,
+.context-marker[data-compass="E"] .context-marker-pad {
+  width: 2.6rem;
+  height: 16rem;
+}
+
+/* The light is the action's own colour, so it reads as the same thing. */
+.context-marker-pad.fx::after {
+  background: color-mix(in srgb, var(--slot-color) 55%, white);
+  box-shadow: 0 0 2.2rem 0.2rem color-mix(in srgb, var(--slot-color) 70%, transparent);
+}
+
+.context-marker-pad[data-focused="true"] {
+  outline-color: var(--slot-color);
+}
+
 .context-slot {
   display: flex;
   align-items: center;
@@ -469,10 +540,16 @@ body {
   width: 1.75rem;
   height: 1.75rem;
   border-radius: 0.55rem;
+  background: var(--slot-color, var(--panel-strong));
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.context-slot:has([data-empty]) .context-slot-key {
   background: var(--panel-strong);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
+  color: var(--faint);
 }
 
 .context-slot-label {
@@ -509,8 +586,8 @@ body {
   border-color: color-mix(in srgb, var(--sig-websocket) 45%, transparent);
 }
 
-.context-bar[data-confirming] .context-slot:not(:has([data-empty])) {
-  border-color: color-mix(in srgb, var(--sig-p300) 60%, transparent);
+.context-surface[data-confirming] .context-slot:not(:has([data-empty])) {
+  border-color: color-mix(in srgb, var(--sig-ssvep) 60%, transparent);
 }
 
 /* ---------------------------------------------------------------------------
@@ -573,6 +650,348 @@ body {
 /* The element contextual actions currently apply to. */
 .preview-hit[data-active="true"] {
   box-shadow:
-    0 0 0 0.16rem var(--sig-p300),
-    0 0 1.4rem color-mix(in srgb, var(--sig-p300) 50%, transparent);
+    0 0 0 0.16rem var(--sig-ssvep),
+    0 0 1.4rem color-mix(in srgb, var(--sig-ssvep) 50%, transparent);
+}
+
+/* 3D viewport: the same overlay targets, with the object's name shown on focus. */
+.scene-hit {
+  border-radius: 0.5rem;
+}
+
+.scene-hit-label {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 0.35rem);
+  transform: translateX(-50%);
+  padding: 0.15rem 0.55rem;
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--ink) 82%, transparent);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.scene-hit[data-focused="true"] .scene-hit-label,
+.scene-hit[data-hovered="true"] .scene-hit-label,
+.scene-hit[data-gazed="true"] .scene-hit-label,
+.scene-hit[data-active="true"] .scene-hit-label {
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------------------------
+   3D: the status island and the floating prompt. Black glass over the
+   viewport, so the scene stays the subject.
+--------------------------------------------------------------------------- */
+.island {
+  border-radius: 1.8rem;
+}
+
+.island-body {
+  min-width: 13rem;
+  padding: 0.85rem 1.35rem;
+  /* Opaque rather than blurred glass: a blur over content that scrolls has
+     to be recomputed every frame, and makes the scrolling stutter. */
+  background: rgba(8, 9, 14, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 1.2rem 3rem -1rem rgba(0, 0, 0, 0.9);
+  color: #fff;
+}
+
+.island[data-focused="true"] .island-body {
+  border-color: color-mix(in srgb, var(--focus) 80%, white);
+  box-shadow:
+    0 0 0 0.12rem var(--focus),
+    0 1.2rem 3rem -1rem rgba(0, 0, 0, 0.9);
+}
+
+.island-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.island-icon svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.island-body[data-kind="working"] .island-icon {
+  background: color-mix(in srgb, var(--focus) 30%, transparent);
+  color: color-mix(in srgb, var(--focus) 60%, white);
+}
+.island-body[data-kind="done"] .island-icon {
+  background: color-mix(in srgb, var(--sig-controller) 28%, transparent);
+  color: var(--sig-controller);
+}
+.island-body[data-kind="waiting"] .island-icon {
+  background: color-mix(in srgb, var(--sig-ssvep) 28%, transparent);
+  color: var(--sig-ssvep);
+}
+.island-body[data-kind="error"] .island-icon {
+  background: color-mix(in srgb, var(--sig-websocket) 28%, transparent);
+  color: var(--sig-websocket);
+}
+
+.island-progress {
+  height: 0.3rem;
+  margin-top: 0.8rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.island-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--focus) 70%, white), #fff);
+}
+
+.island-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0.9rem 0 0.2rem;
+  padding: 0.8rem 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  list-style: none;
+  font-size: 0.98rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.island-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.island-steps li[data-current] {
+  color: #fff;
+}
+
+.island-step-mark svg {
+  display: block;
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.scene-prompt,
+.scene-chip {
+  /* Dark enough to read over a white page as well as a dark viewport.
+     No blur: these float over content that scrolls. */
+  background: rgba(8, 9, 14, 0.94) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.scene-prompt {
+  min-height: 3.6rem !important;
+  border-radius: 999px !important;
+  padding: 0 1.6rem !important;
+}
+
+.scene-chip {
+  border-radius: 999px !important;
+  min-height: 2.7rem !important;
+  font-size: 0.95rem !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Dwell controls: operated by resting your eyes (or the pointer) on them.
+   The ring fills while the control waits, and stays lit while it acts.
+--------------------------------------------------------------------------- */
+.dwell-rail {
+  position: absolute;
+  right: 1.1rem;
+  top: 50%;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  transform: translateY(-50%);
+}
+
+.dwell-rail-gap {
+  height: 0.9rem;
+}
+
+.dwell-control {
+  --dwell: 0;
+  display: grid;
+  place-items: center;
+  width: 4.6rem;
+  height: 4.6rem;
+  border-radius: 50%;
+  background: rgba(8, 9, 14, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.75);
+  box-shadow: 0 1rem 2.4rem -1rem rgba(0, 0, 0, 0.9);
+  transition:
+    outline-color 180ms ease,
+    transform 220ms var(--ease-spring),
+    color 160ms ease,
+    opacity 200ms ease;
+}
+
+.dwell-ring {
+  position: absolute;
+  inset: -0.28rem;
+  border-radius: 50%;
+  /* Fills clockwise as the dwell progresses. */
+  background: conic-gradient(var(--sig-gaze) calc(var(--dwell) * 360deg), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 0.26rem), #000 calc(100% - 0.24rem));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 0.26rem), #000 calc(100% - 0.24rem));
+  pointer-events: none;
+}
+
+.dwell-icon svg {
+  display: block;
+  width: 1.9rem;
+  height: 1.9rem;
+}
+
+.dwell-control[data-focused="true"] {
+  color: #fff;
+  border-color: color-mix(in srgb, var(--focus) 80%, white);
+}
+
+.dwell-control[data-engaged] {
+  color: #fff;
+  transform: scale(1.08);
+  background: color-mix(in srgb, var(--sig-gaze) 22%, rgb(8, 9, 14));
+}
+
+/* While the page is moving its element targets are out of place: hide them
+   until they have been put back. */
+[data-moving] > .preview-hit {
+  visibility: hidden;
+}
+
+/* Running on borrowed time: attention has left but the tolerance has not run out. */
+.dwell-control[data-away] .dwell-ring {
+  opacity: 0.45;
+}
+
+/* The gaze outline of ordinary targets would double up with the ring. */
+.dwell-control[data-gazed="true"] {
+  outline-color: transparent;
+}
+
+.dwell-control[data-disabled="true"] {
+  opacity: 0.25;
+}
+
+/* ---------------------------------------------------------------------------
+   Selecting with the eyes: the Start selection button, and the wait shown on
+   whatever the eyes are resting on while selecting is on.
+--------------------------------------------------------------------------- */
+.select-start-dock {
+  position: absolute;
+  left: 1.2rem;
+  top: 4rem;
+  z-index: 31;
+}
+
+.select-start {
+  --dwell: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 2.9rem;
+  padding: 0 1.1rem 0 0.9rem;
+  border-radius: 1.45rem;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--ink-high) 92%, transparent);
+  color: var(--text);
+  font-size: 0.98rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* Fills from the left as the stare goes on. */
+.select-start .dwell-ring {
+  position: absolute;
+  inset: 0;
+  width: calc(var(--dwell) * 100%);
+  background: color-mix(in srgb, var(--sig-gaze) 38%, transparent);
+  pointer-events: none;
+}
+
+.select-start > :not(.dwell-ring) {
+  position: relative;
+}
+
+.select-start svg {
+  display: block;
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.select-start[data-gazed="true"] {
+  outline-color: transparent;
+}
+
+.select-start[data-focused="true"] {
+  border-color: color-mix(in srgb, var(--focus) 80%, white);
+}
+
+.select-start-dock[data-active] .select-start {
+  border-color: var(--sig-gaze);
+  background: color-mix(in srgb, var(--sig-gaze) 30%, var(--ink-high));
+  box-shadow: 0 0 1.6rem color-mix(in srgb, var(--sig-gaze) 45%, transparent);
+}
+
+.select-start-dock[data-active] .dwell-ring {
+  display: none;
+}
+
+/* The thing being selected: a frame that closes in over the wait. */
+[data-select-candidate] {
+  animation: select-wait var(--select-dwell, 900ms) linear forwards;
+}
+
+@keyframes select-wait {
+  from {
+    box-shadow: 0 0 0 0.9rem color-mix(in srgb, var(--sig-gaze) 0%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 0.18rem var(--sig-gaze);
+  }
+}
+
+/* Time to read the actions: a line under the row that runs out as the
+   flicker is about to start. */
+.context-bar::after {
+  content: "";
+  height: 0.18rem;
+  width: 100%;
+  border-radius: 0.1rem;
+  background: var(--sig-gaze);
+  transform-origin: left;
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+:root[data-reading] .context-bar::after {
+  opacity: 0.9;
+  animation: read-wait var(--read-ms, 4000ms) linear forwards;
+}
+
+@keyframes read-wait {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }

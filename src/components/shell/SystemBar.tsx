@@ -48,7 +48,7 @@ export function SystemBar() {
   const activeModuleId = useShell((s) => s.activeModuleId);
   const socket = useTelemetry((s) => s.socket);
   const gazeSeenAt = useTelemetry((s) => s.gazeSeenAt);
-  const p300SeenAt = useTelemetry((s) => s.sourceActivity.p300 ?? 0);
+  const ssvepSeenAt = useTelemetry((s) => s.sourceActivity.ssvep ?? 0);
   const stimulusOn = useSettings((s) => s.stimulus.enabled);
   const muted = useSettings((s) => s.sound.muted);
   const bciEnabled = useSettings((s) => s.bci.enabled);
@@ -58,7 +58,7 @@ export function SystemBar() {
   const clock = performance.now();
   const gazeLive = gazeEnabled && gazeSeenAt > 0 && clock - gazeSeenAt < LIVE_WINDOW_MS;
   const bciLinked = socket.clients > 0;
-  const bciSimulating = stimulusOn || (p300SeenAt > 0 && clock - p300SeenAt < LIVE_WINDOW_MS * 2);
+  const bciSimulating = stimulusOn || (ssvepSeenAt > 0 && clock - ssvepSeenAt < LIVE_WINDOW_MS * 2);
 
   const bciLabel = !bciEnabled ? "BCI off" : bciLinked ? "BCI linked" : bciSimulating ? "BCI simulated" : "BCI standby";
   const gazeLabel = !gazeEnabled ? "Gaze off" : gazeLive ? "Gaze tracking" : "Gaze standby";
@@ -91,7 +91,7 @@ export function SystemBar() {
           icon={<Brain />}
           label={bciLabel}
           on={bciEnabled && (bciLinked || bciSimulating)}
-          color={bciLinked ? "var(--sig-controller)" : "var(--sig-p300)"}
+          color={bciLinked ? "var(--sig-controller)" : "var(--sig-ssvep)"}
         />
         <StatusItem icon={<Eye />} label={gazeLabel} on={gazeLive} color="var(--sig-gaze)" />
         <span className="h-4 w-px bg-line-strong" />

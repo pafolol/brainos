@@ -1,3 +1,4 @@
+import { extractSuggestions } from "./suggestions";
 import type { AgentEvent, AgentProject, FileChange, TaskMode, WaitingReason } from "./types";
 
 /**
@@ -53,6 +54,14 @@ export interface SessionState {
   lastTask: { text: string; mode: TaskMode } | null;
   /** Mode of the turn that is running or just finished. */
   turnMode: TaskMode;
+  /** Follow-ups the assistant proposed at the end of its latest reply. */
+  suggestions: string[];
+  /**
+   * Follow-ups for one kind of thing the user can point at (an image, a
+   * heading…), keyed by kind. Sent along with a reply, so pointing at
+   * something never waits for the assistant.
+   */
+  targetSuggestions: Record<string, string[]>;
 }
 
 export const EMPTY_SESSION: SessionState = {
@@ -67,6 +76,8 @@ export const EMPTY_SESSION: SessionState = {
   error: null,
   lastTask: null,
   turnMode: "build",
+  suggestions: [],
+  targetSuggestions: {},
 };
 
 const MAX_TIMELINE = 200;
@@ -107,17 +118,27 @@ export function reduceSession(state: SessionState, event: AgentEvent): SessionSt
     case "session_started":
       return { ...EMPTY_SESSION, sessionId: event.sessionId, project: event.project, title: event.title };
 
-    case "message":
+    case "message": {
+      // The assistant ends its reply with a line of suggested follow-ups.
+      // That line becomes actions; it is never shown as part of the reply.
+      const parsed =
+        event.role === "assistant" ? extractSuggestions(event.text, event.streaming)
+          : { text: event.text, suggestions: [], byTarget: {} };
       return {
         ...state,
+        suggestions: parsed.suggestions.length > 0 ? parsed.suggestions : state.suggestions,
+        // Kinds the reply does not mention keep what was last said about them.
+        targetSuggestions:
+          Object.keys(parsed.byTarget).length > 0 ? { ...state.targetSuggestions, ...parsed.byTarget } : state.targetSuggestions,
         timeline: upsert(state.timeline, {
           kind: "message",
           id: event.id,
           role: event.role,
-          text: event.text,
+          text: parsed.text,
           streaming: event.streaming,
         }),
       };
+    }
 
     case "thinking":
       return { ...state, timeline: upsert(state.timeline, { kind: "thinking", id: event.id, text: event.text }) };
@@ -271,7 +292,17 @@ export function reduceSession(state: SessionState, event: AgentEvent): SessionSt
 // ---- transitions the user causes, as opposed to the agent ------------------
 
 export function taskSent(state: SessionState, text: string, mode: TaskMode): SessionState {
-  return { ...state, status: "working", error: null, request: null, lastTest: null, lastTask: { text, mode }, turnMode: mode };
+  return {
+    ...state,
+    status: "working",
+    error: null,
+    request: null,
+    lastTest: null,
+    lastTask: { text, mode },
+    turnMode: mode,
+    // Suggestions were about the previous result; the new one brings its own.
+    suggestions: [],
+  };
 }
 
 export function testsRequested(state: SessionState): SessionState {
@@ -299,6 +330,8 @@ export function changesUndone(state: SessionState): SessionState {
     changes: {},
     lastTest: null,
     error: null,
+    // The suggestions built on the work that was just taken back.
+    suggestions: [],
     timeline: upsert(state.timeline, { kind: "notice", id: `undo-${state.timeline.length}`, text: "Changes undone" }),
   };
 }

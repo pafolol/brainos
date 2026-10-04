@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import type { StimulusConfig } from "../core/stimulus/StimulusController";
+import { DEFAULT_FREQUENCIES } from "../core/stimulus/ssvep";
 
 export type ThemeName = "ion" | "aurora" | "ember";
 export type AnimationLevel = "full" | "reduced";
@@ -14,10 +15,12 @@ export interface Settings {
   inputs: { keyboard: boolean; mouse: boolean; controller: boolean; external: boolean };
   bci: {
     enabled: boolean;
-    /** Minimum P300 confidence that counts as intent. */
+    /** Minimum SSVEP confidence that counts as intent. */
     threshold: number;
-    /** Only accept a P300 when the user is also looking at that target. */
+    /** Only accept a detection on a target the user is also looking at. */
     requireGaze: boolean;
+    /** Pause between selecting something and the flicker starting, to read the actions, in ms. */
+    readMs: number;
   };
   eyeTracking: {
     enabled: boolean;
@@ -28,6 +31,21 @@ export interface Settings {
     minConfidence: number;
   };
   stimulus: StimulusConfig;
+  /** How the look-to-operate controls (scroll, zoom) feel. */
+  view: {
+    /** Page pixels per second while a scroll control is held. */
+    scrollSpeed: number;
+    /** Page pixels for one discrete scroll step. */
+    scrollStep: number;
+    /** How long attention must rest on a control before it starts, in ms. */
+    dwellMs: number;
+    /** How long attention may wander off before a running control stops, in ms. */
+    toleranceMs: number;
+    /** How long "Start selection" must be stared at before selecting switches on, in ms. */
+    selectStartMs: number;
+    /** Zoom a page opens at, as a ratio (1 = 100%). */
+    defaultZoom: number;
+  };
   agent: {
     /** Which coding agent the Code module drives. */
     backend: AgentBackend;
@@ -45,17 +63,29 @@ export interface Settings {
   developerMode: boolean;
 }
 
+/**
+ * The model the assistant uses unless the user picks another: the balanced
+ * tier, on its fast service. Small, well-described tasks do not need the
+ * flagship, and waiting is the cost that matters most here.
+ */
+export const DEFAULT_AGENT_MODEL = "openai/gpt-5.6-terra-fast";
+
+/** How far a previewed page can be zoomed out and in. */
+export const MIN_ZOOM = 0.6;
+export const MAX_ZOOM = 3;
+
 export const DEFAULT_SETTINGS: Settings = {
   theme: "ion",
   animations: "full",
   sound: { muted: false, volume: 0.5 },
   inputs: { keyboard: true, mouse: true, controller: true, external: true },
-  bci: { enabled: true, threshold: 0.6, requireGaze: false },
+  bci: { enabled: true, threshold: 0.6, requireGaze: false, readMs: 4000 },
   eyeTracking: { enabled: true, followPointer: false, smoothing: 0.5, minConfidence: 0.3 },
-  stimulus: { enabled: false, intervalMs: 320, durationMs: 120, sequence: "random", targets: "all" },
+  stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
+  view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, defaultZoom: MIN_ZOOM },
   agent: {
     backend: "opencode",
-    model: "",
+    model: DEFAULT_AGENT_MODEL,
     askBeforeCommands: false,
     projectsRoot: "",
     serverUrl: "http://127.0.0.1:4096",
@@ -64,7 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   developerMode: false,
 };
 
-type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent";
+type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view";
 
 interface SettingsStore extends Settings {
   set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode" | "pinned">>) => void;
@@ -84,7 +114,16 @@ export const useSettings = create<SettingsStore>()(
     }),
     {
       name: "brainos.settings",
-      version: 1,
+      version: 4,
+      // v3 made Terra the model everyone starts on. Existing installs move to
+      // it once, whatever they had; a choice made afterwards is kept.
+      // v4 replaced the P300 flash settings with SSVEP flicker frequencies.
+      migrate: (persisted, version) => {
+        const saved = (persisted ?? {}) as Partial<Settings>;
+        if (version < 3 && saved.agent) saved.agent = { ...saved.agent, model: DEFAULT_AGENT_MODEL };
+        if (version < 4) delete saved.stimulus;
+        return saved;
+      },
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<Settings>;
         return {
@@ -97,6 +136,7 @@ export const useSettings = create<SettingsStore>()(
           eyeTracking: { ...current.eyeTracking, ...saved.eyeTracking, followPointer: false },
           stimulus: { ...current.stimulus, ...saved.stimulus, enabled: false },
           agent: { ...current.agent, ...saved.agent },
+          view: { ...current.view, ...saved.view },
         };
       },
     },

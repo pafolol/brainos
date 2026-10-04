@@ -189,7 +189,7 @@ npm run app           # BrainOS starts `opencode serve` itself if needed
 
 In BrainOS: open **Code** → the project is selected → pick a working model
 with **Model** → choose "Change the heading to BrainOS". The agent reads and
-edits `index.html` on disk; BrainOS shows its messages and tool calls, the
+edits `index.html` on disk; the status island says what it is doing in plain words, the
 preview updates, and the action bar moves through
 `Status / Stop / Details / Background` → `Accept / Test / Modify / Undo`.
 **Test** runs `npm test` for real; **Undo** restores the file.

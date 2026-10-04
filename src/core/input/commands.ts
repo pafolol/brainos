@@ -1,7 +1,7 @@
 /**
  * The vocabulary of BrainOS.
  *
- * Every input source — keyboard, mouse, gaze, P300, controller, an external
+ * Every input source — keyboard, mouse, gaze, SSVEP, controller, an external
  * process — is reduced to one of these commands before the UI sees it.
  */
 
@@ -37,14 +37,14 @@ export type InputSource =
   | "mouse"
   | "controller"
   | "gaze"
-  | "p300"
+  | "ssvep"
   | "websocket"
   | "api"
   | "demo"
   | "system";
 
 export const INPUT_SOURCES: readonly InputSource[] = [
-  "p300",
+  "ssvep",
   "gaze",
   "keyboard",
   "mouse",

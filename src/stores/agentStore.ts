@@ -23,17 +23,25 @@ export interface AgentStore {
   testCommand: string | null;
 }
 
-export const useAgentStore = create<AgentStore>(() => ({
-  agentName: "",
-  availability: null,
-  connecting: false,
-  projectsRoot: "",
-  projects: [],
-  project: null,
-  sessions: [],
-  session: EMPTY_SESSION,
-  diffs: [],
-  previewHtml: null,
-  previewVersion: 0,
-  testCommand: null,
-}));
+/** Each module that drives an agent has its own conversation, so its own store. */
+export function createAgentStore() {
+  return create<AgentStore>(() => ({
+    agentName: "",
+    availability: null,
+    connecting: false,
+    projectsRoot: "",
+    projects: [],
+    project: null,
+    sessions: [],
+    session: EMPTY_SESSION,
+    diffs: [],
+    previewHtml: null,
+    previewVersion: 0,
+    testCommand: null,
+  }));
+}
+
+/** The Code module's agent. */
+export const useAgentStore = createAgentStore();
+/** The 3D module's agent: a separate session that works in Blender. */
+export const useSceneAgentStore = createAgentStore();

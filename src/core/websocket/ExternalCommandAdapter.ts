@@ -9,9 +9,16 @@ export type OutboundEvent =
   | { event: "state"; [key: string]: unknown }
   | { event: "focus"; target: string | null }
   | { event: "module"; active: string | null }
-  | { event: "stimulus"; targets: string[]; onset: number; durationMs: number; index: number }
+  | {
+      event: "stimulus";
+      active: boolean;
+      onset: number;
+      targets: { id: string; position: string; frequency: number }[];
+      refreshHz: number;
+    }
   | { event: "intent"; accepted: boolean; reason: string; confidence: number; target?: string; mode?: string }
   | { event: "context"; [key: string]: unknown }
+  | { event: "perf"; [key: string]: unknown }
   | { event: "error"; message: string; received?: unknown };
 
 export interface ExternalAdapterOptions {
@@ -23,6 +30,8 @@ export interface ExternalAdapterOptions {
   onStatus: (status: TransportStatus) => void;
   /** Answers `{ "request": "state" }`. */
   getState: () => Record<string, unknown>;
+  /** Answers `{ "request": "perf", "ms": 1500 }`: how smoothly the shell is rendering right now. */
+  measurePerformance?: (durationMs: number) => Promise<Record<string, unknown>>;
 }
 
 /**
@@ -32,7 +41,7 @@ export interface ExternalAdapterOptions {
  *   { "type": "MOVE_RIGHT" }                         -> BrainCommand
  *   { "type": "OPEN", "target": "code" }             -> BrainCommand
  *   { "signal": "gaze", "x": 0.5, "y": 0.3, "confidence": 0.9 }
- *   { "signal": "p300", "target": "code", "confidence": 0.8 }
+ *   { "signal": "ssvep", "frequency": 10, "confidence": 0.8 }   (or "position": "W", or "target": id)
  *   { "request": "state" }                           -> replies with a state event
  *   { "simulate": "gaze", "target": "code.preview.el.0" }   (development only)
  *
@@ -90,7 +99,12 @@ export class ExternalCommandAdapter implements InputAdapter {
     // echoed it or another shell is on the line; answering would loop forever.
     if (typeof message === "object" && message !== null && "event" in message) return;
     if (typeof message === "object" && message !== null && "request" in message) {
-      if ((message as { request: unknown }).request === "state") this.publishState();
+      const { request, ms } = message as { request: unknown; ms?: unknown };
+      if (request === "state") this.publishState();
+      if (request === "perf") {
+        const duration = typeof ms === "number" ? Math.min(Math.max(ms, 200), 10_000) : 1500;
+        void this.options.measurePerformance?.(duration).then((result) => this.publish({ event: "perf", ...result }));
+      }
       return;
     }
     if (typeof message === "object" && message !== null && "simulate" in message) {

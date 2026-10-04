@@ -38,6 +38,13 @@ export interface GazePoint {
 
 export const HOME_SCOPE = "home";
 
+/**
+ * Action name for targets that operate the view (a scroll control, a status
+ * readout) rather than being content. Attention resting on one never makes
+ * it the entity that contextual actions apply to.
+ */
+export const CONTROL_ACTION = "control";
+
 export function moduleScope(moduleId: string): string {
   return `module:${moduleId}`;
 }

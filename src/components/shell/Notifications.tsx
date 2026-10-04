@@ -6,7 +6,7 @@ import { useNotifications, type NotificationTone } from "../../stores/notificati
 const TONE_COLOR: Record<NotificationTone, string> = {
   info: "var(--focus)",
   success: "var(--sig-controller)",
-  signal: "var(--sig-p300)",
+  signal: "var(--sig-ssvep)",
   warning: "var(--sig-websocket)",
 };
 

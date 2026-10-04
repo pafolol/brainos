@@ -1,3 +1,4 @@
+import { slotId } from "../context/types";
 import { notify } from "../../stores/notificationStore";
 import { useSettings } from "../../stores/settingsStore";
 import { focusManager } from "../focus/FocusManager";
@@ -7,7 +8,7 @@ import type { BrainCommand } from "../input/commands";
 import { intentEngine } from "../runtime";
 
 /**
- * Simulated hardware for demos: synthetic gaze paths, P300 detections and a
+ * Simulated hardware for demos: synthetic gaze paths, SSVEP detections and a
  * scripted walkthrough. Everything goes through the Intent Engine or the
  * Input Engine, exactly as real devices will.
  */
@@ -70,16 +71,16 @@ export function clearGaze(): void {
 let detecting = false;
 
 /**
- * Reports a P300 detection as the decoder would.
+ * Reports an SSVEP detection as the decoder would.
  *
  * A detection selects its target, and that target may be the very control
  * that triggered the detection, so re-entrant calls are dropped.
  */
-export function detectP300(targetId: string, confidence = 0.92): void {
+export function detectSsvep(targetId: string, confidence = 0.92): void {
   if (detecting) return;
   detecting = true;
   try {
-    intentEngine.signal({ kind: "p300", target: targetId, confidence });
+    intentEngine.signal({ kind: "ssvep", target: targetId, confidence });
   } finally {
     detecting = false;
   }
@@ -106,8 +107,9 @@ export function stopGuidedDemo(): void {
 }
 
 /**
- * Hands-free walkthrough: look at a tile, flash the targets, detect a P300,
- * open the app, come home, then drive the shell with plain commands.
+ * Hands-free walkthrough: look at a tile, let the actions flicker, detect
+ * the one at the top ("Open"), come home, then drive the shell with plain
+ * commands.
  */
 export async function runGuidedDemo(): Promise<void> {
   stopGuidedDemo();
@@ -123,17 +125,22 @@ export async function runGuidedDemo(): Promise<void> {
     settings.patch("eyeTracking", { enabled: true, followPointer: false });
     settings.set({ developerMode: true });
     send({ type: "HOME" });
-    notify("Guided demo", "Gaze finds the target, P300 confirms it", "signal");
+    notify("Guided demo", "Start selection, look at an app, then SSVEP picks the action", "signal");
     await step(900);
 
+    settings.patch("stimulus", { enabled: true });
     await gazeAtTarget("files", 700);
     await step(350);
+    // Looking alone selects nothing. Switch selecting on, then rest on a tile.
+    await gazeAtTarget("shell.select", 900);
+    await step(useSettings.getState().view.selectStartMs + 500);
     await gazeAtTarget("brain", 1100);
-    await step(400);
+    await step(useSettings.getState().view.dwellMs + 600);
 
-    settings.patch("stimulus", { enabled: true, sequence: "random" });
-    await step(2600);
-    detectP300("brain", 0.93);
+    // The tile is selected and its four actions are flickering.
+    await step(2000);
+    // Slot 1, at the top of the screen, is "Open" for the tile being looked at.
+    detectSsvep(slotId(1), 0.93);
     await step(2800);
 
     settings.patch("stimulus", { enabled: false });

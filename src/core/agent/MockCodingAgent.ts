@@ -188,6 +188,10 @@ export class MockCodingAgent implements CodingAgent {
     return session ? (session.busy ? "busy" : "idle") : "unknown";
   }
 
+  async addToolServer(): Promise<boolean> {
+    return true;
+  }
+
   subscribe(listener: AgentEventListener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -260,7 +264,7 @@ export class MockCodingAgent implements CodingAgent {
       if (/\bfail/i.test(text)) session.failing = true;
       else if (/\bfix/i.test(text)) session.failing = false;
       await this.test(session, "npm test");
-      this.emit(id, { type: "message", id: `a${turn}`, role: "assistant", text: "Updated index.html and ran the tests.", streaming: false });
+      this.emit(id, { type: "message", id: `a${turn}`, role: "assistant", text: "Updated index.html and ran the tests.\nFOR heading: Change text colour | Make it bolder | Shorten it\nFOR image: Find new image | Round the corners | Make it bigger\nNEXT: Add a footer | Make it darker | Bigger heading", streaming: false });
       this.emit(id, { type: "completed", mode });
     } catch {
       /* cancelled: timers were cleared and `cancelled` already emitted */

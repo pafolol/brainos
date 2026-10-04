@@ -4,6 +4,7 @@ import { contains, distanceToRect, findNext } from "./spatial";
 import type { FocusTarget, FocusTargetOptions, GazePoint, Rect } from "./types";
 
 const STIMULUS_ATTRIBUTE = "data-stimulated";
+const STIMULUS_LEVEL = "--flicker";
 const SELECT_FEEDBACK_MS = 220;
 
 export interface TargetSnapshot {
@@ -222,17 +223,28 @@ export class FocusManager {
   targetAt(x: number, y: number, tolerance = 0): string | null {
     let nearest: string | null = null;
     let nearestDistance = Infinity;
+    let inside: string | null = null;
+    let insideArea = Infinity;
     for (const target of this.targetsInScope()) {
       const rect = rectOf(target.element);
       if (!rect) continue;
-      if (contains(rect, x, y)) return target.id;
+      if (contains(rect, x, y)) {
+        // Targets can overlap (a small object in front of a large one); the
+        // smallest one under the point is the one being looked at.
+        const area = rect.width * rect.height;
+        if (area < insideArea) {
+          inside = target.id;
+          insideArea = area;
+        }
+        continue;
+      }
       const distance = distanceToRect(rect, x, y);
       if (distance <= tolerance && distance < nearestDistance) {
         nearest = target.id;
         nearestDistance = distance;
       }
     }
-    return nearest;
+    return inside ?? nearest;
   }
 
   setGaze(point: GazePoint | null, targetId: string | null): void {
@@ -242,17 +254,24 @@ export class FocusManager {
   // ---- stimulus -----------------------------------------------------------
 
   /**
-   * Flashes a target without touching focus or selection.
+   * Sets how bright a target's stimulus is right now (0 to 1), without
+   * touching focus or selection.
    *
-   * The attribute is written straight to the DOM so that, called from a
-   * `requestAnimationFrame` callback, the flash lands on that exact frame;
-   * the store update that follows is only for observers.
+   * Brightness is written straight to the DOM so that, called from a
+   * `requestAnimationFrame` callback, it lands on that exact frame; the
+   * store update that follows is only for observers, and only happens when
+   * a target starts or stops being a stimulus.
    */
-  setStimulus(id: string, active: boolean): void {
+  setStimulus(id: string, active: boolean, level = 1): void {
     const target = this.targets.get(id);
     if (!target) return;
-    if (active) target.element.setAttribute(STIMULUS_ATTRIBUTE, "true");
-    else target.element.removeAttribute(STIMULUS_ATTRIBUTE);
+    if (active) {
+      target.element.style.setProperty(STIMULUS_LEVEL, level.toFixed(3));
+      if (!target.element.hasAttribute(STIMULUS_ATTRIBUTE)) target.element.setAttribute(STIMULUS_ATTRIBUTE, "true");
+    } else if (target.element.hasAttribute(STIMULUS_ATTRIBUTE)) {
+      target.element.removeAttribute(STIMULUS_ATTRIBUTE);
+      target.element.style.removeProperty(STIMULUS_LEVEL);
+    }
 
     const { stimulatedIds } = useFocusStore.getState();
     const has = stimulatedIds.includes(id);

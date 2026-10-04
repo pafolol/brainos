@@ -6,7 +6,7 @@
  *   module + entity + state -> ContextRegistry -> ActionContext -> slots
  *
  * Nothing here knows how the entity was selected or how an action will be
- * chosen. Keyboard, mouse, gaze and P300 all arrive as focus changes and
+ * chosen. Keyboard, mouse, gaze and SSVEP all arrive as focus changes and
  * commands; this layer only decides what is on offer.
  */
 
@@ -54,7 +54,7 @@ export interface ContextProvider {
 }
 
 /**
- * How many actions are shown at once. Four is the planned P300 control
+ * How many actions are shown at once. Four is the SSVEP control
  * surface; contexts may hold any number and are paged to fit.
  */
 export const SLOT_COUNT = 4;

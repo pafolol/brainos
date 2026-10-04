@@ -2,7 +2,7 @@ import type { InputSource } from "../../core/input/commands";
 
 /** One colour per input channel, used wherever that channel is shown. */
 export const SOURCE_COLOR: Record<InputSource, string> = {
-  p300: "var(--sig-p300)",
+  ssvep: "var(--sig-ssvep)",
   gaze: "var(--sig-gaze)",
   keyboard: "var(--sig-keyboard)",
   mouse: "var(--sig-mouse)",
@@ -14,7 +14,7 @@ export const SOURCE_COLOR: Record<InputSource, string> = {
 };
 
 export const SOURCE_LABEL: Record<InputSource, string> = {
-  p300: "EEG / P300",
+  ssvep: "EEG / SSVEP",
   gaze: "Eye tracking",
   keyboard: "Keyboard",
   mouse: "Mouse",

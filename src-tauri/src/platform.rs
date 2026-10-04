@@ -27,34 +27,76 @@ fn validate_app_name(app: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Where a known application lives when it is not on the PATH.
 #[cfg(target_os = "windows")]
-pub fn launch_app(app: &str) -> Result<(), String> {
+fn known_app(app: &str) -> Option<std::path::PathBuf> {
+    if !app.eq_ignore_ascii_case("blender") {
+        return None;
+    }
+    // Blender installs side by side, one folder per version; take the newest.
+    let roots = [std::env::var_os("ProgramFiles"), std::env::var_os("ProgramFiles(x86)")];
+    let mut found: Vec<std::path::PathBuf> = roots
+        .into_iter()
+        .flatten()
+        .filter_map(|root| std::fs::read_dir(std::path::Path::new(&root).join("Blender Foundation")).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path().join("blender.exe"))
+        .filter(|exe| exe.is_file())
+        .collect();
+    found.sort();
+    found.pop()
+}
+
+/// Opens an application, detached: it keeps running after BrainOS exits.
+#[cfg(target_os = "windows")]
+pub fn launch_app(app: &str, args: &[String]) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     validate_app_name(app)?;
-    Command::new("cmd")
-        .args(["/C", "start", "", app])
-        .creation_flags(CREATE_NO_WINDOW)
+    for arg in args {
+        validate_app_name(arg).map_err(|_| format!("\"{arg}\" is not a valid argument"))?;
+    }
+    // A known executable is started directly so its arguments arrive intact;
+    // anything else goes through the shell's `start`, which finds registered apps.
+    let mut command = match known_app(app) {
+        Some(exe) => {
+            let mut command = Command::new(exe);
+            command.args(args);
+            command
+        }
+        None => {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "start", "", app]).args(args).creation_flags(CREATE_NO_WINDOW);
+            command
+        }
+    };
+    command
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Could not launch {app}: {e}"))
 }
 
 #[cfg(target_os = "macos")]
-pub fn launch_app(app: &str) -> Result<(), String> {
+pub fn launch_app(app: &str, args: &[String]) -> Result<(), String> {
     validate_app_name(app)?;
-    Command::new("open")
-        .args(["-a", app])
+    let mut command = Command::new("open");
+    command.args(["-a", app]);
+    if !args.is_empty() {
+        command.arg("--args").args(args);
+    }
+    command
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Could not launch {app}: {e}"))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn launch_app(app: &str) -> Result<(), String> {
+pub fn launch_app(app: &str, args: &[String]) -> Result<(), String> {
     validate_app_name(app)?;
     Command::new(app)
+        .args(args)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Could not launch {app}: {e}"))

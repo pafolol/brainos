@@ -1,20 +1,26 @@
 # BrainOS
 
 A fullscreen desktop shell for Windows and macOS that is driven entirely by
-commands. A keyboard, a mouse, a game controller, an eye tracker, a P300
+commands. A keyboard, a mouse, a game controller, an eye tracker, an SSVEP
 decoder and an external program all reduce to the same small vocabulary before
 the interface sees them, so the UI never knows — or cares — where a command
 came from.
 
 On top of that sits a **contextual action layer**: whatever is selected,
 BrainOS offers up to four relevant actions, and the Code module uses it to
-steer a real coding agent (OpenCode) without typing code.
+steer a real coding agent (OpenCode) without typing code. The actions are
+named in a row at the bottom; each also has a coloured marker at the top,
+left, bottom or right edge of the screen. To act with the eyes, stare at
+**Start selection** for three seconds, then rest your eyes on the thing you
+mean. It is selected, you get a few seconds to read its actions, and then
+the markers flicker, each at its own rate, so a brain-computer interface can
+tell which one you are looking at (SSVEP).
 
 Tauri 2, React, TypeScript, Vite, Tailwind, Framer Motion, Zustand, Rust.
 
 More detail: [docs/architecture.md](docs/architecture.md) (the whole pipeline,
-and how a P300 decoder connects), [docs/opencode-integration.md](docs/opencode-integration.md)
-(the agent backend), [docs/blender-integration.md](docs/blender-integration.md) (plan for 3D).
+and how an SSVEP decoder connects), [docs/opencode-integration.md](docs/opencode-integration.md)
+(the agent backend), [docs/blender-integration.md](docs/blender-integration.md) (Blender through the agent).
 
 ## Run it
 
@@ -45,6 +51,11 @@ Then open Code, pick a model that works for your account with **Model**, and
 give it a task. Without OpenCode, Settings → Coding agent → Mock runs the same
 flow against a scripted agent.
 
+For the 3D module: install the "MCP for Blender" add-on in Blender and have
+`uvx` on the PATH. Open 3D, choose **Open Blender**, look at an object and
+pick Move / Scale / Material, or type what should change. The agent does the
+work in Blender through the Blender MCP tools.
+
 Tests: `npm test` (unit), `npm run test:live` (the adapter against a real
 OpenCode server and model; edits and restores the sample project).
 
@@ -74,7 +85,7 @@ d-pad or stick moves, A selects, B goes back, Start goes home.
 ## Architecture
 
 ```
- Keyboard  Mouse  Controller          Gaze      P300        External process
+ Keyboard  Mouse  Controller          Gaze      SSVEP       External process
      │       │        │                 │         │                │
      │   input adapters                 └── signals ──┐    WebSocket transport
      │       │        │                               ▼            │
@@ -99,7 +110,8 @@ d-pad or stick moves, A selects, B goes back, Start goes home.
 | `src/core/focus` | `FocusManager`, spatial navigation, `<Focusable>` / `useFocusable`, focus state store |
 | `src/core/context` | contextual actions: `ContextRegistry`, `ContextEngine` (entity, slots, confirmation, paging) |
 | `src/core/agent` | `CodingAgent` interface, agent events, session reducer, `AgentController`, OpenCode and mock adapters |
-| `src/core/stimulus` | P300 stimulus sequencer |
+| `src/core/scene` | `SceneBridge` for an external 3D tool, the Blender bridge, `SceneController` (snapshot, undo checkpoints) |
+| `src/core/stimulus` | SSVEP stimulus: which slot flickers at which frequency, and the flicker itself |
 | `src/core/websocket` | `CommandTransport` interface, native and relay transports, the external command adapter |
 | `src/core/modules` | `BrainModule` type and the module registry |
 | `src/core/system` | `SystemBridge`: the only place React touches the host OS |
@@ -150,12 +162,17 @@ Five states are tracked separately and styled separately:
 | focused | where commands land | `MOVE_*`, `FOCUS` |
 | hovered | under the pointer | mouse adapter |
 | gaze-targeted | under the user's gaze; never selects | gaze signals |
-| stimulated | flashing as a P300 stimulus | `focusManager.setStimulus(id, on)` |
+| stimulated | flickering as an SSVEP stimulus | `focusManager.setStimulus(id, on, level)` |
 | selected | just activated | `SELECT` |
 
-Stimulus onsets are written straight to the DOM inside `requestAnimationFrame`
-and reported with a wall-clock timestamp, because a decoder needs the true
-onset to cut EEG epochs.
+Only the four action markers flicker (top 8 Hz, left 10 Hz, bottom 12 Hz,
+right 15 Hz by default), and only after something has been selected with
+the eyes through Start selection; after a choice they go dark until the
+next selection. Brightness is written straight to the DOM on every
+animation frame as a sine of the time since onset, so the frequencies hold
+on any display; the onset and the frequencies are reported to the decoder.
+The flicker is off until switched on. Flicker in this range can trigger
+seizures in people with photosensitive epilepsy.
 
 ### Signals and intent
 
@@ -163,15 +180,17 @@ Signals are evidence, not commands:
 
 ```ts
 intentEngine.signal({ kind: "gaze", x: 0.52, y: 0.31, confidence: 0.94 }); // where
-intentEngine.signal({ kind: "p300", target: "code", confidence: 0.91 });   // which
+intentEngine.signal({ kind: "ssvep", target: "context-action-2", confidence: 0.91 }); // which
 ```
 
-Gaze only ever updates `gazeTarget`. A P300 goes through the `IntentPolicy`
-for the kind of thing it points at: `NavigationPolicy` for ordinary targets
-(`FOCUS` then `SELECT`), `ContextMenuPolicy` for action slots (`ACTIVATE`, so
-focus stays on the entity), `ConfirmationPolicy` when confirming something
-destructive (needs a stronger signal), `KeyboardPolicy` for a future P300
-speller. Replace any of them with `intentEngine.setPolicy(policy, mode)`;
+Gaze only ever updates `gazeTarget`. An SSVEP detection names a frequency,
+which BrainOS matches to the action slot flickering at it, and then goes
+through the `IntentPolicy` for the kind of thing it points at:
+`ContextMenuPolicy` for action slots (`ACTIVATE`, so the entity stays
+selected), `ConfirmationPolicy` when confirming something destructive (needs
+a stronger signal), `NavigationPolicy` for a detection that names some other
+target directly (`FOCUS` then `SELECT`), `KeyboardPolicy` for a future
+on-screen keyboard. Replace any of them with `intentEngine.setPolicy(policy, mode)`;
 nothing downstream changes.
 
 ### Contextual actions
@@ -231,7 +250,7 @@ port with `BRAINOS_WS_PORT`). Send JSON text frames, one message or an array:
 { "type": "MOVE_RIGHT" }
 { "type": "OPEN", "target": "code" }
 { "signal": "gaze", "x": 0.52, "y": 0.31, "confidence": 0.94 }
-{ "signal": "p300", "target": "code", "confidence": 0.91 }
+{ "signal": "ssvep", "frequency": 10, "confidence": 0.91 }      // or "position": "W", or "target": "context-action-2"
 { "type": "ACTIVATE", "target": "context-action-2" }
 { "request": "state" }
 { "simulate": "gaze", "target": "code.preview.el.2" }   // development aid
@@ -245,8 +264,8 @@ BrainOS sends back:
 | `context` | the entity or the four action slots changed: `{ id, label, entity, confirming, slots }` |
 | `focus` | focus moved |
 | `module` | a module opened or closed |
-| `stimulus` | a flash began: `targets`, `onset` (Unix ms), `durationMs` |
-| `intent` | a P300 was accepted or rejected, with the reason |
+| `stimulus` | the flicker started, stopped or changed: `active`, `onset` (Unix ms), `refreshHz`, and `targets` (`id`, `position`, `frequency` of each slot) |
+| `intent` | an SSVEP detection was accepted or rejected, with the reason |
 | `error` | a message could not be understood |
 
 Test it without hardware:
@@ -255,16 +274,16 @@ Test it without hardware:
 npm run send -- OPEN code
 npm run send -- FOCUS brain SELECT
 npm run send -- gaze 0.52 0.31 0.94
-npm run send -- p300 brain 0.9
 npm run send -- look code.preview.el.2          # gaze selects an entity
-npm run send -- p300 context-action-2 0.92      # P300 picks its second action
+npm run send -- ssvep 10hz 0.92                 # the decoder found 10 Hz: the left action
+npm run send -- ssvep W 0.92                    # the same action, by compass point
 npm run send -- state
 npm run send -- listen
 
 python tools/brainos_client.py repl      # pip install websockets
 ```
 
-`tools/brainos_client.py` is also importable (`BrainOS().command / gaze / p300
+`tools/brainos_client.py` is also importable (`BrainOS().command / gaze / ssvep
 / state / events`) and is the intended starting point for the BCI process.
 
 The transport is behind `CommandTransport` (`start`, `stop`, `send`); swapping
@@ -273,26 +292,38 @@ WebSockets for another channel means writing one class.
 ## Simulators
 
 - **Demo console (F2)** floats over any screen: send every command, open and
-  close apps, start and tune the P300 flash sequence, fire detections (strong,
+  close apps, start and tune the SSVEP flicker, fire detections (strong,
   weak, on the gazed target), drive gaze, run the guided demo.
 - **Context actions** group (console and Demo module): "Gaze → next entity"
-  and "P300 → action 1…4" rehearse the hybrid flow through the Intent Engine;
-  "Flash actions only" restricts the stimulus to the four slots.
+  and "SSVEP 8 Hz → N" … "SSVEP 15 Hz → E" rehearse the hybrid flow through
+  the Intent Engine.
 - **Demo module** has the same controls as focus targets.
 - **Brain module** draws each command travelling from its source through the
   engines, with the intent decision, the targets as the focus system sees
   them, and an illustrative EEG trace.
 - **Gaze follows pointer** turns the mouse into an eye tracker.
+- **Dwell controls** (scroll and zoom on the right edge of the Code page):
+  rest the pointer or simulated gaze on one for about a second and it
+  acts until you move away. `npm run send -- look code.view.down` does the
+  same over the socket.
 
 ## Known limits
 
 - The EEG trace in the Brain module is synthetic. BrainOS receives decisions
   from a decoder; it does not process EEG.
-- Terminal runs on mock content; 3D launches Blender and lists sample scenes.
+- Terminal runs on mock content.
+- 3D needs Blender with the "MCP for Blender" add-on, `uvx`, and OpenCode with
+  a working model. The viewport is a picture refreshed every few seconds, the
+  agent makes every change (several seconds each), and the browser preview
+  shows a sample scene. See `docs/blender-integration.md`.
 - Code needs OpenCode installed with a working model. Its diff and undo need
   the project to be a git repository, undo is per task, and the preview shows
   `index.html` only, without running scripts.
-- The P300 speller (on-screen keyboard) does not exist yet; tasks are given
+- No real EEG has been connected yet: the flicker, the frequency matching
+  and the socket protocol are in place and tested with simulated detections,
+  but how well a real decoder separates the four frequencies on a given
+  display and headset is untested.
+- There is no on-screen keyboard yet; tasks are given
   by suggestion, by pointing at an element, or by typing. Files lists the real home folder
   in the desktop app (read-only) and sample data in the browser.
 - The Browser module shows pages in a read-only frame; sites that forbid

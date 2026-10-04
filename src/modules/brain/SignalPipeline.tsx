@@ -4,10 +4,10 @@ import { useFocusStore } from "../../core/focus/focusStore";
 import { describeCommand, type InputSource } from "../../core/input/commands";
 import { useTelemetry } from "../../stores/telemetryStore";
 
-type NodeSource = Extract<InputSource, "p300" | "gaze" | "keyboard" | "mouse" | "controller" | "websocket">;
+type NodeSource = Extract<InputSource, "ssvep" | "gaze" | "keyboard" | "mouse" | "controller" | "websocket">;
 
 const SOURCES: { id: NodeSource; y: number }[] = [
-  { id: "p300", y: 44 },
+  { id: "ssvep", y: 44 },
   { id: "gaze", y: 106 },
   { id: "keyboard", y: 178 },
   { id: "mouse", y: 240 },
@@ -30,7 +30,7 @@ const toEngine = (y: number) =>
   `M${SOURCE_RIGHT} ${y} C ${SOURCE_RIGHT + 200} ${y}, ${ENGINE.x - 200} ${midY(ENGINE)}, ${ENGINE.x} ${midY(ENGINE)}`;
 const ENGINE_TO_SHELL = `M${ENGINE.x + ENGINE.w} ${midY(ENGINE)} L ${SHELL.x} ${midY(SHELL)}`;
 
-const viaIntent = (source: NodeSource) => source === "p300" || source === "gaze";
+const viaIntent = (source: NodeSource) => source === "ssvep" || source === "gaze";
 const sourceY = (source: NodeSource) => SOURCES.find((s) => s.id === source)?.y ?? 0;
 
 /** Demo and scripted commands enter where an external controller would. */
@@ -133,7 +133,7 @@ export function SignalPipeline() {
   // A rejected detection reaches the Intent Engine and stops there.
   useEffect(() => {
     if (!mounted.current || !lastIntent || lastIntent.decision.accepted) return;
-    spawn({ color: SOURCE_COLOR.p300, durationMs: 420, path: toIntent(sourceY("p300")) });
+    spawn({ color: SOURCE_COLOR.ssvep, durationMs: 420, path: toIntent(sourceY("ssvep")) });
   }, [lastIntent]);
 
   useEffect(() => {
@@ -179,7 +179,7 @@ export function SignalPipeline() {
         );
       })}
 
-      <Box box={INTENT} title="Intent Engine" detail={intentDetail} color={SOURCE_COLOR.p300} flashKey={lastIntent?.id ?? 0} />
+      <Box box={INTENT} title="Intent Engine" detail={intentDetail} color={SOURCE_COLOR.ssvep} flashKey={lastIntent?.id ?? 0} />
       <Box
         box={ENGINE}
         title="Input Engine"

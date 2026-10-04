@@ -164,7 +164,7 @@ interface TextTargetProps {
 
 /**
  * Text entry driven by TEXT commands rather than a DOM input, so typing
- * works identically from a keyboard, a P300 speller or an external process.
+ * works identically from a keyboard, an on-screen keyboard or an external process.
  */
 export function TextTarget({
   id,

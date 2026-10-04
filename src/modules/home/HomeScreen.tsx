@@ -19,19 +19,6 @@ function columnsFor(count: number): number {
   return Math.min(MAX_COLUMNS, Math.ceil(count / 2));
 }
 
-function Hint({ keys, label }: { keys: string[]; label: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      {keys.map((key) => (
-        <span key={key} className="kbd">
-          {key}
-        </span>
-      ))}
-      <span className="ml-1 text-[0.95rem] text-muted">{label}</span>
-    </span>
-  );
-}
-
 /**
  * The launcher. It knows nothing about individual apps: tiles, order and
  * colours all come from the module registry.
@@ -136,11 +123,6 @@ export function HomeScreen() {
                 </motion.div>
               )}
             </AnimatePresence>
-          </div>
-          <div className="flex items-center gap-[1.4rem] pt-2">
-            <Hint keys={["←", "↑", "↓", "→"]} label="Move" />
-            <Hint keys={["Enter"]} label="Select" />
-            <Hint keys={["1–4"]} label="Actions" />
           </div>
         </footer>
       </motion.main>

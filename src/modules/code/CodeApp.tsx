@@ -1,6 +1,9 @@
-import { ArrowUp, Cpu, FolderGit2, History, ListChecks, Plus } from "lucide-react";
-import { useEffect, useMemo } from "react";
-import { FocusButton, SectionTitle, TextTarget } from "../../components/ui/controls";
+import { ArrowUp, FolderGit2, History, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo } from "react";
+import { Island } from "../../components/agent/Island";
+import { ModelPicker } from "../../components/agent/ModelPicker";
+import { Sheet } from "../../components/agent/Sheet";
+import { FocusButton, TextTarget } from "../../components/ui/controls";
 import type { TaskMode } from "../../core/agent/types";
 import { Focusable } from "../../core/focus/Focusable";
 import { inputEngine } from "../../core/input/InputEngine";
@@ -11,32 +14,26 @@ import { useAgentStore } from "../../stores/agentStore";
 import { notify } from "../../stores/notificationStore";
 import { useSettings } from "../../stores/settingsStore";
 import { ChangesPane } from "./ChangesPane";
-import { CHANGE_PREFIX, PREVIEW_PREFIX, PROMPT_ID, useCodeUi, type CodeTab } from "./codeUi";
+import { CHANGE_PREFIX, ELEMENT_SUGGESTION_INSTRUCTIONS, PREVIEW_PREFIX, PROMPT_ID, labelElement, useCodeUi } from "./codeUi";
 import { agentContext, changeContext, elementContext, type CodeOps, type CodeView } from "./contexts";
+import { codeIslandView } from "./islandView";
 import { PreviewPane } from "./PreviewPane";
-import { Timeline } from "./Timeline";
 
-/** Tasks that can be given with one selection, for users who cannot type quickly. */
-const SUGGESTIONS = ["Change the heading to BrainOS", "Add a dark colour theme", "Add a pricing section with three plans"];
-
-const TABS: { id: CodeTab; label: string }[] = [
-  { id: "preview", label: "Preview" },
-  { id: "changes", label: "Changes" },
-  { id: "tests", label: "Tests" },
-];
+/** Starting points, offered until the assistant has suggestions of its own. */
+const STARTERS = ["Change the heading to BrainOS", "Add a dark colour theme", "Add a pricing section with three plans"];
 
 function send(text: string, mode: TaskMode = "build"): void {
-  useCodeUi.setState({ draft: "", mode: "build" });
+  useCodeUi.setState({ draft: "", mode: "build", sheet: null });
   // The task is now the subject, not whatever was pointed at: when the agent
   // finishes, the actions on offer should be about its result.
   contextEngine.setEntity(null);
-  void agentController.sendTask(text, mode);
+  void agentController.sendTask(text, mode, ELEMENT_SUGGESTION_INSTRUCTIONS);
 }
 
 /** Everything the contextual actions can do, bound to the controller and view. */
 const ops: CodeOps = {
   compose: (prefill, mode) => {
-    useCodeUi.setState((ui) => ({ draft: prefill ?? ui.draft, mode: mode ?? ui.mode }));
+    useCodeUi.setState((ui) => ({ draft: prefill ?? ui.draft, mode: mode ?? ui.mode, sheet: null }));
     // Through the Input Engine, like any other change of focus.
     inputEngine.dispatch({ type: "FOCUS", target: PROMPT_ID }, "system");
   },
@@ -44,10 +41,7 @@ const ops: CodeOps = {
   retry: () => void agentController.retry(),
   stop: () => void agentController.stop(),
   respond: (reply, answer) => void agentController.respond(reply, answer),
-  runTests: () => {
-    useCodeUi.setState({ tab: "tests" });
-    void agentController.runTests();
-  },
+  runTests: () => void agentController.runTests(),
   undo: () => void agentController.undo(),
   accept: () => agentController.accept(),
   dismissError: () => agentController.dismissError(),
@@ -56,167 +50,106 @@ const ops: CodeOps = {
     const latest = useAgentStore.getState().sessions[0];
     if (latest) void agentController.resumeSession(latest.id);
   },
-  showTab: (tab) => useCodeUi.setState({ tab }),
-  showChange: (path) => useCodeUi.setState({ tab: "changes", selectedChange: path }),
+  show: (sheet) => useCodeUi.setState({ sheet }),
+  showChange: (path) => useCodeUi.setState({ sheet: "changes", selectedChange: path }),
   toggleDetails: () => useCodeUi.setState((ui) => ({ details: !ui.details })),
-  pickModel: () => useCodeUi.setState({ modelPicker: true }),
+  pickModel: () => useCodeUi.setState({ sheet: "model" }),
   reconnect: () => void agentController.connect(),
   useMockAgent: () => useSettings.getState().patch("agent", { backend: "mock" }),
   goHome: () => void inputEngine.dispatch({ type: "HOME" }, "system"),
   say: (title, detail) => notify(title, detail),
 };
 
-function ModelPicker() {
-  const availability = useAgentStore((s) => s.availability);
-  const model = useSettings((s) => s.agent.model);
-  const choose = (id: string) => {
-    useSettings.getState().patch("agent", { model: id });
-    useCodeUi.setState({ modelPicker: false });
-  };
+const closeSheet = () => useCodeUi.setState({ sheet: null });
 
-  useEffect(
-    () =>
-      pushBackHandler(() => {
-        useCodeUi.setState({ modelPicker: false });
-        return true;
-      }),
-    [],
-  );
+/** Projects and their earlier sessions, to choose from. */
+function ProjectList() {
+  const { projects, project, sessions, session, projectsRoot } = useAgentStore();
 
   return (
-    <>
-      <SectionTitle aside="Esc to close">Model</SectionTitle>
-      <div className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 p-1">
-        <Focusable id="code.model.default" priority={2} active={model === ""} onSelect={() => choose("")} className="fx-ring row">
-          <span className="min-w-0">
-            <span className="block truncate text-[1rem] font-semibold">Agent default</span>
-            <span className="block truncate text-[0.85rem] text-muted">{availability?.defaultModel ?? "not set"}</span>
-          </span>
+    <div className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 p-1">
+      {projects.length === 0 && (
+        <p className="px-2 text-[1rem] leading-relaxed text-muted">
+          No projects in <span className="font-mono text-text">{projectsRoot}</span> yet. Create one with{" "}
+          <span className="font-mono text-text">npm run sample</span>.
+        </p>
+      )}
+      {projects.map((item, index) => (
+        <Focusable
+          key={item.path}
+          id={`code.project.${index}`}
+          priority={item.path === project?.path ? 2 : index === 0 ? 1 : 0}
+          active={item.path === project?.path}
+          onSelect={() => {
+            void agentController.selectProject(item);
+            if (projects.length === 1) closeSheet();
+          }}
+          className="fx-ring row"
+        >
+          <FolderGit2 className="size-[1.2rem] flex-none" />
+          <span className="truncate text-[1.05rem] font-semibold">{item.name}</span>
         </Focusable>
-        {availability?.models.map((item, index) => (
-          <Focusable
-            key={item.id}
-            id={`code.model.${index}`}
-            active={item.id === model}
-            onSelect={() => choose(item.id)}
-            className="fx-ring row"
-          >
-            <span className="min-w-0">
-              <span className="block truncate text-[1rem] font-semibold">{item.label}</span>
-              <span className="block truncate text-[0.85rem] text-muted">{item.provider}</span>
-            </span>
-          </Focusable>
-        ))}
-      </div>
-    </>
-  );
-}
-
-function ProjectPane() {
-  const { projects, project, sessions, session, availability, connecting, agentName, projectsRoot } = useAgentStore();
-  const model = useSettings((s) => s.agent.model);
-
-  return (
-    <>
-      <SectionTitle aside={projects.length ? undefined : projectsRoot}>Projects</SectionTitle>
-      <div className="flex flex-col gap-1.5">
-        {projects.map((item, index) => (
-          <Focusable
-            key={item.path}
-            id={`code.project.${index}`}
-            priority={index === 0 ? 1 : 0}
-            active={item.path === project?.path}
-            onSelect={() => void agentController.selectProject(item)}
-            className="fx-ring row"
-          >
-            <FolderGit2 className="size-[1.2rem] flex-none" />
-            <span className="truncate text-[1.02rem] font-semibold">{item.name}</span>
-          </Focusable>
-        ))}
-        {availability?.available && projects.length === 0 && (
-          <p className="px-2 text-[0.95rem] leading-relaxed text-muted">
-            No folders here yet. Create one with <span className="font-mono text-text">npm run sample</span>.
-          </p>
-        )}
-      </div>
+      ))}
 
       {project && (
         <>
-          <div className="mt-5">
-            <SectionTitle>Sessions</SectionTitle>
-          </div>
-          <div className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 p-1">
-            <FocusButton id="code.session.new" label="New session" icon={<Plus />} block onSelect={ops.newSession} />
-            {sessions.slice(0, 5).map((item, index) => (
-              <Focusable
-                key={item.id}
-                id={`code.session.${index}`}
-                active={item.id === session.sessionId}
-                onSelect={() => void agentController.resumeSession(item.id)}
-                className="fx-ring row"
-              >
-                <History className="size-[1.1rem] flex-none" />
-                <span className="truncate text-[0.95rem]">{item.title}</span>
-              </Focusable>
-            ))}
-          </div>
+          <div className="mt-4 px-1 text-[0.95rem] font-semibold text-muted">Earlier work in {project.name}</div>
+          <FocusButton
+            id="code.session.new"
+            label="Start fresh"
+            icon={<Plus />}
+            block
+            onSelect={() => {
+              ops.newSession();
+              closeSheet();
+            }}
+          />
+          {sessions.slice(0, 6).map((item, index) => (
+            <Focusable
+              key={item.id}
+              id={`code.session.${index}`}
+              active={item.id === session.sessionId}
+              onSelect={() => {
+                void agentController.resumeSession(item.id);
+                closeSheet();
+              }}
+              className="fx-ring row"
+            >
+              <History className="size-[1.1rem] flex-none" />
+              <span className="truncate text-[0.98rem]">{item.title}</span>
+            </Focusable>
+          ))}
         </>
       )}
-
-      <div className="mt-auto flex flex-col gap-2 pt-4">
-        <div className="rounded-xl bg-panel-strong px-4 py-3 text-[0.9rem] leading-snug">
-          <div className="flex items-center gap-2 font-semibold text-text">
-            <span className="status-dot" data-on={availability?.available ?? false} />
-            {agentName || "Agent"}
-          </div>
-          <div className="mt-1 text-muted">
-            {connecting ? "Connecting…" : availability ? (availability.available ? availability.detail : "Not available") : "Not connected"}
-          </div>
-        </div>
-        <FocusButton
-          id="code.model"
-          label="Model"
-          icon={<Cpu />}
-          block
-          disabled={!availability?.available}
-          trailing={<span className="max-w-[9rem] truncate font-mono text-[0.82rem]">{model ? model.split("/").pop() : "default"}</span>}
-          onSelect={ops.pickModel}
-        />
-      </div>
-    </>
+    </div>
   );
 }
 
-function TestsPane() {
+function TestResult() {
   const lastTest = useAgentStore((s) => s.session.lastTest);
-  const testCommand = useAgentStore((s) => s.testCommand);
-  if (!lastTest) {
-    return (
-      <div className="grid h-full place-items-center text-[1.05rem] text-muted">
-        {testCommand ? `No test run yet. "Test" runs ${testCommand}.` : "This project has no test script."}
-      </div>
-    );
-  }
+  if (!lastTest) return <p className="text-[1.05rem] text-muted">The checks have not been run yet.</p>;
   return (
-    <div className="flex h-full flex-col gap-3">
-      <div className={`text-[1.1rem] font-semibold ${lastTest.passed ? "text-[var(--sig-controller)]" : "text-[var(--sig-websocket)]"}`}>
+    <>
+      <div className={`mb-3 text-[1.1rem] font-semibold ${lastTest.passed ? "text-[var(--sig-controller)]" : "text-[var(--sig-websocket)]"}`}>
         {lastTest.summary}
       </div>
       <pre className="scroll-y m-0 min-h-0 flex-1 rounded-xl bg-black/35 px-4 py-3 font-mono text-[0.9rem] leading-[1.6] text-text/85">
         {lastTest.output}
       </pre>
-    </div>
+    </>
   );
 }
 
 /**
- * A control surface for a coding agent, not an editor: pick a project, give
- * a task, watch what the agent does, and steer it with the contextual
- * actions at the bottom of the screen.
+ * A control surface for a coding agent, not an editor. The page being built
+ * fills the screen; a status island says what the assistant is doing in
+ * plain words; the contextual actions steer it. Lists and details (projects,
+ * what changed, check results, the model) open as sheets only when asked for.
  */
 export default function CodeApp() {
   const store = useAgentStore();
-  const { draft, mode, tab, modelPicker, elements } = useCodeUi();
+  const { draft, mode, sheet, elements, details } = useCodeUi();
+  const { entityId } = useContextState();
   const { session, availability, project } = store;
   const busy = session.status === "working" || session.status === "waiting";
   const ready = Boolean(availability?.available && project);
@@ -227,11 +160,11 @@ export default function CodeApp() {
     }
   }, []);
 
-  // Fresh changes are worth looking at; failing tests are worth reading.
+  // With several projects and none chosen, the list is the first thing to see.
+  const mustChoose = Boolean(availability?.available && !project && store.projects.length > 0);
   useEffect(() => {
-    if (session.status === "tests_failed") useCodeUi.setState({ tab: "tests" });
-    else if (session.status === "changed") useCodeUi.setState({ tab: "preview" });
-  }, [session.status]);
+    if (mustChoose) useCodeUi.setState({ sheet: "projects" });
+  }, [mustChoose]);
 
   const view: CodeView = useMemo(
     () => ({
@@ -257,100 +190,145 @@ export default function CodeApp() {
   );
   useContextProvider(
     "code.entity",
-    ({ entityId }) => {
+    ({ entityId: id }) => {
       // While the agent is working or asking, its state is what matters:
       // Stop and Allow must never be hidden behind an element's actions.
-      if (!entityId || busy) return null;
-      if (entityId.startsWith(PREVIEW_PREFIX)) {
-        const element = elements.find((item) => item.id === entityId);
-        return element ? elementContext(element, false, ops) : null;
+      if (!id || busy) return null;
+      if (id.startsWith(PREVIEW_PREFIX)) {
+        const element = elements.find((item) => item.id === id);
+        return element ? elementContext(element, false, ops, session.targetSuggestions) : null;
       }
-      if (entityId.startsWith(CHANGE_PREFIX)) {
-        const file = files[Number(entityId.slice(CHANGE_PREFIX.length))];
+      if (id.startsWith(CHANGE_PREFIX)) {
+        const file = files[Number(id.slice(CHANGE_PREFIX.length))];
         return file ? changeContext(file.path, false, ops) : null;
       }
       return null;
     },
-    [elements, files, busy],
+    [elements, files, busy, session.targetSuggestions],
     10,
   );
 
   // Back lets go of a selected element before it leaves the app, which
   // brings the agent's own actions (Accept, Undo…) back.
-  const { entityId } = useContextState();
   const holdingEntity = Boolean(entityId?.startsWith(PREVIEW_PREFIX) || entityId?.startsWith(CHANGE_PREFIX));
   useEffect(() => {
-    if (!holdingEntity) return;
+    if (!holdingEntity || sheet) return;
     return pushBackHandler(() => {
       contextEngine.setEntity(null);
       return true;
     });
-  }, [holdingEntity]);
+  }, [holdingEntity, sheet]);
 
   const submit = () => {
-    if (draft.trim() && !busy) send(draft, mode);
+    if (draft.trim() && ready && !busy) send(draft, mode);
   };
 
+  const selected = elements.find((item) => item.id === entityId);
+  const island = {
+    connecting: store.connecting || availability === null,
+    agentAvailable: availability?.available ?? false,
+    projectName: project?.name ?? null,
+    session,
+    selectedLabel: selected ? labelElement(selected) : null,
+  };
+  const toggleDetails = useCallback((open: boolean) => useCodeUi.setState({ details: open }), []);
+
   return (
-    <div className="grid h-full grid-cols-[19rem_minmax(0,1fr)_minmax(0,1.05fr)] gap-[1.2rem]">
-      <aside className="panel flex min-h-0 flex-col p-4">{modelPicker ? <ModelPicker /> : <ProjectPane />}</aside>
+    <div className="relative h-full">
+      <div className="absolute inset-0">
+        {ready ? (
+          <PreviewPane interactive={sheet === null} />
+        ) : (
+          <div className="grid h-full place-items-center text-center">
+            <div>
+              <div className="font-display text-[2.2rem] font-light leading-tight">
+                {island.connecting ? "Getting the assistant ready" : availability?.available ? "Choose a project to begin" : "The assistant isn't running"}
+              </div>
+              <p className="mx-auto mt-4 max-w-[36rem] text-[1.15rem] leading-relaxed text-muted">
+                {island.connecting
+                  ? "This takes a few seconds the first time."
+                  : availability?.available
+                    ? "Your page will appear here. Point at anything on it to change it."
+                    : "Choose Try again below. If it keeps failing, the assistant may not be installed."}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
 
-      <section className="panel flex min-h-0 flex-col gap-3 p-4">
-        <Timeline />
-        <div className="flex flex-none flex-wrap gap-2">
-          {SUGGESTIONS.map((suggestion, index) => (
-            <FocusButton
-              key={suggestion}
-              id={`code.suggest.${index}`}
-              label={suggestion}
-              disabled={!ready || busy}
-              onSelect={() => send(suggestion)}
-              className="!min-h-[2.8rem] !text-[0.95rem]"
-            />
-          ))}
-        </div>
-        <div className="flex flex-none gap-2">
-          <TextTarget
-            id={PROMPT_ID}
-            value={draft}
-            onChange={(next) => useCodeUi.setState((ui) => ({ draft: typeof next === "function" ? next(ui.draft) : next }))}
-            onSubmit={submit}
-            placeholder={mode === "plan" ? "Describe what to plan, then press Enter" : "Describe a task, then press Enter"}
-            className="flex-1"
-          />
-          <FocusButton
-            id="code.mode"
-            label={mode === "plan" ? "Plan" : "Build"}
-            icon={<ListChecks />}
-            active={mode === "plan"}
-            onSelect={() => useCodeUi.setState({ mode: mode === "plan" ? "build" : "plan" })}
-          />
-          <FocusButton id="code.send" label="Send" icon={<ArrowUp />} disabled={!ready || busy || !draft.trim()} onSelect={submit} />
-        </div>
-      </section>
+      {/* Hidden under a sheet, so focus moves into the sheet instead of staying behind it. */}
+      {sheet === null && (
+        <Island
+          id="code.island"
+          view={codeIslandView(island)}
+          idle={codeIslandView(island, true)}
+          open={details}
+          onToggle={toggleDetails}
+        />
+      )}
 
-      <section className="panel flex min-h-0 flex-col gap-3 p-4">
-        <div className="flex flex-none gap-2">
-          {TABS.map((item) => (
-            <FocusButton
-              key={item.id}
-              id={`code.tab.${item.id}`}
-              label={item.label}
-              active={tab === item.id}
-              onSelect={() => useCodeUi.setState({ tab: item.id })}
-              className="!min-h-[2.8rem]"
-              trailing={
-                item.id === "changes" && files.length ? (
-                  <span className="font-mono text-[0.85rem]">{files.length}</span>
-                ) : undefined
+      {ready && sheet === null && (
+        <div className="absolute inset-x-0 bottom-[1.1rem] z-10 flex flex-col items-center gap-[0.7rem]">
+          {!busy && !draft && (
+            <div className="flex flex-wrap justify-center gap-2">
+              {(session.suggestions.length ? session.suggestions : STARTERS).map((suggestion, index) => (
+                <FocusButton
+                  key={suggestion}
+                  id={`code.suggest.${index}`}
+                  label={suggestion}
+                  onSelect={() => send(suggestion)}
+                  className="scene-chip"
+                />
+              ))}
+            </div>
+          )}
+          <div className="flex w-[44rem] max-w-[90%] gap-2">
+            <TextTarget
+              id={PROMPT_ID}
+              value={draft}
+              onChange={(next) => useCodeUi.setState((ui) => ({ draft: typeof next === "function" ? next(ui.draft) : next }))}
+              onSubmit={submit}
+              placeholder={
+                mode === "plan"
+                  ? "Say what to plan, and nothing will change yet"
+                  : island.selectedLabel
+                    ? `Say what to do with the ${island.selectedLabel.split(" ")[0].toLowerCase()}`
+                    : "Say what you would like to change"
               }
+              className="scene-prompt flex-1"
             />
-          ))}
+            <FocusButton
+              id="code.send"
+              label="Send"
+              icon={<ArrowUp />}
+              disabled={busy || !draft.trim()}
+              onSelect={submit}
+              className="scene-chip !min-h-[3.6rem]"
+            />
+          </div>
         </div>
-        <div className="min-h-0 flex-1">
-          {tab === "preview" ? <PreviewPane /> : tab === "changes" ? <ChangesPane /> : <TestsPane />}
-        </div>
-      </section>
+      )}
+
+      {sheet === "projects" && (
+        <Sheet title="Projects" onClose={closeSheet}>
+          <ProjectList />
+        </Sheet>
+      )}
+      {sheet === "model" && (
+        <Sheet title="Assistant model" aside={store.agentName} onClose={closeSheet}>
+          <ModelPicker idPrefix="code.model" availability={availability} onClose={closeSheet} />
+        </Sheet>
+      )}
+      {sheet === "changes" && (
+        <Sheet title="What changed" size="wide" onClose={closeSheet}>
+          <ChangesPane />
+        </Sheet>
+      )}
+      {sheet === "tests" && (
+        <Sheet title="Check results" size="wide" onClose={closeSheet}>
+          <TestResult />
+        </Sheet>
+      )}
     </div>
   );
 }

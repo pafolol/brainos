@@ -80,8 +80,51 @@ pub fn get_battery() -> Option<BatteryInfo> {
 }
 
 #[tauri::command]
-pub fn launch_app(app: String) -> Result<(), String> {
-    platform::launch_app(&app)
+pub fn launch_app(app: String, args: Option<Vec<String>>) -> Result<(), String> {
+    platform::launch_app(&app, &args.unwrap_or_default())
+}
+
+/// Largest reply accepted from a local program.
+const MAX_LOCAL_REPLY: usize = 16 * 1024 * 1024;
+
+/// Sends one JSON message to a program listening on this machine and returns
+/// its JSON reply.
+///
+/// This is transport for local companions that speak JSON over a plain TCP
+/// socket, which a webview cannot open itself (e.g. an add-on inside a
+/// creative tool). Only `127.0.0.1` can be reached, and what the messages
+/// mean is entirely the frontend's business.
+#[tauri::command]
+pub async fn local_request(port: u16, payload: String, timeout_ms: Option<u64>) -> Result<String, String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let exchange = async {
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .map_err(|e| format!("Nothing is listening on port {port}: {e}"))?;
+        stream.write_all(payload.as_bytes()).await.map_err(|e| e.to_string())?;
+
+        // The peer sends one JSON value with no framing; read until it parses.
+        let mut reply = Vec::new();
+        let mut chunk = [0u8; 16 * 1024];
+        loop {
+            let read = stream.read(&mut chunk).await.map_err(|e| e.to_string())?;
+            if read == 0 {
+                return Err("The connection closed before a full reply arrived".to_string());
+            }
+            reply.extend_from_slice(&chunk[..read]);
+            if reply.len() > MAX_LOCAL_REPLY {
+                return Err("The reply is too large".to_string());
+            }
+            if serde_json::from_slice::<serde_json::Value>(&reply).is_ok() {
+                return String::from_utf8(reply).map_err(|e| e.to_string());
+            }
+        }
+    };
+
+    tokio::time::timeout(std::time::Duration::from_millis(timeout_ms.unwrap_or(15_000)), exchange)
+        .await
+        .map_err(|_| format!("No reply from port {port} in time"))?
 }
 
 #[tauri::command]

@@ -18,6 +18,7 @@ import type {
   FileChange,
   PermissionReply,
   TaskMode,
+  ToolServer,
 } from "./types";
 
 /** The slice of application state the controller reads and writes. */
@@ -46,6 +47,14 @@ export interface AgentControllerOptions {
   report?: (title: string, detail?: string) => void;
   /** File shown in the preview pane. */
   previewFile?: string;
+  /**
+   * Chooses the working folder itself instead of offering the agent's
+   * projects, for modules whose work is not a code project. Receives the
+   * folder the agent's projects live in.
+   */
+  workspace?: (projectsRoot: string) => AgentProject;
+  /** Tool servers the agent needs in that workspace. */
+  toolServers?: ToolServer[];
 }
 
 function message(error: unknown): string {
@@ -114,6 +123,16 @@ export class AgentController {
 
     try {
       const { root, projects } = await agent.listProjects();
+      if (this.options.workspace) {
+        const workspace = this.options.workspace(root);
+        this.set({ projectsRoot: root, projects: [workspace] });
+        await this.selectProject(workspace);
+        for (const server of this.options.toolServers ?? []) {
+          const connected = (await agent.addToolServer?.(workspace, server)) ?? false;
+          if (!connected) this.options.report?.(`The agent could not start "${server.name}" tools`, server.command.join(" "));
+        }
+        return availability;
+      }
       this.set({ projectsRoot: root, projects });
       if (projects.length === 1) await this.selectProject(projects[0]);
     } catch (error) {
@@ -187,8 +206,11 @@ export class AgentController {
 
   // ---- work ---------------------------------------------------------------
 
-  /** Gives the agent a task, starting a session first if there is none. */
-  async sendTask(text: string, mode: TaskMode = "build"): Promise<boolean> {
+  /**
+   * Gives the agent a task, starting a session first if there is none.
+   * `context` is background the user did not type (e.g. what is selected).
+   */
+  async sendTask(text: string, mode: TaskMode = "build", context?: string): Promise<boolean> {
     const task = text.trim();
     if (!this.agent || !task) return false;
     if (this.view.session.status === "working" || this.view.session.status === "waiting") return false;
@@ -198,7 +220,12 @@ export class AgentController {
 
     this.setSession((session) => taskSent(session, task, mode));
     try {
-      await this.agent.sendTask(sessionId, { text: task, mode, model: this.options.getPreferences().model || undefined });
+      await this.agent.sendTask(sessionId, {
+        text: task,
+        mode,
+        context,
+        model: this.options.getPreferences().model || undefined,
+      });
       return true;
     } catch (error) {
       this.fail(sessionId, error);

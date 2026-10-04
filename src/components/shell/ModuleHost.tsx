@@ -63,7 +63,7 @@ class ModuleBoundary extends Component<{ name: string; children: ReactNode }, { 
       <div className="grid h-full place-items-center text-center">
         <div>
           <div className="font-display text-[1.8rem] font-light">{this.props.name} stopped working</div>
-          <div className="mt-3 text-[1.1rem] text-muted">Press Esc to go home, then open it again.</div>
+          <div className="mt-3 text-[1.1rem] text-muted">Go home, then open it again.</div>
         </div>
       </div>
     );
@@ -91,8 +91,12 @@ function ModuleSurface({ module, origin }: { module: BrainModule; origin: Rect |
       />
       <motion.div
         variants={content}
-        className="absolute inset-0 px-[2rem] pb-[2rem] pt-[4.4rem]"
-        style={{ paddingBottom: "calc(2rem + var(--dev-dock, 0rem) + var(--action-dock, 0rem))" }}
+        className="absolute inset-0 transition-[padding] duration-200"
+        style={{
+          paddingTop: "calc(4.4rem + var(--action-top, 0rem))",
+          paddingInline: "calc(2rem + var(--action-side, 0rem))",
+          paddingBottom: "calc(2rem + var(--dev-dock, 0rem) + var(--action-dock, 0rem))",
+        }}
       >
         <FocusScope name={moduleScope(module.id)}>
           <ModuleBoundary name={module.name}>

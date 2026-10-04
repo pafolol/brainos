@@ -36,7 +36,7 @@ export type IntentListener = (record: IntentRecord) => void;
  * Sits between raw signals and the Input Engine.
  *
  *   gaze  -> where      (updates gazeTarget, never dispatches)
- *   p300  -> which      (goes through the policy for the current
+ *   ssvep -> which      (goes through the policy for the current
  *                        interaction mode; may dispatch commands)
  *
  * It has no React or DOM dependencies; everything it touches is injected.

@@ -5,7 +5,7 @@ import { useTelemetry } from "../../stores/telemetryStore";
 
 /**
  * The hackathon remote: every trigger as a large focus target, so the demo
- * controller is itself operable by keyboard, gaze or P300. The same controls
+ * controller is itself operable by keyboard, gaze or SSVEP. The same controls
  * are available over any screen from the floating console (F2).
  */
 export default function DemoApp() {
@@ -31,7 +31,7 @@ export default function DemoApp() {
 
       <div className="grid grid-cols-2 gap-[1.2rem]">
         {groups.map((group, groupIndex) => (
-          <section key={group.id} className={`panel p-5 ${group.id === "p300" ? "row-span-2" : ""}`}>
+          <section key={group.id} className={`panel p-5 ${group.id === "apps" ? "row-span-2" : ""}`}>
             <SectionTitle aside={group.note}>{group.title}</SectionTitle>
             <div className="flex flex-wrap gap-2.5">
               {group.controls.map((control, index) => (

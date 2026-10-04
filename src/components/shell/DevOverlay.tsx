@@ -75,7 +75,7 @@ export function DevOverlay() {
     socket.state === "connected"
       ? "var(--sig-controller)"
       : socket.state === "listening"
-        ? "var(--sig-p300)"
+        ? "var(--sig-ssvep)"
         : "var(--sig-websocket)";
 
   return (
@@ -106,14 +106,14 @@ export function DevOverlay() {
               {hoveredId ?? dash}
             </Cell>
             <Cell label="entity / context" width="13rem">
-              {entityId ? <span className="text-p300">{entityId}</span> : dash}
+              {entityId ? <span className="text-ssvep">{entityId}</span> : dash}
               {contextId && <span className="ml-2 text-faint">{contextId}</span>}
             </Cell>
             <Cell label="gaze target" width="10rem">
               {gazeTargetId ? <span className="text-gaze">{gazeTargetId}</span> : dash}
             </Cell>
             <Cell label="stimulated" width="9rem">
-              {stimulatedIds.length ? <span className="text-p300">{stimulatedIds.join(" ")}</span> : dash}
+              {stimulatedIds.length ? <span className="text-ssvep">{stimulatedIds.join(" ")}</span> : dash}
             </Cell>
             <Cell label="module" width="7rem">
               {activeModuleId ?? "home"}
@@ -143,7 +143,6 @@ export function DevOverlay() {
                 </span>
               ))}
             </span>
-            <span className="flex-none pl-4 text-faint">F1 hide · F2 demo console · F11 fullscreen · Ctrl+Shift+Q quit</span>
           </div>
         </motion.aside>
       )}

@@ -59,6 +59,7 @@ pub fn run() {
             system::get_system_info,
             system::get_battery,
             system::launch_app,
+            system::local_request,
             system::open_path,
             system::open_url,
             system::list_dir,

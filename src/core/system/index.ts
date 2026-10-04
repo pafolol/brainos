@@ -41,7 +41,14 @@ const tauriSystem: SystemBridge = {
   getSystemInfo: () => native<SystemInfo>("get_system_info", undefined, UNKNOWN_INFO),
   getBattery: () => native<BatteryInfo | null>("get_battery", undefined, null),
   isOnline: () => navigator.onLine,
-  launchApp: (name) => succeeded("launch_app", { app: name }),
+  launchApp: (name, args) => succeeded("launch_app", { app: name, args: args ?? null }),
+  localRequest: async (port, payload, timeoutMs) => {
+    try {
+      return await invoke<string>("local_request", { port, payload, timeoutMs: timeoutMs ?? null });
+    } catch {
+      return null; // not reachable is an expected state, not an error
+    }
+  },
   openFile: (path) => succeeded("open_path", { path }),
   openUrl: (url) => succeeded("open_url", { url }),
   listDirectory: async (path) => {
@@ -100,6 +107,7 @@ const webSystem: SystemBridge = {
   },
   isOnline: () => navigator.onLine,
   launchApp: async () => false,
+  localRequest: async () => null,
   openFile: async () => false,
   openUrl: async (url) => {
     window.open(url, "_blank", "noopener");

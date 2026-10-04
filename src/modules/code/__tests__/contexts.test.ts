@@ -6,7 +6,7 @@ import { agentContext, changeContext, elementContext, type CodeOps, type CodeVie
 function ops(): CodeOps & Record<string, ReturnType<typeof vi.fn>> {
   const names = [
     "compose", "send", "retry", "stop", "respond", "runTests", "undo", "accept", "dismissError", "newSession",
-    "continueLatest", "showTab", "showChange", "toggleDetails", "pickModel", "reconnect", "useMockAgent", "goHome", "say",
+    "continueLatest", "show", "showChange", "toggleDetails", "pickModel", "reconnect", "useMockAgent", "goHome", "say",
   ];
   return Object.fromEntries(names.map((name) => [name, vi.fn()])) as CodeOps & Record<string, ReturnType<typeof vi.fn>>;
 }
@@ -43,7 +43,7 @@ describe("Code contexts follow the agent's state", () => {
   it("ready for a task", () => {
     const context = agentContext(view(), ops());
     expect(context?.id).toBe("code.project");
-    expect(context?.actions.slice(0, 4).map((a) => a.label)).toEqual(["New task", "Continue", "Preview", "Plan first"]);
+    expect(context?.actions.slice(0, 4).map((a) => a.label)).toEqual(["New task", "Continue", "Plan first", "Projects"]);
   });
 
   it("agent working", () => {
@@ -76,7 +76,7 @@ describe("Code contexts follow the agent's state", () => {
 
   it("agent changed code", () => {
     const context = agentContext(view({ status: "changed", changes }), ops());
-    expect(context?.label).toBe("Agent changed 1 file");
+    expect(context?.label).toBe("1 change to review");
     expect(context?.actions.map((a) => a.label)).toEqual(["Accept", "Test", "Modify", "Undo"]);
     expect(context?.actions.find((a) => a.id === "undo")?.danger).toBe(true);
   });
@@ -90,7 +90,7 @@ describe("Code contexts follow the agent's state", () => {
   });
 
   it("tests passed", () => {
-    expect(labels(view({ status: "tests_passed", changes }))).toEqual(["Accept", "Modify", "Preview", "Undo"]);
+    expect(labels(view({ status: "tests_passed", changes }))).toEqual(["Accept", "Modify", "What changed", "Undo"]);
   });
 
   it("agent error", () => {
@@ -124,11 +124,41 @@ describe("entity contexts", () => {
     rect: { left: 0, top: 0, width: 10, height: 10 },
   };
 
-  it("a page element offers edit, restyle, move and ask, with delete behind MORE", () => {
+  it("what leads depends on the kind of element", () => {
+    const image = { ...element, tag: "img", text: "" };
+    expect(elementContext(element, false, ops()).actions.slice(0, 3).map((a) => a.label)).toEqual([
+      "Change text colour", "Make it bigger", "Rewrite it",
+    ]);
+    expect(elementContext(image, false, ops()).actions.slice(0, 3).map((a) => a.label)).toEqual([
+      "Change image", "Find new image", "Make it bigger",
+    ]);
+  });
+
+  it("treats a link styled as a button as a button", () => {
+    const link = { ...element, tag: "a", selector: "body > nav > a:nth-of-type(2)" };
+    const cta = { ...element, tag: "a", selector: "body > section.hero > a.button" };
+    expect(elementContext(link, false, ops()).actions[1].label).toBe("Rename it");
+    expect(elementContext(cta, false, ops()).actions[2].label).toBe("Change the label");
+  });
+
+  it("the assistant's suggestions for that kind replace the built-in ones, and name the element", () => {
+    const o = ops();
+    const said = { heading: ["Use the brand blue", "Shorten it"], image: ["Find new image"] };
+    const context = elementContext(element, false, o, said);
+    expect(context.actions.map((a) => a.label)).toEqual([
+      "Use the brand blue", "Shorten it", "Edit", "Restyle", "Move up", "Ask agent", "Delete",
+    ]);
+    void context.actions[0].execute();
+    const prompt = (o.send as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    expect(prompt).toContain("Use the brand blue");
+    expect(prompt).toContain("body > section.hero > h1");
+  });
+
+  it("a page element also offers edit, restyle, move and ask, with delete last", () => {
     const context = elementContext(element, false, ops());
     expect(context.id).toBe("code.preview.element.selected");
     expect(context.label).toBe("Heading “Hello World”");
-    expect(context.actions.map((a) => a.label)).toEqual(["Edit", "Restyle", "Move up", "Ask agent", "Delete"]);
+    expect(context.actions.slice(3).map((a) => a.label)).toEqual(["Edit", "Restyle", "Move up", "Ask agent", "Delete"]);
     expect(context.actions.find((a) => a.id === "delete")?.danger).toBe(true);
   });
 

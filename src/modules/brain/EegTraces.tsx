@@ -2,21 +2,24 @@ import { useEffect, useRef } from "react";
 import { intentEngine, stimulus } from "../../core/runtime";
 
 const CHANNELS = ["Fz", "Cz", "Pz", "Oz", "P3", "P4", "PO7", "PO8"];
-/** How strongly each site shows the P300; largest over the parietal midline. */
-const P300_WEIGHT = [0.45, 0.8, 1, 0.5, 0.75, 0.75, 0.4, 0.4];
+/** How strongly each site shows the SSVEP; largest over the visual cortex at the back of the head. */
+const SSVEP_WEIGHT = [0.08, 0.15, 0.4, 1, 0.45, 0.45, 0.8, 0.8];
+/** How long the illustrated response lasts, in seconds. */
+const RESPONSE_SECONDS = 1.6;
 const SAMPLE_RATE = 250;
 const WINDOW_SECONDS = 4;
 const SAMPLES = SAMPLE_RATE * WINDOW_SECONDS;
 
-interface Marker {
-  /** Sample index at which the event happened. */
+/** A detection: when it happened and the frequency that was found. */
+interface Response {
+  /** Sample index at which the detection arrived. */
   at: number;
-  kind: "flash" | "p300";
+  frequency: number;
 }
 
 /**
- * Synthetic EEG: pink-ish noise plus alpha, with an evoked response added
- * when the simulator reports a detection. This is an illustration of what the
+ * Synthetic EEG: pink-ish noise plus alpha, with an oscillation at the
+ * detected action's flicker frequency added when a detection is accepted. This is an illustration of what the
  * decoder sees, not a recording — BrainOS receives decisions, never raw EEG.
  */
 export function EegTraces() {
@@ -31,15 +34,13 @@ export function EegTraces() {
     const drift = CHANNELS.map(() => 0);
     const phase = CHANNELS.map(() => Math.random() * Math.PI * 2);
     let head = 0; // total samples generated
-    let markers: Marker[] = [];
-    /** Sample index of pending evoked responses. */
-    let evoked: number[] = [];
+    let responses: Response[] = [];
 
-    const offStimulus = stimulus.subscribe(() => markers.push({ at: head, kind: "flash" }));
     const offIntent = intentEngine.subscribe((record) => {
-      if (!record.decision.accepted) return;
-      markers.push({ at: head, kind: "p300" });
-      evoked.push(head);
+      const { signal } = record;
+      if (!record.decision.accepted || signal.kind !== "ssvep") return;
+      const slot = stimulus.targets().find((target) => target.id === signal.target);
+      responses.push({ at: head, frequency: signal.frequency ?? slot?.frequency ?? 10 });
     });
 
     const generate = (count: number) => {
@@ -49,21 +50,22 @@ export function EegTraces() {
           drift[c] = drift[c] * 0.97 + (Math.random() - 0.5) * 0.55;
           const alpha = Math.sin(t * Math.PI * 2 * (9.5 + c * 0.25) + phase[c]) * (c >= 3 ? 0.5 : 0.25);
           let value = drift[c] + alpha + (Math.random() - 0.5) * 0.35;
-          for (const start of evoked) {
-            // Gaussian bump peaking ~300 ms after the event.
-            const ms = ((head - start) / SAMPLE_RATE) * 1000;
-            value += 2.6 * P300_WEIGHT[c] * Math.exp(-Math.pow((ms - 320) / 90, 2));
+          for (const response of responses) {
+            // The cortex follows the flicker: a steady oscillation that fades out.
+            const seconds = (head - response.at) / SAMPLE_RATE;
+            if (seconds > RESPONSE_SECONDS) continue;
+            const envelope = Math.sin((Math.PI * seconds) / RESPONSE_SECONDS);
+            value += 1.7 * SSVEP_WEIGHT[c] * envelope * Math.sin(2 * Math.PI * response.frequency * seconds);
           }
           buffers[c][head % SAMPLES] = value;
         }
         head++;
       }
-      evoked = evoked.filter((start) => head - start < SAMPLE_RATE);
-      markers = markers.filter((marker) => head - marker.at < SAMPLES);
+      responses = responses.filter((response) => head - response.at < SAMPLES);
     };
 
     const styles = getComputedStyle(document.documentElement);
-    const colorP300 = styles.getPropertyValue("--sig-p300").trim() || "#ffc46b";
+    const colorSsvep = styles.getPropertyValue("--sig-ssvep").trim() || "#ffc46b";
     const colorText = styles.getPropertyValue("--muted").trim() || "#9097ad";
 
     let frame = 0;
@@ -94,17 +96,19 @@ export function EegTraces() {
       const rowHeight = height / CHANNELS.length;
       const xOf = (index: number) => gutter + ((index - (head - SAMPLES)) / SAMPLES) * plotWidth;
 
-      for (const marker of markers) {
-        const x = xOf(marker.at);
+      for (const response of responses) {
+        const x = xOf(response.at);
         if (x < gutter) continue;
-        context.fillStyle = colorP300;
-        context.globalAlpha = marker.kind === "p300" ? 0.9 : 0.22;
-        context.fillRect(x, 0, marker.kind === "p300" ? 2 : 1, height);
-        if (marker.kind === "p300") {
-          // Shade the window in which the response appears.
-          context.globalAlpha = 0.08;
-          context.fillRect(x, 0, (0.6 * SAMPLE_RATE * plotWidth) / SAMPLES, height);
-        }
+        context.fillStyle = colorSsvep;
+        context.globalAlpha = 0.9;
+        context.fillRect(x, 0, 2, height);
+        // Shade the stretch in which the response shows, and name its frequency.
+        context.globalAlpha = 0.08;
+        context.fillRect(x, 0, (RESPONSE_SECONDS * SAMPLE_RATE * plotWidth) / SAMPLES, height);
+        context.globalAlpha = 0.9;
+        context.font = '11px "JetBrains Mono Variable", monospace';
+        context.textBaseline = "top";
+        context.fillText(`${response.frequency} Hz`, x + 5, 2);
       }
       context.globalAlpha = 1;
 
@@ -131,7 +135,6 @@ export function EegTraces() {
     frame = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(frame);
-      offStimulus();
       offIntent();
     };
   }, []);

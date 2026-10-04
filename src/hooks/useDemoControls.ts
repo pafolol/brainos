@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import {
   clearGaze,
-  detectP300,
+  detectSsvep,
   gazeAtTarget,
   isGuidedDemoRunning,
   randomTarget,
@@ -14,8 +14,9 @@ import { useFocusStore } from "../core/focus/focusStore";
 import { inputEngine } from "../core/input/InputEngine";
 import type { BrainCommand } from "../core/input/commands";
 import { useModules } from "../core/modules/registry";
-import type { StimulusSequence } from "../core/stimulus/StimulusController";
+import { COMPASS } from "../core/stimulus/ssvep";
 import { notify } from "../stores/notificationStore";
+import { startSelection } from "../stores/selectionStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 
@@ -37,14 +38,8 @@ export interface DemoGroup {
 
 const send = (command: BrainCommand) => () => inputEngine.dispatch(command, "demo");
 
-const SEQUENCES: { value: StimulusSequence; label: string }[] = [
-  { value: "sequential", label: "In order" },
-  { value: "random", label: "Random" },
-  { value: "rows-columns", label: "Rows + columns" },
-];
-
 function detect(target: string | null, confidence: number): void {
-  if (target) detectP300(target, confidence);
+  if (target) detectSsvep(target, confidence);
   else notify("Nothing to detect", "Look at a target first, or use a random one", "warning");
 }
 
@@ -62,6 +57,8 @@ function lookAtNextEntity(): void {
   const entities = entityTargets();
   if (entities.length === 0) return;
   entityCursor = (entityCursor + 1) % entities.length;
+  // Stands in for staring at Start selection, then resting on the entity.
+  startSelection();
   void gazeAtTarget(entities[entityCursor], 450);
 }
 
@@ -103,10 +100,8 @@ export function useDemoControls(): DemoGroup[] {
   const guided = useSyncExternalStore(subscribeDemo, isGuidedDemoRunning);
   const { patch } = useSettings.getState();
 
-  const interval = (delta: number) => () =>
-    patch("stimulus", { intervalMs: Math.min(1500, Math.max(80, stimulus.intervalMs + delta)) });
-  const duration = (delta: number) => () =>
-    patch("stimulus", { durationMs: Math.min(600, Math.max(30, stimulus.durationMs + delta)) });
+  const depth = (delta: number) => () =>
+    patch("stimulus", { depth: Math.min(1, Math.max(0.2, Math.round((stimulus.depth + delta) * 100) / 100)) });
 
   return [
     {
@@ -135,26 +130,18 @@ export function useDemoControls(): DemoGroup[] {
       ],
     },
     {
-      id: "p300",
-      title: "P300",
-      note: `every ${stimulus.intervalMs} ms, lit ${stimulus.durationMs} ms`,
+      id: "ssvep",
+      title: "SSVEP",
+      note: COMPASS.map((point, index) => `${point} ${stimulus.frequencies[index]} Hz`).join(", "),
       controls: [
         {
-          id: "flash",
-          label: stimulus.enabled ? "Stop flashing" : "Flash targets",
+          id: "flicker",
+          label: stimulus.enabled ? "Stop flicker" : "Flicker actions",
           active: stimulus.enabled,
           run: () => patch("stimulus", { enabled: !stimulus.enabled }),
         },
-        ...SEQUENCES.map((sequence) => ({
-          id: `seq-${sequence.value}`,
-          label: sequence.label,
-          active: stimulus.sequence === sequence.value,
-          run: () => patch("stimulus", { sequence: sequence.value }),
-        })),
-        { id: "interval-less", label: "Interval −", run: interval(-40) },
-        { id: "interval-more", label: "Interval +", run: interval(40) },
-        { id: "duration-less", label: "Flash −", run: duration(-20) },
-        { id: "duration-more", label: "Flash +", run: duration(20) },
+        { id: "depth-less", label: "Flicker softer", run: depth(-0.1) },
+        { id: "depth-more", label: "Flicker stronger", run: depth(0.1) },
         {
           id: "detect-gaze",
           label: "Detect on gazed target",
@@ -176,25 +163,20 @@ export function useDemoControls(): DemoGroup[] {
     },
     {
       // The hybrid flow, exactly as hardware will drive it: gaze picks the
-      // entity, a P300 on a slot picks the action. Both go through the
+      // entity, an SSVEP at a slot's frequency picks the action. Both go through the
       // Intent Engine; nothing here calls an action directly.
       id: "context",
       title: "Context actions",
-      note: "gaze picks the entity, P300 picks the action",
+      note: "gaze picks the entity, SSVEP picks the action",
       controls: [
-        { id: "look-next", label: "Gaze → next entity", run: lookAtNextEntity },
-        ...[1, 2, 3, 4].map((position) => ({
-          id: `p300-slot-${position}`,
-          label: `P300 → action ${position}`,
-          run: () => detect(slotId(position), 0.92),
+        { id: "start-selection", label: "Start selection", run: startSelection },
+        { id: "look-next", label: "Select → next entity", run: lookAtNextEntity },
+        ...COMPASS.map((point, index) => ({
+          id: `ssvep-slot-${index + 1}`,
+          label: `SSVEP ${stimulus.frequencies[index]} Hz → ${point}`,
+          run: () => detect(slotId(index + 1), 0.92),
         })),
-        { id: "p300-slot-weak", label: "Weak P300 → action 1", run: () => detect(slotId(1), 0.35) },
-        {
-          id: "flash-actions",
-          label: "Flash actions only",
-          active: stimulus.targets === "actions",
-          run: () => patch("stimulus", { targets: stimulus.targets === "actions" ? "all" : "actions" }),
-        },
+        { id: "ssvep-slot-weak", label: "Weak SSVEP → N", run: () => detect(slotId(1), 0.35) },
       ],
     },
     {

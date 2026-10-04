@@ -8,7 +8,8 @@
  * Nothing here renders. React reads the resulting state from the stores.
  */
 import { isTauri } from "@tauri-apps/api/core";
-import { useAgentStore } from "../stores/agentStore";
+import { useAgentStore, useSceneAgentStore } from "../stores/agentStore";
+import { useSceneStore } from "../stores/sceneStore";
 import { notify } from "../stores/notificationStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
@@ -16,11 +17,13 @@ import { useTelemetry } from "../stores/telemetryStore";
 import { AgentController } from "./agent/AgentController";
 import { MockCodingAgent } from "./agent/MockCodingAgent";
 import { OpenCodeAgent } from "./agent/opencode/OpenCodeAgent";
+import type { CodingAgent } from "./agent/types";
 import { ContextEngine } from "./context/ContextEngine";
 import { contextRegistry } from "./context/ContextRegistry";
 import { isSlotId, slotPosition } from "./context/types";
 import { focusManager } from "./focus/FocusManager";
 import { useFocusStore } from "./focus/focusStore";
+import { CONTROL_ACTION } from "./focus/types";
 import { GamepadAdapter } from "./input/adapters/GamepadAdapter";
 import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
 import { MouseAdapter } from "./input/adapters/MouseAdapter";
@@ -29,9 +32,16 @@ import { IntentEngine } from "./intent/IntentEngine";
 import { KeyboardPolicy } from "./intent/policies";
 import type { Interaction } from "./intent/types";
 import { moduleRegistry } from "./modules/registry";
+import { BLENDER_MCP_PORT, BlenderBridge } from "./scene/BlenderBridge";
+import { MockSceneBridge } from "./scene/MockSceneBridge";
+import { SceneController } from "./scene/SceneController";
 import { routeCommand } from "./shell/commandRouter";
 import { sound } from "./sound/SoundManager";
 import { StimulusController } from "./stimulus/StimulusController";
+import { Arming, isStimulusId, targetForFrequency } from "./stimulus/ssvep";
+import { GazeSelection } from "./focus/selection";
+import { cancelSelection, startSelection, useSelection } from "../stores/selectionStore";
+import type { BrainSignal } from "./intent/types";
 import { system } from "./system";
 import { ExternalCommandAdapter } from "./websocket/ExternalCommandAdapter";
 import { RelaySocketTransport } from "./websocket/RelaySocketTransport";
@@ -76,7 +86,7 @@ export const intentEngine = new IntentEngine({
     const { bci, eyeTracking } = useSettings.getState();
     return {
       bciEnabled: bci.enabled,
-      p300Threshold: bci.threshold,
+      ssvepThreshold: bci.threshold,
       requireGazeAgreement: bci.requireGaze,
       gazeEnabled: eyeTracking.enabled,
       gazeSmoothing: eyeTracking.smoothing,
@@ -100,23 +110,86 @@ function agentPort(serverUrl: string): string {
   }
 }
 
+/** Builds the agent the settings ask for. Each module gets its own instance. */
+function createAgent(): CodingAgent {
+  const { agent } = useSettings.getState();
+  if (agent.backend === "mock") return new MockCodingAgent();
+  return new OpenCodeAgent({
+    baseUrl: agent.serverUrl,
+    projectsRoot: agent.projectsRoot,
+    startServer: () =>
+      system.startService("opencode", "opencode", ["serve", "--port", agentPort(agent.serverUrl), "--hostname", "127.0.0.1"]),
+  });
+}
+
+const reportProblem = (title: string, detail?: string) => notify(title, detail, "warning");
+
 /** The Code module's link to whichever coding agent is configured. */
 export const agentController = new AgentController({
-  createAgent: () => {
-    const { agent } = useSettings.getState();
-    if (agent.backend === "mock") return new MockCodingAgent();
-    return new OpenCodeAgent({
-      baseUrl: agent.serverUrl,
-      projectsRoot: agent.projectsRoot,
-      startServer: () =>
-        system.startService("opencode", "opencode", ["serve", "--port", agentPort(agent.serverUrl), "--hostname", "127.0.0.1"]),
-    });
-  },
+  createAgent,
   getView: () => useAgentStore.getState(),
   setView: (patch) => useAgentStore.setState(patch),
   getPreferences: () => useSettings.getState().agent,
-  report: (title, detail) => notify(title, detail, "warning"),
+  report: reportProblem,
 });
+
+/**
+ * The 3D module's agent: the same kind of agent in its own session, given
+ * the Blender MCP tools. It does the work in Blender; BrainOS tells it what
+ * the user has selected.
+ */
+export const sceneAgentController = new AgentController({
+  createAgent,
+  getView: () => useSceneAgentStore.getState(),
+  setView: (patch) => useSceneAgentStore.setState(patch),
+  getPreferences: () => useSettings.getState().agent,
+  report: reportProblem,
+  workspace: (projectsRoot) => ({ name: "Blender", path: projectsRoot }),
+  toolServers: [{ name: "blender", command: ["uvx", "blender-mcp"] }],
+});
+
+/** BrainOS's own view of the Blender scene: what is in it, and where on screen. */
+export const sceneController = new SceneController({
+  createBridge: () =>
+    system.native
+      ? new BlenderBridge(
+          (payload, timeoutMs) => system.localRequest(BLENDER_MCP_PORT, payload, timeoutMs),
+          (args) => system.launchApp("blender", args),
+        )
+      : new MockSceneBridge(),
+  getView: () => useSceneStore.getState(),
+  setView: (patch) => useSceneStore.setState(patch),
+  report: reportProblem,
+});
+
+/**
+ * Samples animation frames for a while and reports how smooth they were.
+ * A diagnostic for the real window, where a test browser's numbers do not apply.
+ */
+function measurePerformance(durationMs: number): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
+    const stamps: number[] = [];
+    const started = performance.now();
+    const tick = (now: number) => {
+      stamps.push(now);
+      if (now - started < durationMs) requestAnimationFrame(tick);
+      else {
+        const gaps = stamps.slice(1).map((stamp, index) => stamp - stamps[index]).sort((a, b) => a - b);
+        const total = gaps.reduce((sum, gap) => sum + gap, 0);
+        resolve({
+          frames: gaps.length,
+          fps: gaps.length ? Math.round((gaps.length * 1000) / total) : 0,
+          medianFrameMs: Math.round(gaps[Math.floor(gaps.length / 2)] ?? 0),
+          worstFrameMs: Math.round(gaps[gaps.length - 1] ?? 0),
+          visible: document.visibilityState,
+        });
+      }
+    };
+    requestAnimationFrame(tick);
+    // A hidden window gets no frames at all; still answer.
+    setTimeout(() => resolve({ frames: stamps.length, fps: 0, visible: document.visibilityState, note: "no frames" }), durationMs + 2000);
+  });
+}
 
 /** What external controllers are told about the current context. */
 function contextSnapshot() {
@@ -132,14 +205,37 @@ function contextSnapshot() {
 
 export const stimulus = new StimulusController(focusManager);
 
+/** How long selecting waits for the eyes to settle on something, in ms. */
+const SELECTION_TIMEOUT_MS = 15000;
+
+/** Whether resting the eyes on this target, while selecting, selects it. */
+function selectableByGaze(id: string | null): id is string {
+  if (!id || isStimulusId(id)) return false;
+  // The action row counts: selecting it lights the markers for its actions.
+  if (isSlotId(id)) return true;
+  return !focusManager.get(id)?.actions.includes(CONTROL_ACTION);
+}
+
+/** A detection that only names a frequency is about whichever slot flickers at it. */
+function resolveSsvep(signal: BrainSignal): BrainSignal {
+  if (signal.kind !== "ssvep" || signal.target || signal.frequency === undefined) return signal;
+  const target = targetForFrequency(signal.frequency, useSettings.getState().stimulus.frequencies);
+  return target ? { ...signal, target } : signal;
+}
+
 export const externalAdapter = new ExternalCommandAdapter({
   transport: isTauri()
     ? new TauriSocketTransport()
     : new RelaySocketTransport(`ws://127.0.0.1:${DEFAULT_SOCKET_PORT}`),
-  onSignal: (signal) => intentEngine.signal(signal),
+  onSignal: (signal) => intentEngine.signal(resolveSsvep(signal)),
+  measurePerformance,
   // Simulated hardware: resolve a target to coordinates, then feed ordinary
   // gaze samples through the Intent Engine like a real tracker would.
-  onSimulateGaze: (targetId) => void import("./demo/demoDirector").then((demo) => demo.gazeAtTarget(targetId, 500)),
+  // Looking only selects while selecting is switched on, so the aid does that too.
+  onSimulateGaze: (targetId) => {
+    if (selectableByGaze(targetId)) startSelection();
+    void import("./demo/demoDirector").then((demo) => demo.gazeAtTarget(targetId, 500));
+  },
   onStatus: (status) => {
     const previous = useTelemetry.getState().socket;
     useTelemetry.setState({ socket: status });
@@ -203,14 +299,19 @@ export function startBrainOS(): void {
   inputEngine.attach(new GamepadAdapter(), false);
   inputEngine.attach(externalAdapter, false);
 
+  // A pointer moving over targets focuses them. That stands in for the eyes
+  // wandering, and must select no more than the eyes do.
+  let focusMovedByPointer = false;
   inputEngine.subscribe((event) => {
     useTelemetry.getState().recordCommand(event);
+    focusMovedByPointer = event.source === "mouse" && event.command.type === "FOCUS";
     routeCommand(event);
+    focusMovedByPointer = false;
   });
 
   intentEngine.subscribe((record) => {
     useTelemetry.getState().recordIntent(record);
-    const target = record.signal.kind === "p300" ? record.signal.target : undefined;
+    const target = record.signal.kind === "ssvep" ? record.signal.target : undefined;
     externalAdapter.publish({
       event: "intent",
       accepted: record.decision.accepted,
@@ -239,14 +340,88 @@ export function startBrainOS(): void {
 
   stimulus.subscribe((event) => externalAdapter.publish({ event: "stimulus", ...event }));
 
+  // The markers flicker only once the eyes have selected something on purpose.
+  const arming = new Arming();
+  const selection = new GazeSelection({ dwellMs: useSettings.getState().view.dwellMs, timeoutMs: SELECTION_TIMEOUT_MS });
+  let selectionTimer: ReturnType<typeof setTimeout> | undefined;
+  let marked: HTMLElement | null = null;
+  const updateSelection = () => {
+    const focus = useFocusStore.getState();
+    const attention = focus.gazeTargetId ?? focus.hoveredId;
+    const now = Date.now();
+    const { dwellMs } = useSettings.getState().view;
+    selection.configure({ dwellMs });
+    const step = selection.update(useSelection.getState().active, selectableByGaze(attention) ? attention : null, now);
+
+    // Show the wait on the thing itself, so the user sees it coming.
+    const element = step.candidate ? (focusManager.get(step.candidate)?.element ?? null) : null;
+    if (element !== marked) {
+      marked?.removeAttribute("data-select-candidate");
+      element?.style.setProperty("--select-dwell", `${dwellMs}ms`);
+      element?.setAttribute("data-select-candidate", "true");
+      marked = element;
+    }
+    document.documentElement.toggleAttribute("data-selecting", useSelection.getState().active);
+
+    if (step.selected) {
+      const picked = step.selected;
+      cancelSelection();
+      // The row stands for the actions as they are; anything else becomes the entity.
+      if (!isSlotId(picked)) contextEngine.setEntity(picked);
+      // Leave time to read the actions before anything flickers.
+      const { bci, stimulus: flicker } = useSettings.getState();
+      arming.select(contextEngine.getState().entityId, now, bci.readMs);
+      if (flicker.enabled) document.documentElement.style.setProperty("--read-ms", `${bci.readMs}ms`);
+      sound.play("select");
+      updateArming();
+    } else if (step.expired) {
+      cancelSelection();
+    } else if (useSelection.getState().candidate !== step.candidate) {
+      useSelection.setState({ candidate: step.candidate });
+    }
+
+    clearTimeout(selectionTimer);
+    const next = selection.nextCheck();
+    if (next !== null) selectionTimer = setTimeout(updateSelection, Math.max(0, next - Date.now()) + 10);
+  };
+  useFocusStore.subscribe(updateSelection);
+  useSelection.subscribe(updateSelection);
+
+  let armTimer: ReturnType<typeof setTimeout> | undefined;
+  const updateArming = () => {
+    const now = Date.now();
+    stimulus.setArmed(arming.update({ entityId: contextEngine.getState().entityId, now }));
+    // Shown on the row as a bar that runs out when the flicker starts.
+    const reading = arming.reading(now) && useSettings.getState().stimulus.enabled;
+    document.documentElement.toggleAttribute("data-reading", reading);
+    clearTimeout(armTimer);
+    const starts = arming.startsAfter(now);
+    if (starts !== null) armTimer = setTimeout(updateArming, starts - now + 10);
+  };
+  contextEngine.subscribe(updateArming);
+  intentEngine.subscribe((record) => {
+    if (record.signal.kind !== "ssvep" || !record.decision.accepted) return;
+    arming.cancel();
+    updateArming();
+  });
+
   useFocusStore.subscribe((state, previous) => {
     if (state.focusedId !== previous.focusedId) externalAdapter.publish({ event: "focus", target: state.focusedId });
 
-    // Focus and gaze both nominate the entity that actions apply to.
-    if (state.scope !== previous.scope) contextEngine.setScope(state.scope, useShell.getState().activeModuleId);
-    if (state.focusedId !== previous.focusedId) contextEngine.considerEntity(state.focusedId);
-    if (state.gazeTargetId !== previous.gazeTargetId && state.gazeTargetId) {
-      contextEngine.considerEntity(state.gazeTargetId);
+    // Focus moved by a key, a controller or a command nominates the entity
+    // that actions apply to. The eyes (and a pointer standing in for them)
+    // do not: they select only through the selection mode.
+    if (state.scope !== previous.scope) {
+      contextEngine.setScope(state.scope, useShell.getState().activeModuleId);
+      cancelSelection();
+      arming.cancel();
+      updateArming();
+    }
+    // A control (scroll, zoom, the status island) is like an action slot:
+    // attention on it must not change what the actions apply to.
+    const nominee = (id: string | null) => (id && focusManager.get(id)?.actions.includes(CONTROL_ACTION) ? null : id);
+    if (state.focusedId !== previous.focusedId && !focusMovedByPointer) {
+      contextEngine.considerEntity(nominee(state.focusedId));
     }
   });
 
@@ -265,7 +440,9 @@ export function startBrainOS(): void {
       state.agent.backend !== previous.agent.backend ||
       state.agent.serverUrl !== previous.agent.serverUrl ||
       state.agent.projectsRoot !== previous.agent.projectsRoot;
-    if (changed && useAgentStore.getState().availability !== null) void agentController.connect();
+    if (!changed) return;
+    if (useAgentStore.getState().availability !== null) void agentController.connect();
+    if (useSceneAgentStore.getState().availability !== null) void sceneAgentController.connect();
   });
   useShell.subscribe((state, previous) => {
     if (state.activeModuleId !== previous.activeModuleId) {

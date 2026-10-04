@@ -9,9 +9,9 @@ commands or signals as JSON, optionally read the events BrainOS emits.
     python tools/brainos_client.py OPEN code
     python tools/brainos_client.py FOCUS brain SELECT
     python tools/brainos_client.py gaze 0.52 0.31 0.94
-    python tools/brainos_client.py p300 code 0.9
+    python tools/brainos_client.py ssvep W 0.9
     python tools/brainos_client.py look code.preview.el.0
-    python tools/brainos_client.py p300 context-action-2 0.92
+    python tools/brainos_client.py ssvep 10hz 0.92
     python tools/brainos_client.py state
     python tools/brainos_client.py listen
     python tools/brainos_client.py repl
@@ -21,8 +21,8 @@ As a library:
     async with BrainOS() as shell:
         await shell.command("OPEN", target="code")
         await shell.gaze(0.52, 0.31, confidence=0.94)
-        await shell.p300("code", confidence=0.91)
-        async for event in shell.events():   # stimulus onsets, focus changes...
+        await shell.ssvep(frequency=10.0, confidence=0.91)
+        async for event in shell.events():   # stimulus changes, focus changes...
             ...
 """
 
@@ -68,9 +68,27 @@ class BrainOS:
         """Report where the user is looking, in normalised screen coordinates."""
         await self.send({"signal": "gaze", "x": x, "y": y, "confidence": confidence})
 
-    async def p300(self, target: str, confidence: float = 1.0) -> None:
-        """Report which flashed target the decoder picked."""
-        await self.send({"signal": "p300", "target": target, "confidence": confidence})
+    async def ssvep(
+        self,
+        frequency: float | None = None,
+        *,
+        position: str | None = None,
+        target: str | None = None,
+        confidence: float = 1.0,
+    ) -> None:
+        """Report what the decoder found: the frequency in Hz, or the slot's
+        compass point (N, W, S, E), or its target id. BrainOS matches a
+        frequency to whichever action flickers at it."""
+        message: dict[str, Any] = {"signal": "ssvep", "confidence": confidence}
+        if frequency is not None:
+            message["frequency"] = frequency
+        elif position is not None:
+            message["position"] = position
+        elif target is not None:
+            message["target"] = target
+        else:
+            raise ValueError("give a frequency, a position or a target")
+        await self.send(message)
 
     async def state(self, timeout: float = 2.0) -> dict[str, Any]:
         """Ask for the current module, focus and the on-screen targets."""
@@ -113,10 +131,16 @@ def parse(tokens: list[str]) -> list[dict[str, Any]]:
             messages.append({"signal": "gaze", "x": x, "y": y, "confidence": confidence})
         elif upper == "LOOK":
             messages.append({"simulate": "gaze", "target": queue.pop(0)})
-        elif upper == "P300":
-            target = queue.pop(0)
+        elif upper == "SSVEP":
+            # What was detected: a compass point (N W S E), "10hz", or a target id.
+            what = queue.pop(0)
             confidence = float(queue.pop(0)) if queue and is_number(queue[0]) else 0.9
-            messages.append({"signal": "p300", "target": target, "confidence": confidence})
+            if what.lower().endswith("hz") and is_number(what[:-2]):
+                messages.append({"signal": "ssvep", "frequency": float(what[:-2]), "confidence": confidence})
+            elif what.upper() in ("N", "W", "S", "E"):
+                messages.append({"signal": "ssvep", "position": what.upper(), "confidence": confidence})
+            else:
+                messages.append({"signal": "ssvep", "target": what, "confidence": confidence})
         elif upper in WITH_TARGET:
             messages.append({"type": upper, "target": queue.pop(0)})
         elif upper == "CLOSE":
@@ -134,11 +158,11 @@ def parse(tokens: list[str]) -> list[dict[str, Any]]:
 
 
 async def repl(shell: BrainOS) -> None:
-    print("Connected. Type commands (OPEN code, p300 brain 0.9, gaze 0.5 0.5), 'state', or 'quit'.")
+    print("Connected. Type commands (OPEN code, ssvep W 0.9, gaze 0.5 0.5), 'state', or 'quit'.")
 
     async def show_events() -> None:
         async for event in shell.events():
-            # Stimulus onsets arrive several times a second; keep the prompt usable.
+            # Stimulus events are for decoders; keep the prompt usable.
             if event.get("event") != "stimulus":
                 print(f"\n< {json.dumps(event)}")
 
@@ -165,7 +189,7 @@ async def repl(shell: BrainOS) -> None:
 
 async def main() -> int:
     parser = argparse.ArgumentParser(description="Send commands and signals to BrainOS.")
-    parser.add_argument("words", nargs="*", help="commands, e.g. OPEN code / p300 brain 0.9 / state / listen / repl")
+    parser.add_argument("words", nargs="*", help="commands, e.g. OPEN code / ssvep 10hz 0.9 / state / listen / repl")
     parser.add_argument("--url", default=DEFAULT_URL)
     parser.add_argument("--delay", type=float, default=0.35, help="seconds between messages")
     options = parser.parse_args()

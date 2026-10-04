@@ -69,7 +69,7 @@ export class KeyboardAdapter implements InputAdapter {
     } else if (event.key === "Backspace" && !event.repeat) {
       return { type: "BACK" };
     } else if (!event.repeat && event.key >= "1" && event.key <= String(SLOT_COUNT)) {
-      // Number keys stand in for a P300 on an action slot.
+      // Number keys stand in for an SSVEP at an action slot's frequency.
       return { type: "ACTIVATE", target: slotId(Number(event.key)) };
     }
     return null;

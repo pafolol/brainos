@@ -9,6 +9,7 @@ import type {
   CodingAgent,
   FileChange,
   PermissionReply,
+  ToolServer,
 } from "../types";
 import { OpenCodeEventMapper, withExitMarker, type OpenCodeEvent } from "./OpenCodeEventMapper";
 
@@ -199,6 +200,7 @@ export class OpenCodeAgent implements CodingAgent {
         {
           agent: mode,
           parts: [{ type: "text", text: task.text }],
+          ...(task.context ? { system: task.context } : {}),
           ...(task.model && slash > 0
             ? { model: { providerID: task.model.slice(0, slash), modelID: task.model.slice(slash + 1) } }
             : {}),
@@ -281,6 +283,20 @@ export class OpenCodeAgent implements CodingAgent {
       return status[sessionId]?.type === "busy" || status[sessionId]?.type === "retry" ? "busy" : "idle";
     } catch {
       return "unknown";
+    }
+  }
+
+  /** Registers an MCP server with OpenCode for this project, at runtime; the user's config is not touched. */
+  async addToolServer(project: AgentProject, server: ToolServer): Promise<boolean> {
+    try {
+      const status = await this.post<Record<string, { status?: string }>>(
+        "/mcp",
+        { name: server.name, config: { type: "local", command: server.command, enabled: true } },
+        project.path,
+      );
+      return status?.[server.name]?.status === "connected";
+    } catch {
+      return false;
     }
   }
 

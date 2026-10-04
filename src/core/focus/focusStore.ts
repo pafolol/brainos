@@ -4,7 +4,7 @@ import { HOME_SCOPE } from "./types";
 
 /**
  * The interaction states of the shell. They are deliberately independent:
- * a target can be gazed at, flashing, and not focused, all at once.
+ * a target can be gazed at, flickering, and not focused, all at once.
  */
 export interface FocusState {
   /** Active scope; only its targets take part in navigation. */
@@ -16,7 +16,7 @@ export interface FocusState {
   /** Under the user's gaze. Never selects on its own. */
   gazeTargetId: string | null;
   gazePoint: GazePoint | null;
-  /** Currently flashing as a P300 stimulus. */
+  /** Currently flickering as an SSVEP stimulus. */
   stimulatedIds: readonly string[];
   /** Just activated by SELECT; cleared after the press animation. */
   selectedId: string | null;

@@ -22,10 +22,10 @@ const SITES: Site[] = [
     color: "#4fc3f7",
   },
   {
-    id: "p300",
-    title: "P300 (neuroscience)",
+    id: "ssvep",
+    title: "SSVEP (neuroscience)",
     host: "en.wikipedia.org",
-    url: "https://en.wikipedia.org/wiki/P300_(neuroscience)",
+    url: "https://en.wikipedia.org/wiki/Steady-state_visually_evoked_potential",
     color: "#ffc46b",
   },
   {

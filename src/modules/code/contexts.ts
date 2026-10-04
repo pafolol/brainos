@@ -1,13 +1,20 @@
 import type { SessionState } from "../../core/agent/sessionState";
 import type { AgentAvailability, PermissionReply, TaskMode } from "../../core/agent/types";
 import type { ActionContext, ContextAction } from "../../core/context/types";
-import { describeElement, labelElement, type CodeTab, type PreviewElement } from "./codeUi";
+import {
+  DEFAULT_ELEMENT_SUGGESTIONS,
+  describeElement,
+  elementKind,
+  labelElement,
+  type CodeSheet,
+  type PreviewElement,
+} from "./codeUi";
 
 /**
  * Everything a Code context action can do. Keeping this an interface (rather
  * than importing the controller) makes the contexts pure functions of state:
  * the same state always offers the same actions, which is what makes them
- * testable and what will let a P300 drive them.
+ * testable and what lets an SSVEP drive them.
  */
 export interface CodeOps {
   /** Puts the cursor in the task prompt, optionally pre-filled. */
@@ -22,7 +29,8 @@ export interface CodeOps {
   dismissError(): void;
   newSession(): void;
   continueLatest(): void;
-  showTab(tab: CodeTab): void;
+  /** Opens a sheet over the page, or closes whichever is open. */
+  show(sheet: CodeSheet | null): void;
   showChange(path: string): void;
   toggleDetails(): void;
   pickModel(): void;
@@ -71,6 +79,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
       id: "code.agent.no-project",
       label: view.hasProjects ? "Choose a project" : "No projects found",
       actions: [
+        { id: "projects", label: "Projects", icon: "open", disabled: !view.hasProjects, execute: () => ops.show("projects") },
         { id: "reconnect", label: "Look again", icon: "retry", execute: ops.reconnect },
         { id: "home", label: "Home", icon: "back", execute: ops.goHome },
       ],
@@ -87,8 +96,16 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
     execute: ops.runTests,
   };
   const modify: ContextAction = { id: "modify", label: "Modify", icon: "edit", execute: () => ops.compose() };
-  const preview: ContextAction = { id: "preview", label: "Preview", icon: "preview", execute: () => ops.showTab("preview") };
+  const changes: ContextAction = { id: "changes", label: "What changed", icon: "changes", execute: () => ops.show("changes") };
   const accept: ContextAction = { id: "accept", label: "Accept", icon: "check", execute: ops.accept };
+  // What the assistant thinks you might want next. One selection sends it.
+  const suggested: ContextAction[] = session.suggestions.map((suggestion, index) => ({
+    id: `suggestion-${index}`,
+    label: suggestion,
+    icon: "sparkles",
+    description: "Suggested by the assistant",
+    execute: () => ops.send(suggestion),
+  }));
   const undo = (label = "Undo"): ContextAction => ({
     id: "undo",
     label,
@@ -102,7 +119,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
     case "working":
       return {
         id: "code.agent.working",
-        label: "Agent is working",
+        label: "The assistant is working",
         detail: session.lastTask?.text,
         actions: [
           {
@@ -110,7 +127,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
             label: "Status",
             icon: "info",
             execute: () =>
-              ops.say("Agent is working", changed ? `${count(changed, "file")} changed so far` : "No files changed yet"),
+              ops.say("The assistant is working", changed ? `${count(changed, "file")} changed so far` : "No files changed yet"),
           },
           { id: "stop", label: "Stop", icon: "stop", execute: ops.stop },
           { id: "details", label: "Details", icon: "explain", execute: ops.toggleDetails },
@@ -137,7 +154,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
       }
       return {
         id: "code.agent.permission",
-        label: request?.title ?? "The agent needs permission",
+        label: "The assistant needs your OK",
         detail: request?.detail,
         actions: [
           { id: "allow", label: "Allow", icon: "permit", execute: () => ops.respond("once") },
@@ -151,7 +168,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
     case "plan_ready":
       return {
         id: "code.agent.plan",
-        label: "The agent proposes a plan",
+        label: "The assistant has a plan",
         actions: [
           {
             id: "accept",
@@ -173,24 +190,24 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
     case "changed":
       return {
         id: "code.agent.changed",
-        label: `Agent changed ${count(changed, "file")}`,
+        label: `${count(changed, "change")} to review`,
         detail: Object.keys(session.changes).join(", "),
-        // Exactly four: review should never need a second page.
-        actions: [accept, test, modify, undo()],
+        // The decision comes first; the assistant's ideas for what next follow.
+        actions: [accept, test, modify, undo(), ...suggested],
       };
 
     case "tests_passed":
       return {
         id: "code.agent.tests_passed",
-        label: "Tests passed",
+        label: "The checks passed",
         detail: session.lastTest?.summary,
-        actions: changed ? [accept, modify, preview, undo()] : [accept, modify, preview, test],
+        actions: changed ? [accept, modify, changes, undo(), ...suggested] : [accept, modify, test, ...suggested],
       };
 
     case "tests_failed":
       return {
         id: "code.agent.tests_failed",
-        label: "Tests failed",
+        label: "The checks found a problem",
         detail: session.lastTest?.summary,
         actions: [
           {
@@ -203,7 +220,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
                 "build",
               ),
           },
-          { id: "show", label: "Show", icon: "preview", execute: () => ops.showTab("tests") },
+          { id: "show", label: "Show", icon: "preview", execute: () => ops.show("tests") },
           { ...undo("Rollback"), id: "rollback", disabled: changed === 0 },
           { id: "ignore", label: "Ignore", icon: "x", execute: ops.accept },
         ],
@@ -212,7 +229,7 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
     case "error":
       return {
         id: "code.agent.error",
-        label: "The agent ran into a problem",
+        label: "The assistant ran into a problem",
         detail: session.error?.message,
         actions: [
           { id: "retry", label: "Retry", icon: "retry", disabled: !session.lastTask, execute: ops.retry },
@@ -234,7 +251,9 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
         id: "code.project",
         label: view.projectName,
         detail: session.status === "answered" ? "The agent answered. What next?" : "Ready for a task",
+        // With nothing to decide, the assistant's suggestions lead.
         actions: [
+          ...suggested,
           { id: "new-task", label: "New task", icon: "new", execute: () => ops.compose(undefined, "build") },
           {
             id: "continue",
@@ -244,8 +263,8 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
             description: "Reopen the most recent session",
             execute: ops.continueLatest,
           },
-          preview,
           { id: "plan", label: "Plan first", icon: "plan", execute: () => ops.compose(undefined, "plan") },
+          { id: "projects", label: "Projects", icon: "open", execute: () => ops.show("projects") },
           test,
           { id: "model", label: "Model", icon: "model", execute: ops.pickModel },
           { id: "new-session", label: "New session", icon: "new", execute: ops.newSession },
@@ -254,14 +273,35 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
   }
 }
 
-/** A page element the user pointed at: change it without writing code. */
-export function elementContext(element: PreviewElement, busy: boolean, ops: CodeOps): ActionContext {
+/**
+ * A page element the user pointed at: change it without writing code.
+ *
+ * What leads depends on what the element is. `suggestions` are the
+ * assistant's ideas per kind of element, delivered with its last reply;
+ * kinds it has not covered fall back to built-in ones.
+ */
+export function elementContext(
+  element: PreviewElement,
+  busy: boolean,
+  ops: CodeOps,
+  suggestions: Record<string, string[]> = {},
+): ActionContext {
   const target = describeElement(element);
+  const kind = elementKind(element);
+  const fromAssistant = suggestions[kind]?.length ? suggestions[kind] : null;
   return {
     id: "code.preview.element.selected",
     label: labelElement(element),
     detail: busy ? "The agent is busy" : element.selector,
     actions: [
+      ...(fromAssistant ?? DEFAULT_ELEMENT_SUGGESTIONS[kind]).map((suggestion, index) => ({
+        id: `suggestion-${index}`,
+        label: suggestion,
+        icon: "sparkles",
+        disabled: busy,
+        description: fromAssistant ? "Suggested by the assistant" : undefined,
+        execute: () => ops.send(`${suggestion}. This is about ${target}. Keep the rest of the page unchanged.`),
+      })),
       {
         id: "edit",
         label: "Edit",

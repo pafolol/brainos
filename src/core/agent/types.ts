@@ -43,6 +43,18 @@ export interface AgentTask {
   mode?: TaskMode;
   /** Overrides the agent's default model. */
   model?: string;
+  /**
+   * Background for this task that is not part of what the user said, such
+   * as what they have selected. Sent as instructions, not shown as their message.
+   */
+  context?: string;
+}
+
+/** A source of extra tools for the agent, such as an MCP server. */
+export interface ToolServer {
+  name: string;
+  /** Program and arguments that start it. */
+  command: string[];
 }
 
 export type PermissionReply = "once" | "always" | "reject";
@@ -133,6 +145,13 @@ export interface CodingAgent {
   /** Reads a project file, or null if it does not exist. */
   readFile(project: AgentProject, path: string): Promise<string | null>;
   getState(sessionId: string): Promise<"idle" | "busy" | "unknown">;
+
+  /**
+   * Gives the agent a tool server to use in a project. Optional: agents
+   * without a notion of pluggable tools leave it out. Resolves to whether
+   * the server is connected.
+   */
+  addToolServer?(project: AgentProject, server: ToolServer): Promise<boolean>;
 
   subscribe(listener: AgentEventListener): () => void;
   dispose(): void;
