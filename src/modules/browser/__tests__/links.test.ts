@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LINK_PREFIX, groupLinks, type PageLink } from "../links";
+import { CLUSTER_PREFIX, LINK_PREFIX, clusterLinks, groupLinks, type PageLink } from "../links";
 
 /** A link as `parseLinks` gives it. `box` is left, top, width, height. */
 function link(index: number, text: string, href: string, box: [number, number, number, number]): PageLink {
@@ -40,5 +40,46 @@ describe("grouping links that lead to the same place", () => {
     const history = link(0, "History", "https://en.wikipedia.org/wiki/Knot#History", [0, 0, 120, 20]);
     const types = link(1, "Types", "https://en.wikipedia.org/wiki/Knot#Types", [0, 24, 120, 20]);
     expect(groupLinks([history, types])).toEqual([history, types]);
+  });
+});
+
+describe("clustering links too small and close to look at", () => {
+  // Inline links in running text: 60 by 18, 30 apart, lines 22 apart.
+  const a = link(0, "knot", "https://w/knot", [0, 100, 60, 18]);
+  const b = link(1, "rope", "https://w/rope", [90, 100, 60, 18]);
+  const c = link(2, "sailing", "https://w/sailing", [180, 100, 60, 18]);
+  const d = link(3, "climbing", "https://w/climbing", [0, 122, 60, 18]);
+  const e = link(4, "rescue", "https://w/rescue", [90, 122, 60, 18]);
+
+  it("offers a big link directly", () => {
+    const card = link(0, "How to tie a bowline knot", "https://y/v", [0, 0, 320, 228]);
+    expect(clusterLinks([card])).toEqual({ direct: [card], clusters: [] });
+  });
+
+  it("offers a small link with nothing near it directly", () => {
+    const far = link(1, "edit", "https://w/edit", [600, 100, 40, 18]);
+    expect(clusterLinks([a, far])).toEqual({ direct: [a, far], clusters: [] });
+  });
+
+  it("makes clusters of three and two from five, in reading order", () => {
+    const { direct, clusters } = clusterLinks([e, c, a, d, b]);
+    expect(direct).toEqual([]);
+    expect(clusters.map((cluster) => cluster.links)).toEqual([[a, b, c], [d, e]]);
+    expect(clusters[0].rect).toEqual({ left: 0, top: 100, width: 240, height: 18 });
+    expect(clusters[1].rect).toEqual({ left: 0, top: 122, width: 150, height: 18 });
+  });
+
+  it("makes two and two from four, never three and one", () => {
+    const { direct, clusters } = clusterLinks([a, b, c, d]);
+    expect(direct).toEqual([]);
+    expect(clusters.map((cluster) => cluster.links)).toEqual([[a, b], [c, d]]);
+  });
+
+  it("names a cluster after its links, whatever order they came in", () => {
+    const [first] = clusterLinks([a, b]).clusters;
+    const [again] = clusterLinks([b, a]).clusters;
+    expect(first.id.startsWith(CLUSTER_PREFIX)).toBe(true);
+    expect(again.id).toBe(first.id);
+    expect(clusterLinks([a, d]).clusters[0].id).not.toBe(first.id);
   });
 });

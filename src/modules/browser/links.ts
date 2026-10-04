@@ -121,3 +121,62 @@ export function groupLinks(links: PageLink[]): PageLink[] {
     return { ...pressed, text, rect: union(set.map((link) => link.rect)) };
   });
 }
+
+/**
+ * The shortest side (px) the eyes can reliably rest on with a webcam.
+ * Accuracy differs per person and camera: this is the number to tune.
+ */
+export const GAZE_SAFE = 64;
+
+/** How many links a cluster holds: the action surface has four slots, and one is Cancel. */
+const CLUSTER_SIZE = 3;
+
+/** Tops this close (px) are the same line of text. */
+const LINE = 8;
+
+export const CLUSTER_PREFIX = "browser.cluster.";
+
+/** Links too small and close to look at one by one, offered together. */
+export interface PageCluster {
+  /** Focus-target id. Made from its links, so it survives the page being read again. */
+  id: string;
+  /** Two or three links, in reading order. */
+  links: PageLink[];
+  /** The area they cover, in the page's pixels. */
+  rect: Box;
+}
+
+const small = (box: Box) => Math.min(box.width, box.height) < GAZE_SAFE;
+
+const reading = (a: PageLink, b: PageLink) =>
+  Math.abs(a.rect.top - b.rect.top) <= LINE ? a.rect.left - b.rect.left : a.rect.top - b.rect.top;
+
+/**
+ * Splits links into those big enough to look at (`direct`) and clusters of
+ * small ones that sit closer together than the eyes can tell apart. A small
+ * link with nothing near it stays direct: the gaze layer already takes the
+ * nearest target within its tolerance.
+ */
+export function clusterLinks(links: PageLink[]): { direct: PageLink[]; clusters: PageCluster[] } {
+  const direct = links.filter((link) => !small(link.rect));
+  const clusters: PageCluster[] = [];
+  const sets = join(links.filter((link) => small(link.rect)), (a, b) => gap(a.rect, b.rect) < GAZE_SAFE);
+  for (const set of sets) {
+    if (set.length === 1) {
+      direct.push(set[0]);
+      continue;
+    }
+    set.sort(reading);
+    // The fewest runs that fit, as even as possible: four is two and two, not three and one.
+    const runs = Math.ceil(set.length / CLUSTER_SIZE);
+    for (let run = 0; run < runs; run++) {
+      const members = set.slice(Math.round((run * set.length) / runs), Math.round(((run + 1) * set.length) / runs));
+      clusters.push({
+        id: CLUSTER_PREFIX + hash(members.map((link) => link.id).join("|")),
+        links: members,
+        rect: union(members.map((link) => link.rect)),
+      });
+    }
+  }
+  return { direct, clusters };
+}
