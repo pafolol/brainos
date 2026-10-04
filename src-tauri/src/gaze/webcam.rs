@@ -443,10 +443,14 @@ fn open_camera(id: &str) -> Result<Camera, String> {
     };
     // Cameras disagree on which pixel formats they offer; ask for 640x480@30
     // in each common one before settling for whatever the camera prefers.
-    let wanted = [FrameFormat::MJPEG, FrameFormat::YUYV, FrameFormat::NV12]
-        .map(|format| RequestedFormatType::Closest(CameraFormat::new(Resolution::new(WIDTH, HEIGHT), format, FPS)));
+    let formats = [FrameFormat::MJPEG, FrameFormat::YUYV, FrameFormat::NV12];
+    let wanted = |format| CameraFormat::new(Resolution::new(WIDTH, HEIGHT), format, FPS);
+    // Exactly what is wanted first: "closest" is free to settle for a mode
+    // with the right size and a lower frame rate, and some cameras list one.
+    let exact = formats.map(|format| RequestedFormatType::Exact(wanted(format)));
+    let closest = formats.map(|format| RequestedFormatType::Closest(wanted(format)));
     let mut last_error = String::new();
-    for request in wanted.into_iter().chain([RequestedFormatType::None]) {
+    for request in exact.into_iter().chain(closest).chain([RequestedFormatType::None]) {
         match Camera::new(index.clone(), RequestedFormat::new::<RgbFormat>(request)) {
             Ok(camera) => return Ok(camera),
             Err(error) => last_error = error.to_string(),
@@ -455,10 +459,42 @@ fn open_camera(id: &str) -> Result<Camera, String> {
     Err(explain(format!("Could not open the camera: {last_error}")))
 }
 
+/// Where a frame's time goes, averaged and printed every few seconds when
+/// `BRAINOS_GAZE_TIMING` is set: the way to tell a slow camera from slow models.
+#[derive(Default)]
+struct Timing {
+    frames: u32,
+    capture: f64,
+    decode: f64,
+    models: f64,
+}
+
+impl Timing {
+    fn add(&mut self, capture: f64, decode: f64, models: f64) {
+        self.frames += 1;
+        self.capture += capture;
+        self.decode += decode;
+        self.models += models;
+        if self.frames == 100 {
+            let n = f64::from(self.frames);
+            if std::env::var_os("BRAINOS_GAZE_TIMING").is_some() {
+                println!(
+                    "gaze: per frame, waiting for the camera {:.1} ms, decoding {:.1} ms, models {:.1} ms",
+                    self.capture / n,
+                    self.decode / n,
+                    self.models / n
+                );
+            }
+            *self = Self::default();
+        }
+    }
+}
+
 pub struct WebcamSource {
     camera: Camera,
     models: Models,
     started: Instant,
+    timing: Timing,
 }
 
 impl WebcamSource {
@@ -468,16 +504,24 @@ impl WebcamSource {
         ensure_permission()?;
         let mut camera = open_camera(camera)?;
         camera.open_stream().map_err(|e| explain(format!("Could not start the camera: {e}")))?;
-        Ok(Self { camera, models, started: Instant::now() })
+        // The frame rate it prints is not to be trusted on Windows; the size and format are.
+        println!("gaze: camera format {}", camera.camera_format());
+        Ok(Self { camera, models, started: Instant::now(), timing: Timing::default() })
     }
 }
 
 impl GazeSource for WebcamSource {
     fn next(&mut self) -> Result<Reading, String> {
+        let begun = Instant::now();
         let buffer = self.camera.frame().map_err(|e| explain(format!("The camera stopped: {e}")))?;
+        let captured = Instant::now();
         let image = buffer.decode_image::<RgbFormat>().map_err(|e| format!("Could not decode a camera frame: {e}"))?;
+        let decoded = Instant::now();
         let frame = Frame { rgb: image.as_raw(), width: image.width() as usize, height: image.height() as usize };
-        self.models.read(&frame, self.started.elapsed().as_secs_f64() * 1000.0)
+        let reading = self.models.read(&frame, self.started.elapsed().as_secs_f64() * 1000.0);
+        let ms = |from: Instant, to: Instant| to.duration_since(from).as_secs_f64() * 1000.0;
+        self.timing.add(ms(begun, captured), ms(captured, decoded), ms(decoded, Instant::now()));
+        reading
     }
 }
 

@@ -13,6 +13,8 @@ interface ShellState {
   fullscreen: boolean;
   /** The gaze calibration overlay is showing. */
   calibrating: boolean;
+  /** The one-dot touch-up of the calibration is on screen. */
+  recentring: boolean;
 }
 
 export const useShell = create<ShellState>(() => ({
@@ -21,4 +23,5 @@ export const useShell = create<ShellState>(() => ({
   demoConsoleOpen: false,
   fullscreen: false,
   calibrating: false,
+  recentring: false,
 }));

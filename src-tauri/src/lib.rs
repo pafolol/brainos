@@ -90,6 +90,8 @@ pub fn run() {
             gaze::gaze_calibration_finish,
             gaze::gaze_calibration_clear,
             gaze::gaze_confirm_look,
+            gaze::gaze_confirm_stare,
+            gaze::gaze_recentre,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BrainOS")

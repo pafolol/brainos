@@ -165,4 +165,14 @@ export interface SystemBridge {
    * fractions), so it can correct drift. Resolves to whether it was used.
    */
   gazeConfirmLook(x: number, y: number): Promise<boolean>;
+  /**
+   * The user stared at the target covering this rectangle (viewport
+   * fractions) until it was chosen. Resolves to whether the tracker used it.
+   */
+  gazeConfirmStare(x: number, y: number, width: number, height: number): Promise<boolean>;
+  /**
+   * The user is being shown a dot at this viewport point. Resolves to true
+   * once their eyes rested on it and the calibration was shifted to match.
+   */
+  gazeRecentre(x: number, y: number): Promise<boolean>;
 }

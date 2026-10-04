@@ -79,6 +79,17 @@ const LOOK_MIN_FRAMES: usize = 3;
 /// "the user was looking at what they selected" is likely, not certain, and
 /// the centre of a large target is only roughly where they looked.
 const DRIFT_GAIN: f64 = 0.2;
+/// A stare is seconds of looking at one thing on purpose (an SSVEP marker,
+/// held until the decoder was sure), so it is believed more than a
+/// selection, and judged over more of what led up to it.
+const STARE_GAIN: f64 = 0.5;
+const STARE_WINDOW_MS: f64 = 1200.0;
+/// Re-centring looks at the predictions of the last this-many ms.
+const RECENTRE_WINDOW_MS: f64 = 800.0;
+const RECENTRE_MIN_FRAMES: usize = 8;
+/// The eyes count as resting when the predictions stay this close together
+/// (RMS, px), or four times the calibration's own shake if that is more.
+const RECENTRE_SPREAD_PX: f64 = 120.0;
 /// A point that sits outside the window is pulled back to its edge by this
 /// share of the overshoot per frame: about twenty seconds to get there.
 /// Someone using the window is looking inside it, so a point that stays out
@@ -189,6 +200,58 @@ impl Pipeline {
             return false;
         }
         self.drift = [self.drift[0] + DRIFT_GAIN * error[0], self.drift[1] + DRIFT_GAIN * error[1]];
+        true
+    }
+
+    /// The user has just stared at something that covers the screen
+    /// rectangle from `min` to `max` (px). Where on it is not known, so the
+    /// gaze point is only moved as far as the rectangle: a point already on
+    /// it is left alone, one beside it is brought towards its nearest edge.
+    /// That makes a long, thin target correct the axis it is thin on and
+    /// leave the other be. False when there is no recent gaze, or it was
+    /// further from the rectangle than `reach`.
+    pub fn confirm_stare(&mut self, min: [f64; 2], max: [f64; 2], now_ms: f64, reach: f64) -> bool {
+        let recent: Vec<[f64; 2]> =
+            self.recent.iter().filter(|(t, _)| now_ms - t <= STARE_WINDOW_MS).map(|(_, p)| *p).collect();
+        if recent.len() < LOOK_MIN_FRAMES {
+            return false;
+        }
+        let n = recent.len() as f64;
+        let looked = [0, 1].map(|axis| recent.iter().map(|p| p[axis]).sum::<f64>() / n + self.drift[axis]);
+        let error = [0, 1].map(|axis| looked[axis].clamp(min[axis].min(max[axis]), max[axis].max(min[axis])) - looked[axis]);
+        if error[0].hypot(error[1]) > reach {
+            return false;
+        }
+        self.drift = [self.drift[0] + STARE_GAIN * error[0], self.drift[1] + STARE_GAIN * error[1]];
+        true
+    }
+
+    /// The user was asked to look at `target` (screen px) and nothing else:
+    /// if the eyes have been resting on one spot, that spot is the target,
+    /// and the whole of the difference is corrected at once. Unlike
+    /// `confirm_look` this is a deliberate look at a known point, so it is
+    /// believed in full. False while the eyes are still moving, or when
+    /// they rest further from the target than `reach`.
+    pub fn recentre(&mut self, target: [f64; 2], now_ms: f64, reach: f64) -> bool {
+        let recent: Vec<[f64; 2]> =
+            self.recent.iter().filter(|(t, _)| now_ms - t <= RECENTRE_WINDOW_MS).map(|(_, p)| *p).collect();
+        if recent.len() < RECENTRE_MIN_FRAMES {
+            return false;
+        }
+        let n = recent.len() as f64;
+        let mean = [0, 1].map(|axis| recent.iter().map(|p| p[axis]).sum::<f64>() / n);
+        let spread = (recent.iter().map(|p| (p[0] - mean[0]).powi(2) + (p[1] - mean[1]).powi(2)).sum::<f64>() / n).sqrt();
+        let jitter = self.model.as_ref().map_or(0.0, |m| m.jitter);
+        if spread > RECENTRE_SPREAD_PX.max(4.0 * jitter) {
+            return false;
+        }
+        let error = [target[0] - mean[0] - self.drift[0], target[1] - mean[1] - self.drift[1]];
+        if error[0].hypot(error[1]) > reach {
+            return false;
+        }
+        self.drift = [self.drift[0] + error[0], self.drift[1] + error[1]];
+        // The point belongs somewhere else now; do not glide there.
+        self.forget();
         true
     }
 
@@ -566,6 +629,69 @@ pub mod tests {
         settle(&mut pipeline, [960.0, 540.0], now);
         let limit = EDGE_REACH * SCREEN.height;
         assert!(pipeline.drift()[1] <= limit + 1e-6, "drift reached {} px", pipeline.drift()[1]);
+    }
+
+    #[test]
+    fn a_stare_at_a_marker_corrects_towards_it_and_no_further() {
+        // A bar along the top edge: 500 px wide, 80 px tall.
+        let (min, max) = ([710.0, 60.0], [1210.0, 140.0]);
+        let mut pipeline = Pipeline::new(Some(model()));
+        // Staring at it reads 150 px too low, and within its width.
+        let (before, now) = settle(&mut pipeline, [1000.0, 290.0], 1_000_000.0);
+        assert!(pipeline.confirm_stare(min, max, now, 600.0));
+        let (after, now) = settle(&mut pipeline, [1000.0, 290.0], now);
+        // Half of the 150 px to the bar's lower edge, and nothing sideways.
+        assert!((before[1] - after[1] - 75.0).abs() < 15.0, "moved {} px up", before[1] - after[1]);
+        assert!((after[0] - before[0]).abs() < 2.0);
+        // Repeated stares bring it onto the bar, then leave it alone.
+        let mut t = now;
+        for _ in 0..12 {
+            pipeline.confirm_stare(min, max, t, 600.0);
+            t = settle(&mut pipeline, [1000.0, 290.0], t).1;
+        }
+        let (on, t) = settle(&mut pipeline, [1000.0, 290.0], t);
+        assert!(on[1] <= 145.0, "ended at {}", on[1]);
+        let drift = pipeline.drift();
+        assert!(pipeline.confirm_stare(min, max, t, 600.0));
+        assert!((pipeline.drift()[1] - drift[1]).abs() < 3.0, "a point on the marker was moved");
+    }
+
+    #[test]
+    fn a_stare_reported_while_looking_far_from_the_marker_is_ignored() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        let (_, now) = settle(&mut pipeline, [300.0, 900.0], 1_000_000.0);
+        assert!(!pipeline.confirm_stare([710.0, 60.0], [1210.0, 140.0], now, 400.0));
+        assert_eq!(pipeline.drift(), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn recentring_on_a_dot_removes_the_whole_offset_at_once() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        // The user sat down somewhere else: looking at the middle reads 180 px right, 90 px low.
+        let (before, now) = settle(&mut pipeline, [1140.0, 630.0], 1_000_000.0);
+        assert!(pipeline.recentre([960.0, 540.0], now, 700.0));
+        let (after, _) = settle(&mut pipeline, [1140.0, 630.0], now);
+        assert!((before[0] - 1140.0).abs() < 15.0);
+        assert!((after[0] - 960.0).abs() < 15.0 && (after[1] - 540.0).abs() < 15.0, "ended at {after:?}");
+    }
+
+    #[test]
+    fn recentring_waits_for_the_eyes_to_rest_and_refuses_a_look_elsewhere() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        // Nothing seen yet.
+        assert!(!pipeline.recentre([960.0, 540.0], 1_000_000.0, 700.0));
+        // Eyes travelling across the screen: not a rest.
+        let mut now = 1_000_000.0;
+        for frame in 0..20 {
+            now += 33.0;
+            let x = 200.0 + f64::from(frame) * 80.0;
+            pipeline.step(Reading::Features(looking_at([x, 540.0], 0.3)), &SCREEN, now);
+        }
+        assert!(!pipeline.recentre([960.0, 540.0], now, 700.0));
+        // Resting, but on the far corner: they are not looking at the dot.
+        let (_, now) = settle(&mut pipeline, [1850.0, 1000.0], now);
+        assert!(!pipeline.recentre([960.0, 540.0], now, 700.0));
+        assert_eq!(pipeline.drift(), [0.0, 0.0]);
     }
 
     #[test]

@@ -382,6 +382,34 @@ pub fn gaze_confirm_look(state: State<'_, GazeState>, x: f64, y: f64) -> bool {
     shared.pipeline.confirm_look(target, unix_ms(), reach)
 }
 
+/// The user just stared at the target covering this rectangle (viewport
+/// fractions) for long enough to choose it, as with an SSVEP marker. Used
+/// as a calibration point that says "somewhere on this"; resolves to
+/// whether it was believed.
+#[tauri::command]
+pub fn gaze_confirm_stare(state: State<'_, GazeState>, x: f64, y: f64, width: f64, height: f64) -> bool {
+    let mut shared = lock(&state.shared);
+    let viewport = shared.viewport;
+    let min = mapping::viewport_to_screen([x, y], &viewport);
+    let max = mapping::viewport_to_screen([x + width, y + height], &viewport);
+    let reach = viewport.width.hypot(viewport.height) / 4.0;
+    shared.pipeline.confirm_stare(min, max, unix_ms(), reach)
+}
+
+/// The user is being shown a dot at (`x`, `y`), in viewport fractions, and
+/// asked to look at it. Resolves to true once their eyes rested on one spot
+/// and the calibration was shifted to put that spot on the dot; false while
+/// they are still moving, or looking somewhere else entirely.
+#[tauri::command]
+pub fn gaze_recentre(state: State<'_, GazeState>, x: f64, y: f64) -> bool {
+    let mut shared = lock(&state.shared);
+    let viewport = shared.viewport;
+    let target = mapping::viewport_to_screen([x, y], &viewport);
+    // A new seat can put the point a long way off, but not across the window.
+    let reach = viewport.width.hypot(viewport.height) / 3.0;
+    shared.pipeline.recentre(target, unix_ms(), reach)
+}
+
 #[tauri::command(async)]
 pub fn gaze_calibration_clear(app: AppHandle, state: State<'_, GazeState>) -> Result<(), String> {
     let mut shared = lock(&state.shared);
