@@ -32,13 +32,18 @@ function Shape({ node, active, grid }: { node: BoardNode; active: boolean; grid:
     onSelect: () => chooseNode(node.id),
   });
   const [drag, setDrag] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
+  // The click that ends a drag must not also select the shape.
+  const dragged = useRef(false);
 
   const drop = () => {
     const box = grid.current?.getBoundingClientRect();
     if (drag && box) {
       const cols = Math.round(drag.dx / (box.width / COLS));
       const rows = Math.round(drag.dy / (box.height / ROWS));
-      if (cols || rows) apply((board) => moveNode(board, node.id, node.col + cols, node.row + rows));
+      if (cols || rows) {
+        dragged.current = true;
+        apply((board) => moveNode(board, node.id, node.col + cols, node.row + rows));
+      }
     }
     setDrag(null);
   };
@@ -57,13 +62,23 @@ function Shape({ node, active, grid }: { node: BoardNode; active: boolean; grid:
         } as CSSProperties
       }
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+        dragged.current = false;
+        // Only the primary button drags, and only while nothing else is in progress.
+        if (event.button !== 0 || useNotesUi.getState().mode.kind !== "idle") return;
         event.currentTarget.setPointerCapture(event.pointerId);
         setDrag({ x: event.clientX, y: event.clientY, dx: 0, dy: 0 });
       }}
       onPointerMove={(event) => drag && setDrag({ ...drag, dx: event.clientX - drag.x, dy: event.clientY - drag.y })}
       onPointerUp={drop}
       onPointerCancel={() => setDrag(null)}
-      onDoubleClick={() => boardOps.editText({ kind: "node", id: node.id })}
+      onClick={(event) => {
+        // Stops the document-level click that would select the shape.
+        if (dragged.current) event.stopPropagation();
+        dragged.current = false;
+      }}
+      onDoubleClick={() => {
+        if (useNotesUi.getState().mode.kind === "idle") boardOps.editText({ kind: "node", id: node.id });
+      }}
     >
       <span>{node.text}</span>
     </div>

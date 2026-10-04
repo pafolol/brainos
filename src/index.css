@@ -1105,6 +1105,8 @@ body {
   cursor: grab;
   touch-action: none;
   user-select: none;
+  /* A dragged shape follows the pointer exactly: no easing on its transform. */
+  transition: outline-color 180ms ease;
 }
 
 .note-ellipse {
