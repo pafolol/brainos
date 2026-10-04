@@ -123,12 +123,13 @@ export const boardOps: BoardOps = {
   editText: (target) => {
     const board = ui.getState().history?.present;
     if (!board) return;
+    // A title starts empty (the field says "Name this note"); a shape's text or an arrow's label is edited in place.
     const current =
       target.kind === "node"
         ? board.nodes.find((node) => node.id === target.id)?.text
         : target.kind === "edge"
           ? board.edges.find((edge) => edge.id === target.id)?.label
-          : board.title;
+          : "";
     ui.setState({ mode: { kind: "typing", target }, menu: null, draft: current ?? "" });
   },
   submitText: () => {

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type Po
 import { TextTarget } from "../../components/ui/controls";
 import { Focusable, useFocusable } from "../../core/focus/Focusable";
 import { inputEngine } from "../../core/input/InputEngine";
+import { contextRegistry } from "../../core/context/ContextRegistry";
 import { contextEngine } from "../../core/runtime";
 import { pushBackHandler } from "../../core/shell/shell";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
@@ -83,10 +84,16 @@ export function BoardView({ history }: { history: History }) {
 
   const view: BoardViewState = { board, mode, menu, undoable: history.past.length, redoable: history.future.length };
 
-  useContextProvider("notes.board", () => boardContext(view, boardOps), [history, mode, menu]);
+  // Registered once and reading the latest values through a ref: re-registering on every
+  // edit would leave the engine without a context for a moment and send the bar back to page 1.
+  const latest = useRef({ view, board, mode });
+  latest.current = { view, board, mode };
+
+  useContextProvider("notes.board", () => boardContext(latest.current.view, boardOps), []);
   useContextProvider(
     "notes.shape",
     ({ entityId: id }) => {
+      const { view, board, mode } = latest.current;
       // In the middle of placing, moving, connecting or typing, only the way out is offered.
       if (mode.kind !== "idle" || !id) return null;
       if (id.startsWith(NODE_PREFIX)) {
@@ -99,9 +106,10 @@ export function BoardView({ history }: { history: History }) {
       }
       return null;
     },
-    [history, mode, menu],
+    [],
     10,
   );
+  useEffect(() => contextRegistry.invalidate(), [history, mode, menu]);
 
   // The text field takes the focus as soon as there is something to type.
   useEffect(() => {
