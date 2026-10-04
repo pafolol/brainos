@@ -273,7 +273,10 @@ export default function StoreApp() {
               })}
             </div>
           ) : (
-            <Empty>{backed ? "BrainOS does not back any apps yet." : "Loading…"}</Empty>
+            // Not loaded and failed: the banner above already says why, so show nothing here.
+            (backed || !error) && (
+              <Empty>{backed ? "BrainOS does not back any apps yet." : "Loading…"}</Empty>
+            )
           ))}
 
         {tab === "community" &&
@@ -293,9 +296,11 @@ export default function StoreApp() {
               ))}
             </div>
           ) : (
-            <Empty>
-              {community ? "No repository on GitHub carries the topic brainos-app yet." : "Searching GitHub…"}
-            </Empty>
+            (community || !error) && (
+              <Empty>
+                {community ? "No repository on GitHub carries the topic brainos-app yet." : "Searching GitHub…"}
+              </Empty>
+            )
           ))}
 
         {tab === "installed" &&
@@ -327,10 +332,12 @@ export default function StoreApp() {
                     id={`store.installed.${index}.remove`}
                     label="Remove"
                     icon={<Trash2 />}
-                    onSelect={() => {
-                      void apps.remove(app.manifest.id);
-                      notify("Removed", app.manifest.name, "info");
-                    }}
+                    onSelect={() =>
+                      void apps.remove(app.manifest.id).then(
+                        () => notify("Removed", app.manifest.name, "info"),
+                        (cause) => notify("Could not remove", reason(cause), "warning"),
+                      )
+                    }
                   />
                 </div>
               ))}
