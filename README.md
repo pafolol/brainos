@@ -247,7 +247,9 @@ updates the tile.
 ## External control
 
 The desktop app listens on `ws://127.0.0.1:8765` (localhost only; change the
-port with `BRAINOS_WS_PORT`). Send JSON text frames, one message or an array:
+port with `BRAINOS_WS_PORT`). Connections from web pages (those that send an
+`Origin` header) are refused, because this endpoint can drive the whole shell,
+including installing apps. Send JSON text frames, one message or an array:
 
 ```json
 { "type": "MOVE_RIGHT" }
