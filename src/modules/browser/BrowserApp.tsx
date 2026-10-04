@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ExternalLink, Globe, Home, Lock, RotateCw, Search } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { Focusable, useFocusScope } from "../../core/focus/Focusable";
 import { useFocusStore } from "../../core/focus/focusStore";
@@ -12,7 +12,7 @@ import { system } from "../../core/system";
 import { remember, useRecent } from "../../stores/recentStore";
 import { useShell } from "../../stores/shellStore";
 import { START, addressOf, parseUrl, replace, step, titleOf, visit, withoutPrivateParts, type Entry } from "./history";
-import { LINK_PREFIX, parseAddress, parseLinks, type PageLink } from "./links";
+import { CLUSTER_PREFIX, LINK_PREFIX, clusterLinks, groupLinks, parseAddress, parseLinks, type PageLink } from "./links";
 import { searchUrl, searchWeb } from "./search";
 import { browserMoves, browserSituation } from "./situation";
 
@@ -225,6 +225,10 @@ export default function BrowserApp() {
     };
   }, [pageUrl]);
 
+  // What the eyes are offered: one target per thing, and small links that
+  // sit too close together as clusters to pick from.
+  const { direct, clusters } = useMemo(() => clusterLinks(groupLinks(links)), [links]);
+
   const openLink = (link: PageLink) => {
     contextEngine.setEntity(null);
     void system.browserLink([link.index], "open", link.href);
@@ -232,7 +236,24 @@ export default function BrowserApp() {
   useContextProvider(
     "browser.link",
     ({ entityId }) => {
-      const link = links.find((item) => item.id === entityId);
+      const cluster = clusters.find((item) => item.id === entityId);
+      if (cluster) {
+        return {
+          id: "browser.cluster.selected",
+          label: "Links here",
+          detail: `${cluster.links.length} links`,
+          actions: [
+            ...cluster.links.map((link, at) => ({
+              id: `open-${at}`,
+              label: link.text.slice(0, 28),
+              icon: "open",
+              execute: () => openLink(link),
+            })),
+            { id: "cancel", label: "Cancel", icon: "x", execute: () => contextEngine.setEntity(null) },
+          ],
+        };
+      }
+      const link = direct.find((item) => item.id === entityId);
       if (!link) return null;
       return {
         id: "browser.link.selected",
@@ -247,7 +268,7 @@ export default function BrowserApp() {
         ],
       };
     },
-    [links],
+    [direct, clusters],
     10,
   );
 
@@ -255,11 +276,15 @@ export default function BrowserApp() {
   // page itself: the one selected, else being selected, else focused or looked at.
   const { entityId } = useContextState();
   const candidate = useSelection((s) => s.candidate);
-  const attended = useFocusStore((s) => [s.focusedId, s.gazeTargetId, s.hoveredId].find((id) => id?.startsWith(LINK_PREFIX)));
-  const markedId = [entityId, candidate, attended].find((id) => id?.startsWith(LINK_PREFIX)) ?? null;
-  const marked = links.find((link) => link.id === markedId)?.index ?? -1;
+  const onPage = (id?: string | null) => !!id && (id.startsWith(LINK_PREFIX) || id.startsWith(CLUSTER_PREFIX));
+  const attended = useFocusStore((s) => [s.focusedId, s.gazeTargetId, s.hoveredId].find(onPage));
+  const markedId = [entityId, candidate, attended].find(onPage) ?? null;
+  // As text, so the page is only told when the set really changes.
+  const marked = (clusters.find((cluster) => cluster.id === markedId)?.links ?? direct.filter((link) => link.id === markedId))
+    .map((link) => link.index)
+    .join(",");
   useEffect(() => {
-    if (pageUrl) void system.browserLink(marked < 0 ? [] : [marked], "mark");
+    if (pageUrl) void system.browserLink(marked ? marked.split(",").map(Number) : [], "mark");
   }, [marked, pageUrl]);
 
   // What the page view does on its own: load, get redirected, follow a link.
@@ -391,19 +416,19 @@ export default function BrowserApp() {
         // are never seen (the page covers them) but they are what gets looked at.
         <div ref={viewport} className="panel relative min-h-0 flex-1 overflow-hidden bg-white">
           {pageUrl &&
-            links.map((link) => (
+            [...direct, ...clusters].map((target) => (
               <Focusable
-                key={link.id}
-                id={link.id}
+                key={target.id}
+                id={target.id}
                 actions={["select-entity"]}
-                active={entityId === link.id}
-                onSelect={() => contextEngine.setEntity(link.id)}
+                active={entityId === target.id}
+                onSelect={() => contextEngine.setEntity(target.id)}
                 style={{
                   position: "absolute",
-                  left: link.rect.left,
-                  top: link.rect.top,
-                  width: link.rect.width,
-                  height: link.rect.height,
+                  left: target.rect.left,
+                  top: target.rect.top,
+                  width: target.rect.width,
+                  height: target.rect.height,
                 }}
               />
             ))}
