@@ -27,6 +27,7 @@ import { useFocusStore } from "./focus/focusStore";
 import { CONTROL_ACTION } from "./focus/types";
 import { DEFAULT_SNAP_PX, snapRadius } from "./gaze/calibrationPlan";
 import { NativeGazeAdapter } from "./gaze/NativeGazeAdapter";
+import { ReturnWatch } from "./gaze/returnWatch";
 import { GamepadAdapter } from "./input/adapters/GamepadAdapter";
 import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
 import { MouseAdapter } from "./input/adapters/MouseAdapter";
@@ -289,13 +290,21 @@ export const externalAdapter = new ExternalCommandAdapter({
   },
 });
 
+const returnWatch = new ReturnWatch();
+
 /** The webcam tracker lives in the desktop shell; a browser has none. */
 const nativeGaze = isTauri()
   ? new NativeGazeAdapter({
       listen: (event, handler) => listen(event, (message) => handler(message.payload as never)),
       bridge: system,
       onSignal: (signal) => intentEngine.signal(signal),
-      onStatus: (gaze) => useTelemetry.setState({ gaze }),
+      onStatus: (gaze) => {
+        useTelemetry.setState({ gaze });
+        // Back at the camera after being away: they are not sitting where
+        // they were, so offer the one-dot touch-up before they notice.
+        const wanted = useSettings.getState().eyeTracking.recentreOnReturn && !useShell.getState().calibrating;
+        if (returnWatch.update(gaze.state, Date.now()) && wanted) useShell.setState({ recentring: true });
+      },
     })
   : null;
 
@@ -303,14 +312,28 @@ const nativeGaze = isTauri()
  * Implicit recalibration: whatever the user just chose, they were looking at
  * it. `SELECT` acts on the focused target; an `ACTIVATE` counts only when an
  * SSVEP detection caused it, since a number key says nothing about the eyes.
- * An SSVEP comes from looking at the action's marker, not at its entry in
- * the row, so the marker is where the eyes were.
+ * An SSVEP comes from staring at the action's marker, not at its entry in
+ * the row, so the marker is where the eyes were, and for long enough to
+ * weigh more than a selection does.
  */
 function confirmLook(event: CommandEvent): void {
   if (!nativeGaze) return;
   const { command, source } = event;
-  const id =
-    command.type === "SELECT" ? focusManager.focusedId : command.type === "ACTIVATE" && source === "ssvep" ? stimulusId(slotPosition(command.target) ?? 0) : null;
+  if (command.type === "ACTIVATE" && source === "ssvep") {
+    // Seconds of staring at the marker, anywhere along it: worth more than
+    // a click, and it says "on the marker", not "at its centre".
+    const marker = focusManager.getRect(stimulusId(slotPosition(command.target) ?? 0));
+    if (marker) {
+      nativeGaze.confirmStare({
+        left: marker.left / window.innerWidth,
+        top: marker.top / window.innerHeight,
+        width: marker.width / window.innerWidth,
+        height: marker.height / window.innerHeight,
+      });
+    }
+    return;
+  }
+  const id = command.type === "SELECT" ? focusManager.focusedId : null;
   const rect = id ? focusManager.getRect(id) : null;
   if (!rect) return;
   nativeGaze.confirmLook({
@@ -450,6 +473,15 @@ export function startBrainOS(): void {
       cancelSelection();
       // The row stands for the actions as they are; anything else becomes the entity.
       if (!isSlotId(picked)) contextEngine.setEntity(picked);
+      // Resting the eyes on something until it is selected is a look at it:
+      // a free calibration point, as long as it was the eyes and not a pointer.
+      const rect = focus.gazeTargetId === picked ? focusManager.getRect(picked) : null;
+      if (rect) {
+        nativeGaze?.confirmLook({
+          x: (rect.left + rect.width / 2) / window.innerWidth,
+          y: (rect.top + rect.height / 2) / window.innerHeight,
+        });
+      }
       // Leave time to read the actions before anything flickers.
       const { bci, stimulus: flicker } = useSettings.getState();
       arming.select(contextEngine.getState().entityId, now, bci.readMs);

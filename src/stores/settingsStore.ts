@@ -33,6 +33,8 @@ export interface Settings {
     followPointer: boolean;
     /** Draw the gaze point on screen (developer mode shows it regardless). */
     showPoint: boolean;
+    /** Touch up the calibration with one dot when the user comes back to the camera. */
+    recentreOnReturn: boolean;
   };
   stimulus: StimulusConfig;
   /** How the look-to-operate controls (scroll, zoom) feel. */
@@ -90,7 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: { muted: false, volume: 0.5 },
   inputs: { keyboard: true, mouse: true, controller: true, external: true },
   bci: { enabled: true, threshold: 0.6, requireGaze: false, readMs: 4000 },
-  eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, showPoint: false },
+  eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, showPoint: false, recentreOnReturn: true },
   stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
   view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, defaultZoom: MIN_ZOOM },
   agent: {

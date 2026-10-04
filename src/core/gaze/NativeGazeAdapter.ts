@@ -17,7 +17,8 @@ export interface NativeGazeSample {
 export interface NativeGazeOptions {
   /** `listen` from `@tauri-apps/api/event`, reduced to what is used. */
   listen: <T>(event: string, handler: (payload: T) => void) => Promise<() => void>;
-  bridge: Pick<SystemBridge, "gazeStart" | "gazeStop" | "gazeConfirmLook">;
+  bridge: Pick<SystemBridge, "gazeStart" | "gazeStop" | "gazeConfirmLook"> &
+    Partial<Pick<SystemBridge, "gazeConfirmStare">>;
   /** Samples go to the Intent Engine as evidence; nothing here dispatches a command. */
   onSignal: (signal: BrainSignal) => void;
   onStatus: (status: GazeStatus) => void;
@@ -60,6 +61,16 @@ export class NativeGazeAdapter {
    */
   confirmLook(point: { x: number; y: number }): void {
     if (this.camera !== null) void this.options.bridge.gazeConfirmLook(point.x, point.y);
+  }
+
+  /**
+   * The user stared at a target until it was chosen (an SSVEP marker): they
+   * were looking somewhere on it, for seconds. `rect` is the target in
+   * viewport fractions. Stronger evidence than a confirmed look, and it
+   * only says "on this", not "at its centre".
+   */
+  confirmStare(rect: { left: number; top: number; width: number; height: number }): void {
+    if (this.camera !== null) void this.options.bridge.gazeConfirmStare?.(rect.left, rect.top, rect.width, rect.height);
   }
 
   /** Listeners stay for the life of the app; they are idle while the camera is off. */

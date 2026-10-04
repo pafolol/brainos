@@ -260,6 +260,7 @@ function Bci() {
 /** The camera rows: which one, and what the tracker is doing with it. */
 function WebcamRows({ camera }: { camera: string }) {
   const status = useTelemetry((s) => s.gaze);
+  const recentreOnReturn = useSettings((s) => s.eyeTracking.recentreOnReturn);
   const [cameras, setCameras] = useState<GazeCamera[]>([]);
   const { patch } = useSettings.getState();
 
@@ -298,6 +299,28 @@ function WebcamRows({ camera }: { camera: string }) {
           className="!min-h-[2.8rem]"
         />
       </div>
+      <div className="row justify-between !py-3">
+        <span>
+          <span className="block text-[1.1rem] font-semibold text-text">Re-centre</span>
+          <span className="block text-[0.92rem] text-muted">
+            Look at one dot to line the gaze point up again. Nothing to press.
+          </span>
+        </span>
+        <FocusButton
+          id="settings.eye.recentre"
+          label="Re-centre"
+          disabled={status.state !== "tracking"}
+          onSelect={() => useShell.setState({ recentring: true })}
+          className="!min-h-[2.8rem]"
+        />
+      </div>
+      <ToggleRow
+        id="settings.eye.recentre-on-return"
+        label="Re-centre when you come back"
+        description="After you have been out of the camera's view, show the dot by itself"
+        value={recentreOnReturn}
+        onChange={(value) => patch("eyeTracking", { recentreOnReturn: value })}
+      />
       {running && <GazeLiveView />}
     </>
   );

@@ -5,6 +5,7 @@ import { SelectionButton } from "./components/shell/SelectionButton";
 import { DemoConsole } from "./components/shell/DemoConsole";
 import { DevOverlay } from "./components/shell/DevOverlay";
 import { GazeCalibration } from "./components/shell/GazeCalibration";
+import { GazeRecentre } from "./components/shell/GazeRecentre";
 import { GazeIndicator } from "./components/shell/GazeIndicator";
 import { ModuleHost } from "./components/shell/ModuleHost";
 import { Notifications } from "./components/shell/Notifications";
@@ -29,6 +30,7 @@ export default function App() {
         <DemoConsole />
         <DevOverlay />
         <GazeCalibration />
+        <GazeRecentre />
         <GazeIndicator />
       </div>
     </MotionConfig>
