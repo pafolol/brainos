@@ -18,7 +18,7 @@ export interface NoteSummary {
  * after they stop, so a run of changes is one write.
  */
 export class NotesStore {
-  private pending: { name: string; board: Board } | null = null;
+  private pending = new Map<string, Board>();
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -49,7 +49,8 @@ export class NotesStore {
   async create(title?: string, from: Board = emptyBoard(title)): Promise<string | null> {
     const names = await this.bridge.listNotes();
     let index = 1;
-    while (names.includes(`note-${index}${SUFFIX}`)) index++;
+    // The listing can be cut short or empty, so a name is free only if nothing reads back from it.
+    while (names.includes(`note-${index}${SUFFIX}`) || (await this.bridge.readNote(`note-${index}${SUFFIX}`)) !== null) index++;
     const name = `note-${index}${SUFFIX}`;
     return (await this.bridge.writeNote(name, serializeBoard(from))) ? name : null;
   }
@@ -59,27 +60,30 @@ export class NotesStore {
     return typeof board === "string" ? null : this.create(undefined, { ...board, title: `${board.title} copy` });
   }
 
-  /** Saves soon. A later call for the same moment replaces this one. */
+  /** Saves soon. A later call for the same note replaces this one; other notes waiting are kept. */
   save(name: string, board: Board): void {
-    this.pending = { name, board };
+    this.pending.set(name, board);
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), this.delayMs);
   }
 
-  /** Writes whatever is waiting, now. A failed write stays waiting. */
+  /** Writes whatever is waiting, now. A failed write stays waiting, for this note and any other. */
   async flush(): Promise<boolean> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const { pending } = this;
-    if (!pending) return true;
-    const written = await this.bridge.writeNote(pending.name, serializeBoard(pending.board));
-    if (!written) this.report("The note could not be saved", pending.name);
-    else if (this.pending === pending) this.pending = null;
-    return written;
+    let allWritten = true;
+    for (const [name, board] of [...this.pending]) {
+      const written = await this.bridge.writeNote(name, serializeBoard(board));
+      if (!written) {
+        this.report("The note could not be saved", name);
+        allWritten = false;
+      } else if (this.pending.get(name) === board) this.pending.delete(name);
+    }
+    return allWritten;
   }
 
   async remove(name: string): Promise<boolean> {
-    if (this.pending?.name === name) this.pending = null;
+    this.pending.delete(name);
     return this.bridge.deleteNote(name);
   }
 }

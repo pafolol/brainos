@@ -80,6 +80,39 @@ describe("NotesStore", () => {
     expect(bridge.files["a.board.json"]).toContain("kept");
   });
 
+  it("saves two notes edited within the delay, each with its own board", async () => {
+    const bridge = fakeBridge();
+    const store = new NotesStore(bridge);
+    store.save("a.board.json", emptyBoard("A"));
+    store.save("b.board.json", emptyBoard("B"));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(JSON.parse(bridge.files["a.board.json"]).title).toBe("A");
+    expect(JSON.parse(bridge.files["b.board.json"]).title).toBe("B");
+  });
+
+  it("keeps a note whose save failed when another note is saved", async () => {
+    const bridge = fakeBridge();
+    const store = new NotesStore(bridge, vi.fn());
+    bridge.failWrites = true;
+    store.save("a.board.json", emptyBoard("A"));
+    expect(await store.flush()).toBe(false);
+    store.save("b.board.json", emptyBoard("B"));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(bridge.files).toEqual({});
+    bridge.failWrites = false;
+    expect(await store.flush()).toBe(true);
+    expect(JSON.parse(bridge.files["a.board.json"]).title).toBe("A");
+    expect(JSON.parse(bridge.files["b.board.json"]).title).toBe("B");
+  });
+
+  it("never creates over a note the listing does not show", async () => {
+    const bridge = fakeBridge({ "note-1.board.json": serializeBoard(emptyBoard("Mine")) });
+    bridge.listNotes = async () => [];
+    const store = new NotesStore(bridge);
+    expect(await store.create("New")).toBe("note-2.board.json");
+    expect(JSON.parse(bridge.files["note-1.board.json"]).title).toBe("Mine");
+  });
+
   it("duplicates a note under a new name and title", async () => {
     const bridge = fakeBridge({ "note-1.board.json": serializeBoard(emptyBoard("Plan")) });
     const store = new NotesStore(bridge);
