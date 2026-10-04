@@ -82,4 +82,15 @@ describe("clustering links too small and close to look at", () => {
     expect(again.id).toBe(first.id);
     expect(clusterLinks([a, d]).clusters[0].id).not.toBe(first.id);
   });
+
+  it("reads a line left to right even when its links sit at slightly different heights", () => {
+    // Tops 100, 106 and 112: each within 8 of the next, the first and last 12 apart.
+    const left = link(0, "knot", "https://w/knot", [0, 112, 60, 18]);
+    const middle = link(1, "rope", "https://w/rope", [90, 106, 60, 18]);
+    const right = link(2, "sailing", "https://w/sailing", [180, 100, 60, 18]);
+    const below = link(3, "climbing", "https://w/climbing", [0, 134, 60, 18]);
+    for (const order of [[left, middle, right, below], [below, right, middle, left], [middle, below, left, right]]) {
+      expect(clusterLinks(order).clusters.map((cluster) => cluster.links)).toEqual([[middle, right], [left, below]]);
+    }
+  });
 });

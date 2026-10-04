@@ -278,9 +278,10 @@ export default function BrowserApp() {
   const candidate = useSelection((s) => s.candidate);
   const onPage = (id?: string | null) => !!id && (id.startsWith(LINK_PREFIX) || id.startsWith(CLUSTER_PREFIX));
   const attended = useFocusStore((s) => [s.focusedId, s.gazeTargetId, s.hoveredId].find(onPage));
-  const markedId = [entityId, candidate, attended].find(onPage) ?? null;
+  const linksOf = (id?: string | null) =>
+    clusters.find((cluster) => cluster.id === id)?.links ?? direct.filter((link) => link.id === id);
   // As text, so the page is only told when the set really changes.
-  const marked = (clusters.find((cluster) => cluster.id === markedId)?.links ?? direct.filter((link) => link.id === markedId))
+  const marked = ([entityId, candidate, attended].map(linksOf).find((found) => found.length) ?? [])
     .map((link) => link.index)
     .join(",");
   useEffect(() => {

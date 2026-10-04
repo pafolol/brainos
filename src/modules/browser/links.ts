@@ -148,8 +148,16 @@ export interface PageCluster {
 
 const small = (box: Box) => Math.min(box.width, box.height) < GAZE_SAFE;
 
-const reading = (a: PageLink, b: PageLink) =>
-  Math.abs(a.rect.top - b.rect.top) <= LINE ? a.rect.left - b.rect.left : a.rect.top - b.rect.top;
+/** Puts links in reading order: line by line, left to right. Tops within `LINE` of a line's first link are on that line. */
+function inReadingOrder(links: PageLink[]): PageLink[] {
+  const lines: PageLink[][] = [];
+  for (const link of [...links].sort((a, b) => a.rect.top - b.rect.top)) {
+    const line = lines[lines.length - 1];
+    if (line && link.rect.top - line[0].rect.top <= LINE) line.push(link);
+    else lines.push([link]);
+  }
+  return lines.flatMap((line) => line.sort((a, b) => a.rect.left - b.rect.left));
+}
 
 /**
  * Splits links into those big enough to look at (`direct`) and clusters of
@@ -166,11 +174,11 @@ export function clusterLinks(links: PageLink[]): { direct: PageLink[]; clusters:
       direct.push(set[0]);
       continue;
     }
-    set.sort(reading);
+    const ordered = inReadingOrder(set);
     // The fewest runs that fit, as even as possible: four is two and two, not three and one.
-    const runs = Math.ceil(set.length / CLUSTER_SIZE);
+    const runs = Math.ceil(ordered.length / CLUSTER_SIZE);
     for (let run = 0; run < runs; run++) {
-      const members = set.slice(Math.round((run * set.length) / runs), Math.round(((run + 1) * set.length) / runs));
+      const members = ordered.slice(Math.round((run * ordered.length) / runs), Math.round(((run + 1) * ordered.length) / runs));
       clusters.push({
         id: CLUSTER_PREFIX + hash(members.map((link) => link.id).join("|")),
         links: members,
