@@ -1,3 +1,5 @@
+import type { StoredApp } from "../apps/types";
+
 export type Platform = "windows" | "macos" | "linux" | "web" | "unknown";
 
 export interface SystemInfo {
@@ -137,6 +139,14 @@ export interface SystemBridge {
   setFullscreen(fullscreen: boolean): Promise<void>;
   isFullscreen(): Promise<boolean>;
   quit(): Promise<void>;
+
+  // ---- installed apps; the host only keeps them, see `core/apps` ----
+  /** Resolves to whether the app was stored. */
+  appsSave(app: StoredApp, bundle: string): Promise<boolean>;
+  appsList(): Promise<StoredApp[]>;
+  /** The app's bundle, or `null` when it cannot be read. */
+  appsRead(id: string): Promise<string | null>;
+  appsRemove(id: string): Promise<void>;
 
   // ---- suggestions; the key stays in the OS keychain, never in the webview ----
   /** Resolves to an error message, or `null` once the key is stored. */
