@@ -33,7 +33,7 @@ dist/module.js    the app, built into one file and committed
 | `sdk` | Required. `1`. |
 | `id` | Required. Lowercase letters, digits and dashes, starting with a letter. Must not be the id of a built-in app. |
 | `name` | Required. Shown on the tile. |
-| `entry` | Required. Path to the built `.js` file. |
+| `entry` | Required. Path to the built `.js` file, at most 5 MB. |
 | `description`, `version` | Shown in the Store. |
 | `accent` | A `#rrggbb` colour for the tile. |
 | `icon` | SVG markup. It is shown as an image, so scripts and external references in it do nothing. |
@@ -93,6 +93,9 @@ not build anything.
 
 Nothing else inside BrainOS is promised to stay the same.
 
+An installed app runs with the same access to the computer as BrainOS itself.
+`permissions` is information for the user, not a sandbox.
+
 ## Publishing
 
 1. Push the repository to GitHub, public.
@@ -103,6 +106,8 @@ Anyone can also install it by typing `owner/name` into the Store.
 
 BrainOS installs one exact commit and keeps it. Pushing a new commit changes
 nothing for people who already have the app until they choose Update.
+Removing or updating an app takes full effect after BrainOS is restarted,
+because code that is already running keeps running until then.
 
 ## Backed by BrainOS
 
