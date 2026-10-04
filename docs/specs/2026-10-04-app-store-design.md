@@ -62,8 +62,8 @@ the host's React instance, focus system and styling.
 
 One new file, `src/core/modules/sdk.ts`, exporting a single object:
 
-- `React`, `jsx` runtime (`react/jsx-runtime`)
-- `FocusButton`, `TextTarget`, `Focusable`
+- `React`
+- `FocusButton`, `TextTarget`, `SectionTitle`, `Focusable`
 - `useSuggestedContext`
 - `pushBackHandler`
 - `system` (the `SystemBridge`)
@@ -124,10 +124,10 @@ unit-testable.
 
 ### `src-tauri/src/apps.rs`: persistence only
 
-Four commands, storing under `<app-data>/apps/<id>/` (`manifest.json`,
-`module.js`, `source.json` holding `{ repo, sha }`):
+Four commands, storing under `<app-data>/apps/<id>/` (`app.json` holding
+`{ manifest, source: { repo, sha } }`, and `module.js`):
 
-- `apps_save(id, manifest, bundle, source)`
+- `apps_save(entry, bundle)`
 - `apps_list() -> [{ manifest, source }]`
 - `apps_read(id) -> bundle text`
 - `apps_remove(id)`
@@ -213,8 +213,9 @@ ports. They cannot be sandboxed, so:
 ## Outside this repository
 
 `Emidolo/brainos-apps` (new, public): `index.json`, a README for authors, and
-`template/`, a minimal app with the build config that maps `react` to the
-SDK. Creating it is a manual step for the maintainer; until it exists the
+`template/`, a minimal app. Components are defined inside the factory and
+JSX compiles to `React.createElement` against the SDK's React, so the build
+is a single esbuild command with no aliasing. Creating it is a manual step for the maintainer; until it exists the
 Backed tab shows its empty state. `docs/apps.md` in this repo documents the
 manifest and SDK for authors.
 
