@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchBacked, fetchBundle, iconSrc, MAX_BUNDLE_BYTES, parseRepo, validateManifest } from "../appSource";
+import { fetchBacked, fetchBundle, fetchManifest, iconSrc, MAX_BUNDLE_BYTES, parseRepo, validateManifest } from "../appSource";
 
 const SHA = "a".repeat(40);
 const good = { sdk: 1, id: "pomodoro", name: "Pomodoro", entry: "dist/module.js" };
@@ -36,6 +36,8 @@ describe("validateManifest", () => {
     ["an entry that climbs out", { ...good, entry: "../module.js" }, "entry"],
     ["an absolute entry", { ...good, entry: "/module.js" }, "entry"],
     ["an entry that is not JavaScript", { ...good, entry: "dist/module.wasm" }, "entry"],
+    ["a percent-encoded climb", { ...good, entry: "%2e%2e/main/x.js" }, "entry"],
+    ["an entry with a query", { ...good, entry: "dist/module.js?x=.js" }, "entry"],
     ["something that is not an object", "nope", "brainos.json"],
   ])("refuses %s", (_, raw, word) => expect(() => validateManifest(raw, "o/r", none)).toThrow(word));
 
@@ -67,6 +69,27 @@ describe("fetching", () => {
   it("refuses a bundle over the size cap", async () => {
     vi.stubGlobal("fetch", async () => new Response("x".repeat(MAX_BUNDLE_BYTES + 1)));
     await expect(fetchBundle("o/r", SHA, "dist/module.js")).rejects.toThrow("5 MB");
+  });
+
+  it("fetches only at a commit, never a branch", async () => {
+    const fetched = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetched);
+    await expect(fetchManifest("o/r", "main", none)).rejects.toThrow("one commit");
+    await expect(fetchBundle("o/r/../x", SHA, "dist/module.js")).rejects.toThrow("one commit");
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("counts the size cap in bytes, and refuses on the declared length before reading", async () => {
+    // 2 bytes each in UTF-8: under the cap in characters, over it in bytes.
+    vi.stubGlobal("fetch", async () => new Response("é".repeat(MAX_BUNDLE_BYTES / 2 + 1)));
+    await expect(fetchBundle("o/r", SHA, "dist/module.js")).rejects.toThrow("5 MB");
+
+    const body = { arrayBuffer: vi.fn() };
+    vi.stubGlobal("fetch", async () =>
+      Object.assign(body, { ok: true, status: 200, headers: new Headers({ "content-length": String(MAX_BUNDLE_BYTES + 1) }) }),
+    );
+    await expect(fetchBundle("o/r", SHA, "dist/module.js")).rejects.toThrow("5 MB");
+    expect(body.arrayBuffer).not.toHaveBeenCalled();
   });
 });
 

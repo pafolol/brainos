@@ -14,6 +14,7 @@ export const MAX_BUNDLE_BYTES = 5 * 1024 * 1024;
 const ID = /^[a-z][a-z0-9-]{0,63}$/;
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})(?:[/?#].*)?$/;
+const ENTRY = /^[A-Za-z0-9._\/-]+$/;
 
 /** `owner/name` from what the user typed or pasted, or null when it is not a GitHub repository. */
 export function parseRepo(input: string): string | null {
@@ -55,7 +56,7 @@ export function validateManifest(raw: unknown, repo: string, taken: ReadonlyMap<
 
   const entry = text(m.entry, 200);
   const parts = entry?.split("/") ?? [];
-  if (!entry || !entry.endsWith(".js") || entry.includes("\\") || parts.some((p) => p === "" || p === "." || p === "..")) {
+  if (!entry || !entry.endsWith(".js") || entry.includes("\\") || !ENTRY.test(entry) || parts.some((p) => p === "" || p === "." || p === "..")) {
     throw new Error('"entry" must be a relative path to a .js file inside the repository');
   }
 
@@ -90,7 +91,10 @@ async function get(url: string, what: string, accept?: string): Promise<Response
   return response;
 }
 
-const raw = (repo: string, sha: string, path: string) => `https://raw.githubusercontent.com/${repo}/${sha}/${path}`;
+function raw(repo: string, sha: string, path: string): string {
+  if (!SHA.test(sha) || parseRepo(repo) !== repo) throw new Error("Apps are fetched from a GitHub repository at one commit");
+  return `https://raw.githubusercontent.com/${repo}/${sha}/${path}`;
+}
 
 /** The commit a branch or tag points at right now; the default branch when no ref is given. */
 export async function resolveSha(repo: string, ref = "HEAD"): Promise<string> {
@@ -121,9 +125,11 @@ export async function fetchManifest(
 
 export async function fetchBundle(repo: string, sha: string, entry: string): Promise<string> {
   const response = await get(raw(repo, sha, entry), `${entry} in ${repo}`);
-  const code = await response.text();
-  if (code.length > MAX_BUNDLE_BYTES) throw new Error("The app is larger than 5 MB");
-  return code;
+  const tooLarge = new Error("The app is larger than 5 MB");
+  if (Number(response.headers.get("content-length")) > MAX_BUNDLE_BYTES) throw tooLarge;
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > MAX_BUNDLE_BYTES) throw tooLarge;
+  return new TextDecoder().decode(bytes);
 }
 
 /** The apps BrainOS backs. A missing index is an empty one, not an error. */
