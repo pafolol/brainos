@@ -227,7 +227,7 @@ export default function BrowserApp() {
 
   const openLink = (link: PageLink) => {
     contextEngine.setEntity(null);
-    void system.browserLink(link.index, "open", link.href);
+    void system.browserLink([link.index], "open", link.href);
   };
   useContextProvider(
     "browser.link",
@@ -259,7 +259,7 @@ export default function BrowserApp() {
   const markedId = [entityId, candidate, attended].find((id) => id?.startsWith(LINK_PREFIX)) ?? null;
   const marked = links.find((link) => link.id === markedId)?.index ?? -1;
   useEffect(() => {
-    if (pageUrl) void system.browserLink(marked, "mark");
+    if (pageUrl) void system.browserLink(marked < 0 ? [] : [marked], "mark");
   }, [marked, pageUrl]);
 
   // What the page view does on its own: load, get redirected, follow a link.

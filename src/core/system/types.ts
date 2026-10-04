@@ -163,10 +163,11 @@ export interface SystemBridge {
    */
   browserLinks(): Promise<string>;
   /**
-   * Presses or outlines entry `index` of the last list. `href` must still
-   * match for a press, so a page that changed meanwhile is left alone.
+   * Presses the first of `indexes`, or outlines all of them, counted in the
+   * last list. `href` must still match for a press, so a page that changed
+   * meanwhile is left alone. Marking nothing removes the outline.
    */
-  browserLink(index: number, action: "open" | "mark", href?: string): Promise<void>;
+  browserLink(indexes: number[], action: "open" | "mark", href?: string): Promise<void>;
   /** The top YouTube video for a search, as JSON text `{id, title, channel}`; null when there is none to give. */
   browserYoutube(query: string): Promise<string | null>;
   /** Told when the page starts and finishes loading, and where it ended up. Returns the unsubscribe. */

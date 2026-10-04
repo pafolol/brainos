@@ -193,24 +193,28 @@ pub async fn browser_links(app: AppHandle) -> Result<String, String> {
     Ok(tokio::time::timeout(LINKS_TIMEOUT, receive).await.ok().and_then(Result::ok).unwrap_or_else(|| "[]".into()))
 }
 
-/// Presses (`open`) or outlines (`mark`) the entry at `index` of the last
-/// list `browser_links` gave. `href` guards against the page having changed
-/// in between: a link that is no longer the one that was chosen is left
-/// alone. A negative index with `mark` removes the outline.
+/// Presses (`open`) the first of `indexes`, or outlines (`mark`) all of
+/// them, counted in the last list `browser_links` gave. `href` guards
+/// against the page having changed in between: a link that is no longer the
+/// one that was chosen is left alone. `mark` with no indexes removes the
+/// outline.
 #[tauri::command(async)]
-pub fn browser_link(app: AppHandle, index: i64, action: String, href: String) -> Result<(), String> {
+pub fn browser_link(app: AppHandle, indexes: Vec<i64>, action: String, href: String) -> Result<(), String> {
     let Some(webview) = app.get_webview(LABEL) else { return Ok(()) };
     let href = serde_json::to_string(&href).map_err(|e| e.to_string())?;
+    let list = serde_json::to_string(&indexes).map_err(|e| e.to_string())?;
     let script = match action.as_str() {
         "open" => format!(
-            "(() => {{ const e = (window.__brainosLinks || [])[{index}]; \
+            "(() => {{ const e = (window.__brainosLinks || [])[{list}[0]]; \
              if (e && (!{href} || e.href === {href})) e.click(); }})()"
         ),
         "mark" => format!(
-            "(() => {{ const was = window.__brainosMarked; \
-             if (was) {{ was.style.outline = was.__brainosOutline || ''; was.style.outlineOffset = ''; }} \
-             const e = (window.__brainosLinks || [])[{index}]; window.__brainosMarked = e || null; \
-             if (e) {{ e.__brainosOutline = e.style.outline; e.style.outline = '3px solid #5ce6d0'; e.style.outlineOffset = '2px'; }} }})()"
+            "(() => {{ for (const was of [].concat(window.__brainosMarked || [])) \
+             {{ was.style.outline = was.__brainosOutline || ''; was.style.outlineOffset = ''; }} \
+             const all = window.__brainosLinks || []; \
+             const now = {list}.map((i) => all[i]).filter(Boolean); window.__brainosMarked = now; \
+             for (const e of now) {{ e.__brainosOutline = e.style.outline; \
+             e.style.outline = '3px solid #5ce6d0'; e.style.outlineOffset = '2px'; }} }})()"
         ),
         other => return Err(format!("\"{other}\" is not something a link can do")),
     };
