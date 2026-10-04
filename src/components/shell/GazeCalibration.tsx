@@ -10,6 +10,7 @@ import {
   rateCalibration,
   runCalibration,
 } from "../../core/gaze/calibrationPlan";
+import { saveHeadRest, type HeadPose } from "../../core/gaze/headRest";
 import { pushBackHandler } from "../../core/shell/shell";
 import { system, type GazeCalibrationResult } from "../../core/system";
 import { useShell } from "../../stores/shellStore";
@@ -138,6 +139,15 @@ function CalibrationRun() {
   // Set while a dot waits for "I am looking at it"; calling it starts the collection.
   const looking = useRef<(() => void) | null>(null);
   const shownAt = useRef(0);
+  // The head as the tracker last saw it, for recording where it was calibrated.
+  const head = useRef<HeadPose | null>(null);
+  useEffect(
+    () =>
+      system.onGazeFeatures((features) => {
+        if (features) head.current = { yaw: features.yaw, pitch: features.pitch };
+      }),
+    [],
+  );
 
   const confirm = () => {
     if (performance.now() - shownAt.current < MIN_LOOK_MS) return;
@@ -160,6 +170,9 @@ function CalibrationRun() {
         }),
     ).then((outcome) => {
       if (!cancelled && outcome) setPhase("error" in outcome ? outcome : { result: outcome });
+      // This is the head pose the calibration holds for; the indicator in the
+      // system bar measures against it from now on.
+      if (outcome && !("error" in outcome) && head.current) saveHeadRest(head.current);
     });
     return () => {
       cancelled = true;

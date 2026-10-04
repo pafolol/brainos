@@ -995,3 +995,58 @@ body {
     transform: scaleX(0);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Head position, in the system bar: the box is where the head was
+   calibrated, the dot is where it is now.
+--------------------------------------------------------------------------- */
+.head-indicator {
+  position: relative;
+  flex: none;
+  width: 3.4rem;
+  height: 2.1rem;
+  border-radius: 0.5rem;
+  background: var(--panel-strong);
+  overflow: hidden;
+}
+
+.head-indicator-box {
+  position: absolute;
+  inset: 25%;
+  border-radius: 0.25rem;
+  border: 0.12rem solid var(--sig-gaze);
+  transition: border-color 200ms ease;
+}
+
+.head-indicator-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  translate: -50% -50%;
+  background: var(--sig-gaze);
+  transition: background-color 200ms ease;
+}
+
+.head-indicator[data-outside] {
+  box-shadow: 0 0 0 0.12rem var(--sig-websocket);
+}
+
+.head-indicator[data-outside] .head-indicator-box {
+  border-color: var(--line-strong);
+}
+
+.head-indicator[data-outside] .head-indicator-dot {
+  background: var(--sig-websocket);
+}
+
+/* No face in view: nothing to show. */
+.head-indicator[data-lost] .head-indicator-dot {
+  opacity: 0;
+}
+
+.head-indicator[data-lost] .head-indicator-box {
+  border-color: var(--line-strong);
+}

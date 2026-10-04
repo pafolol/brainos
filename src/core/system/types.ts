@@ -43,6 +43,8 @@ export interface GazeStatus {
   error: string | null;
   /** The current calibration's measured error in physical pixels; `null` without one. */
   accuracy: number | null;
+  /** How far slow corrections have moved the gaze point since calibration, physical px. */
+  drift?: [number, number];
 }
 
 /** What the tracker measured in one frame, before any calibration. */

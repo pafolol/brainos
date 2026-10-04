@@ -67,6 +67,10 @@ pub struct GazeStatus {
     error: Option<String>,
     /// The current calibration's measured error, physical px; `None` without one.
     accuracy: Option<f64>,
+    /// How far the gaze point has been moved since calibration by the slow
+    /// corrections (confirmed looks, the pull back into the window), in
+    /// whole physical px. Zero right after a calibration.
+    drift: [i32; 2],
 }
 
 struct Shared {
@@ -95,7 +99,7 @@ pub struct GazeState {
 impl Default for GazeState {
     fn default() -> Self {
         let shared = Shared {
-            status: GazeStatus { state: "off", camera: None, fps: 0.0, error: None, accuracy: None },
+            status: GazeStatus { state: "off", camera: None, fps: 0.0, error: None, accuracy: None, drift: [0, 0] },
             camera: String::new(),
             viewport: Viewport { x: 0.0, y: 0.0, width: 1.0, height: 1.0 },
             screen: [0, 0],
@@ -156,7 +160,8 @@ fn publish(app: &AppHandle, shared: &Mutex<Shared>, state: &'static str, fps: f3
     let status = {
         let mut shared = lock(shared);
         let camera = (state != "off").then(|| shared.camera.clone());
-        let status = GazeStatus { state, camera, fps, error, accuracy: shared.accuracy };
+        let drift = shared.pipeline.drift().map(|v| v.round() as i32);
+        let status = GazeStatus { state, camera, fps, error, accuracy: shared.accuracy, drift };
         if shared.status == status {
             return;
         }
@@ -242,6 +247,8 @@ pub fn refresh_viewport(window: &WebviewWindow) {
         let saved = saved.and_then(|path| Saved::load(&path, &shared.camera, screen));
         shared.accuracy = saved.as_ref().map(|s| s.error);
         shared.pipeline.set_model(saved.map(|s| s.model));
+        let accuracy = shared.accuracy;
+        shared.pipeline.set_accuracy(accuracy);
     }
 }
 
@@ -356,6 +363,7 @@ pub fn gaze_calibration_finish(app: AppHandle, state: State<'_, GazeState>) -> R
     let error = result.validation_error.unwrap_or(result.fit_error);
     shared.accuracy = Some(error);
     shared.pipeline.set_model(Some(model.clone()));
+    shared.pipeline.set_accuracy(Some(error));
     Saved::new(shared.camera.clone(), shared.screen, model, error).save(&path)?;
     Ok(result)
 }
@@ -380,6 +388,7 @@ pub fn gaze_calibration_clear(app: AppHandle, state: State<'_, GazeState>) -> Re
     shared.points.clear();
     shared.accuracy = None;
     shared.pipeline.set_model(None);
+    shared.pipeline.set_accuracy(None);
     match std::fs::remove_file(calibration_path(&app)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),

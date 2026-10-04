@@ -6,7 +6,9 @@
 //!
 //! Once a face is found, the next frame's crop is placed from this frame's
 //! eyes, so the detector only runs to (re)acquire. That is what keeps the
-//! loop at camera rate on a CPU. Everything here runs on the gaze worker thread.
+//! loop at camera rate on a CPU. Where the platform has an accelerator
+//! (DirectML, Core ML) the models run on it instead. Everything here runs on
+//! the gaze worker thread.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -28,6 +30,8 @@ use super::{CameraInfo, GazeSource};
 
 /// Points at a folder holding the models, instead of the bundled resources.
 const MODELS_ENV: &str = "BRAINOS_GAZE_MODELS";
+/// Set to keep the models on the CPU, for comparing or when a GPU driver misbehaves.
+const CPU_ENV: &str = "BRAINOS_GAZE_CPU";
 const DETECTOR_FILE: &str = "face_detector.onnx";
 const LANDMARKS_FILE: &str = "face_landmarks.onnx";
 const GAZE_FILE: &str = "gaze_estimation_adas_0002.onnx";
@@ -150,10 +154,52 @@ pub struct Models {
     roi: Option<Roi>,
 }
 
+/// The model on this platform's accelerator, or `None` when there is none,
+/// it was switched off, or it cannot run this model.
+fn load_accelerated(path: &Path) -> Option<(Session, &'static str)> {
+    if std::env::var_os(CPU_ENV).is_some() {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        use ort::ep::directml::PerformancePreference;
+        // A laptop's default adapter is its integrated one; ask for the fast one.
+        let gpu = ort::ep::DirectML::default()
+            .with_performance_preference(PerformancePreference::HighPerformance)
+            .build()
+            .error_on_failure();
+        // DirectML needs both of these off.
+        return Session::builder()
+            .ok()
+            .and_then(|builder| builder.with_memory_pattern(false).ok())
+            .and_then(|builder| builder.with_parallel_execution(false).ok())
+            .and_then(|builder| builder.with_execution_providers([gpu]).ok())
+            .and_then(|mut builder| builder.commit_from_file(path).ok())
+            .map(|session| (session, "DirectML"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let accelerator = ort::ep::CoreML::default().build().error_on_failure();
+        return Session::builder()
+            .ok()
+            .and_then(|builder| builder.with_execution_providers([accelerator]).ok())
+            .and_then(|mut builder| builder.commit_from_file(path).ok())
+            .map(|session| (session, "Core ML"));
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
 fn load(path: &Path) -> Result<Session, String> {
     if !path.exists() {
         return Err(format!("Gaze model {} is missing; run `npm run models`", path.display()));
     }
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    if let Some((session, accelerator)) = load_accelerated(path) {
+        println!("gaze: {name} on {accelerator}");
+        return Ok(session);
+    }
+    println!("gaze: {name} on the CPU");
     Session::builder()
         .and_then(|mut builder| builder.commit_from_file(path))
         .map_err(|e| format!("Could not load {}: {e}", path.display()))

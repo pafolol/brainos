@@ -1,3 +1,4 @@
+import { HeadIndicator } from "./HeadIndicator";
 import { AnimatePresence, motion } from "framer-motion";
 import { BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Eye, VolumeX, Wifi, WifiOff } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
@@ -72,6 +73,7 @@ export function SystemBar() {
       : gazeLive
         ? "Gaze tracking"
         : "Gaze standby";
+  const webcamRunning = ["tracking", "no-face", "uncalibrated"].includes(nativeGaze.state);
   const user = info?.displayName || info?.username || "Guest";
 
   return (
@@ -104,6 +106,8 @@ export function SystemBar() {
           color={bciLinked ? "var(--sig-controller)" : "var(--sig-ssvep)"}
         />
         <StatusItem icon={<Eye />} label={gazeLabel} on={gazeLive} color="var(--sig-gaze)" />
+        {/* Only the webcam tracker depends on where the head is. */}
+        {gazeEnabled && gazeFromWebcam && webcamRunning && <HeadIndicator />}
         <span className="h-4 w-px bg-line-strong" />
         <span className="flex items-center gap-4 text-muted [&_svg]:size-[1.2rem]">
           {muted && <VolumeX />}

@@ -84,6 +84,19 @@ const DRIFT_GAIN: f64 = 0.2;
 /// Someone using the window is looking inside it, so a point that stays out
 /// has drifted; a glance down at the keyboard is too short to matter.
 const EDGE_GAIN: f64 = 0.002;
+/// How far past an edge, as a share of the window's size on that axis, a
+/// point can be and still count as drift. Further out than this the user is
+/// simply looking somewhere else (another window, the keyboard, a person),
+/// for as long as they like, and pulling the point back would teach the
+/// tracker an error that stays when they look at the window again.
+const EDGE_REACH: f64 = 0.35;
+/// A point this many calibration errors past an edge is still just the
+/// tracker's ordinary error on someone looking at the edge, not drift.
+/// Targets sit at the edges (the action markers, the system bar), and half
+/// of the readings on one fall outside the window; pulling those back, and
+/// only those, would walk the whole mapping inwards a little with every
+/// look at an edge.
+const EDGE_SLACK_ERRORS: f64 = 2.0;
 
 pub struct Pipeline {
     model: Option<Model>,
@@ -106,6 +119,8 @@ pub struct Pipeline {
     /// Slow correction for drift since calibration (the head settling into
     /// a new position), learnt from targets the user is known to have looked at.
     drift: [f64; 2],
+    /// How far past an edge a point may be before it counts as drift, px.
+    edge_slack: f64,
 }
 
 impl Pipeline {
@@ -123,6 +138,7 @@ impl Pipeline {
             blink_until: 0.0,
             recent: VecDeque::new(),
             drift: [0.0, 0.0],
+            edge_slack: 0.0,
         };
         pipeline.set_model(model);
         pipeline
@@ -148,6 +164,18 @@ impl Pipeline {
     /// mapping towards it. `reach` is how far off (px) the gaze may have been
     /// for this to be believed; further than that and they were not looking.
     /// Returns whether the look was used.
+    /// Tells the pipeline how far off the calibration measured itself to be
+    /// (mean error, screen px), which is how far outside the window a point
+    /// can be without that meaning anything. `None` without a calibration.
+    pub fn set_accuracy(&mut self, error: Option<f64>) {
+        self.edge_slack = EDGE_SLACK_ERRORS * error.filter(|e| e.is_finite()).unwrap_or(0.0).max(0.0);
+    }
+
+    /// The correction currently added to every prediction, in screen px.
+    pub fn drift(&self) -> [f64; 2] {
+        self.drift
+    }
+
     pub fn confirm_look(&mut self, target: [f64; 2], now_ms: f64, reach: f64) -> bool {
         let recent: Vec<[f64; 2]> =
             self.recent.iter().filter(|(t, _)| now_ms - t <= LOOK_WINDOW_MS).map(|(_, p)| *p).collect();
@@ -211,7 +239,16 @@ impl Pipeline {
                     let (from, size) = ([viewport.x, viewport.y], [viewport.width, viewport.height]);
                     for axis in 0..2 {
                         let inside = corrected[axis].clamp(from[axis], from[axis] + size[axis]);
-                        self.drift[axis] += EDGE_GAIN * (inside - corrected[axis]);
+                        let reach = EDGE_REACH * size[axis];
+                        let overshoot = inside - corrected[axis];
+                        // Only what lies beyond the tracker's own error counts as drift.
+                        let excess = overshoot.signum() * (overshoot.abs() - self.edge_slack).max(0.0);
+                        if overshoot.abs() <= reach {
+                            self.drift[axis] += EDGE_GAIN * excess;
+                        }
+                        // The slow corrections are for small slips. Whatever
+                        // adds to them, they never amount to more than that.
+                        self.drift[axis] = self.drift[axis].clamp(-reach, reach);
                     }
                     self.smooth(corrected, now_ms).map(|p| sample(p, confidence))
                 } else {
@@ -480,6 +517,55 @@ pub mod tests {
         // On-screen points are left alone.
         let (inside, _) = settle(&mut Pipeline::new(Some(model())), [960.0, 540.0], 1_000_000.0);
         assert!((inside[1] - 540.0).abs() < 15.0);
+    }
+
+    #[test]
+    fn looking_well_away_from_the_window_teaches_the_tracker_nothing() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        // Minutes spent on something far above the window: another screen, a person.
+        let elsewhere = [960.0, -900.0];
+        let mut now = 1_000_000.0;
+        for _ in 0..60 {
+            now = settle(&mut pipeline, elsewhere, now).1;
+        }
+        assert_eq!(pipeline.drift(), [0.0, 0.0]);
+        // Back in the window, the point is where it was calibrated to be.
+        let (back, _) = settle(&mut pipeline, [960.0, 540.0], now);
+        assert!((back[1] - 540.0).abs() < 15.0, "came back at {}", back[1]);
+    }
+
+    #[test]
+    fn looking_at_an_edge_with_ordinary_error_is_not_drift() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        // The calibration is 150 px off on average, and the user spends a
+        // minute on a marker at the bottom edge, read as 200 px below it.
+        pipeline.set_accuracy(Some(150.0));
+        let mut now = 1_000_000.0;
+        for _ in 0..40 {
+            now = settle(&mut pipeline, [960.0, 1280.0], now).1;
+        }
+        assert_eq!(pipeline.drift(), [0.0, 0.0]);
+        // Further out than its error explains, the pull works as before, on the part beyond.
+        for _ in 0..40 {
+            now = settle(&mut pipeline, [960.0, 1430.0], now).1;
+        }
+        let pulled = pipeline.drift()[1];
+        assert!(pulled < -5.0 && pulled > -60.0, "pulled {pulled} px");
+    }
+
+    #[test]
+    fn slow_corrections_never_add_up_to_more_than_a_small_slip() {
+        let mut pipeline = Pipeline::new(Some(model()));
+        let (_, mut now) = settle(&mut pipeline, [960.0, 540.0], 1_000_000.0);
+        // A run of selections each claiming the eyes were far below the gaze point.
+        for _ in 0..200 {
+            let (at, t) = settle(&mut pipeline, [960.0, 540.0], now);
+            now = t;
+            pipeline.confirm_look([at[0], at[1] + 400.0], now, 500.0);
+        }
+        settle(&mut pipeline, [960.0, 540.0], now);
+        let limit = EDGE_REACH * SCREEN.height;
+        assert!(pipeline.drift()[1] <= limit + 1e-6, "drift reached {} px", pipeline.drift()[1]);
     }
 
     #[test]

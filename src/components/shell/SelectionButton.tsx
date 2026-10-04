@@ -36,6 +36,10 @@ export function SelectionButton() {
     if (fresh && !useSelection.getState().active) startSelection();
   };
 
+  // An overlay (calibration) owns the whole screen: nothing of the shell's
+  // may be focused, looked at or selected underneath it.
+  if (scope.startsWith("overlay:")) return null;
+
   return (
     <div className="select-start-dock" data-active={active || undefined}>
       <FocusScope name={scope}>

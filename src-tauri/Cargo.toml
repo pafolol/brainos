@@ -39,10 +39,24 @@ nokhwa = { version = "0.10.11", features = ["input-native"], optional = true }
 # statically, so there is no runtime library to bundle.
 ort = { version = "=2.0.0-rc.13", optional = true }
 
+# Hardware acceleration for the gaze models, where the platform has one:
+# DirectML (any DirectX 12 GPU) on Windows, Core ML on macOS. Elsewhere, and
+# whenever the accelerator turns a model down, they run on the CPU.
+[target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.13", optional = true, features = ["directml"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.13", optional = true, features = ["coreml"] }
+
 # The gaze loop resamples and filters every camera frame; unoptimised it
 # cannot keep up with 30 fps, and a dev build that drops frames tracks worse
 # than the release it is meant to preview.
 [profile.dev.package.brainos]
+opt-level = 3
+
+# The same goes for what the loop calls into: decoding a 720p camera frame
+# with an unoptimised JPEG decoder alone takes longer than a frame lasts.
+[profile.dev.package."*"]
 opt-level = 3
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -218,6 +218,10 @@ function measurePerformance(durationMs: number): Promise<Record<string, unknown>
   });
 }
 
+/** The tracker's latest raw reading, for diagnosing it from outside; null with no face in view. */
+let latestGazeFeatures: unknown = null;
+if (isTauri()) system.onGazeFeatures((features) => (latestGazeFeatures = features));
+
 /** What external controllers are told about the current context. */
 function contextSnapshot() {
   const state = contextEngine.getState();
@@ -278,6 +282,8 @@ export const externalAdapter = new ExternalCommandAdapter({
       gazeTarget: focus.gazeTargetId,
       targets: focusManager.snapshot(),
       context: contextSnapshot(),
+      // The eye tracker's own account of itself: state, camera, frame rate.
+      gaze: { ...useTelemetry.getState().gaze, features: latestGazeFeatures },
       modules: moduleRegistry.list().map((m) => m.id),
     };
   },
