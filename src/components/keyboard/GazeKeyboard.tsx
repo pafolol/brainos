@@ -1,4 +1,4 @@
-import { ArrowBigUp, ArrowBigUpDash, Delete, Pause, Play, Volume2 } from "lucide-react";
+import { ArrowBigUp, ArrowBigUpDash, Delete, Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFocusable } from "../../core/focus/Focusable";
 import { CONTROL_ACTION } from "../../core/focus/types";
@@ -18,13 +18,15 @@ interface GazeKeyProps {
   title: string;
   onPress: () => void;
   /** TEXT that arrives while this key has focus (a physical keyboard, a decoder). */
-  onText: (value: string) => void;
-  /** Whether resting the eyes on it presses it. */
-  dwell: boolean;
+  onText?: (value: string) => void;
+  /** Whether resting the eyes on it presses it. Defaults to true. */
+  dwell?: boolean;
   span?: number;
   tone?: "letter" | "word" | "action";
   active?: boolean;
   disabled?: boolean;
+  /** Extra classes, e.g. for a key that sits inside a text field. */
+  className?: string;
 }
 
 /**
@@ -35,7 +37,19 @@ interface GazeKeyProps {
  * Keys are controls: looking at them never changes what the contextual
  * actions apply to.
  */
-function GazeKey({ id, label, title, onPress, onText, dwell, span = 1, tone = "letter", active, disabled }: GazeKeyProps) {
+export function GazeKey({
+  id,
+  label,
+  title,
+  onPress,
+  onText,
+  dwell = true,
+  span = 1,
+  tone = "letter",
+  active,
+  disabled,
+  className = "",
+}: GazeKeyProps) {
   const { dwellMs, toleranceMs } = useSettings((s) => s.keyboard);
   const { ref, props, state } = useFocusable<HTMLDivElement>({
     id,
@@ -88,8 +102,8 @@ function GazeKey({ id, label, title, onPress, onText, dwell, span = 1, tone = "l
       {...props}
       data-tone={tone}
       data-active={active || undefined}
-      className="fx gk-key"
-      style={{ gridColumn: `span ${span}` }}
+      className={`fx gk-key ${className}`}
+      style={span > 1 ? { gridColumn: `span ${span}` } : undefined}
       aria-label={title}
       title={title}
     >
@@ -99,21 +113,43 @@ function GazeKey({ id, label, title, onPress, onText, dwell, span = 1, tone = "l
   );
 }
 
-const ROWS: string[][] = [
+const LETTER_ROWS: string[][] = [
   ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
   ["a", "s", "d", "f", "g", "h", "j", "k", "l", "ñ"],
   ["z", "x", "c", "v", "b", "n", "m"],
 ];
+
+/** The symbols page: digits, then what addresses, paths and commands need. */
+const SYMBOL_ROWS: string[][] = [
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+  ["@", "#", "%", "&", "*", "-", "_", "+", "=", "/", ":"],
+  ["¿", "(", ")", '"', "'", ";", "!", "~"],
+];
+
+const MARK_TITLES: Record<string, string> = {
+  ",": "Comma",
+  ".": "Full stop",
+  "?": "Question mark",
+  "¿": "Opening question mark",
+};
 
 /** Focus-target id of a key that types `text`. */
 function keyId(text: string): string {
   return `${KeyboardPolicy.PREFIX}${text}`;
 }
 
+/** The key at the end of the bottom row, which the screen chooses. */
+export interface ExtraKey {
+  id: string;
+  label: ReactNode;
+  title: string;
+  onPress: () => void;
+}
+
 interface GazeKeyboardProps {
   typing: GazeTyping;
-  /** Reads the text aloud; adds a Speak key when given. */
-  onSpeak?: () => void;
+  /** Two columns at the end of the bottom row: Speak, Send, Go… */
+  extraKey?: ExtraKey;
 }
 
 /**
@@ -122,27 +158,27 @@ interface GazeKeyboardProps {
  * The keys are few and large (11 columns, so a webcam tracker's error still
  * lands on the right one), there is a row of predicted words above them, and
  * a Pause key stops the eyes typing while the user reads or rests: while
- * paused only Pause itself answers to a stare.
+ * paused only Pause itself answers to a stare. Digits and symbols are on a
+ * second page.
  */
-export function GazeKeyboard({ typing, onSpeak }: GazeKeyboardProps) {
+export function GazeKeyboard({ typing, extraKey }: GazeKeyboardProps) {
   const [paused, setPaused] = useState(false);
   const { type } = typing;
   const dwell = !paused;
+  const symbols = typing.page === "symbols";
 
-  const letter = (value: string) => (
+  const textKey = (value: string, label: ReactNode = value, title = MARK_TITLES[value] ?? value) => (
     <GazeKey
       key={value}
       id={keyId(value)}
-      label={typing.letterLabel(value)}
-      title={value}
+      label={label}
+      title={title}
       onPress={() => type(value)}
       onText={type}
       dwell={dwell}
     />
   );
-  const mark = (value: string, title: string) => (
-    <GazeKey key={value} id={keyId(value)} label={value} title={title} onPress={() => type(value)} onText={type} dwell={dwell} />
-  );
+  const letter = (value: string) => textKey(value, typing.letterLabel(value), value);
 
   return (
     <div className="gaze-keyboard" data-paused={paused || undefined}>
@@ -166,7 +202,7 @@ export function GazeKeyboard({ typing, onSpeak }: GazeKeyboardProps) {
       </div>
 
       <div className="gk-grid">
-        {ROWS[0].map(letter)}
+        {(symbols ? SYMBOL_ROWS[0] : LETTER_ROWS[0]).map(symbols ? (v) => textKey(v) : letter)}
         <GazeKey
           id={keyId("\b")}
           label={<Delete />}
@@ -177,31 +213,43 @@ export function GazeKeyboard({ typing, onSpeak }: GazeKeyboardProps) {
           tone="action"
         />
 
-        {ROWS[1].map(letter)}
-        <GazeKey
-          id="keyboard.accent"
-          label="´"
-          title="Accent the next vowel"
-          onPress={typing.toggleAccent}
-          onText={type}
-          dwell={dwell}
-          active={typing.accent}
-        />
+        {symbols ? (
+          SYMBOL_ROWS[1].map((v) => textKey(v))
+        ) : (
+          <>
+            {LETTER_ROWS[1].map(letter)}
+            <GazeKey
+              id="keyboard.accent"
+              label="´"
+              title="Accent the next vowel"
+              onPress={typing.toggleAccent}
+              onText={type}
+              dwell={dwell}
+              active={typing.accent}
+            />
+          </>
+        )}
 
-        <GazeKey
-          id="keyboard.shift"
-          label={typing.shift === "lock" ? <ArrowBigUpDash /> : <ArrowBigUp />}
-          title={typing.shift === "off" ? "Capital" : typing.shift === "once" ? "Capitals on" : "Capitals off"}
-          onPress={typing.cycleShift}
-          onText={type}
-          dwell={dwell}
-          tone="action"
-          active={typing.shift !== "off"}
-        />
-        {ROWS[2].map(letter)}
-        {mark(",", "Comma")}
-        {mark(".", "Full stop")}
-        {mark("?", "Question mark")}
+        {symbols ? (
+          SYMBOL_ROWS[2].map((v) => textKey(v))
+        ) : (
+          <>
+            <GazeKey
+              id="keyboard.shift"
+              label={typing.shift === "lock" ? <ArrowBigUpDash /> : <ArrowBigUp />}
+              title={typing.shift === "off" ? "Capital" : typing.shift === "once" ? "Capitals on" : "Capitals off"}
+              onPress={typing.cycleShift}
+              onText={type}
+              dwell={dwell}
+              tone="action"
+              active={typing.shift !== "off"}
+            />
+            {LETTER_ROWS[2].map(letter)}
+          </>
+        )}
+        {textKey(",")}
+        {textKey(".")}
+        {textKey("?")}
 
         <GazeKey
           id="keyboard.pause"
@@ -232,20 +280,24 @@ export function GazeKeyboard({ typing, onSpeak }: GazeKeyboardProps) {
           onPress={() => type(" ")}
           onText={type}
           dwell={dwell}
-          span={onSpeak ? 6 : 8}
+          span={extraKey ? 6 : 8}
           tone="action"
         />
-        {mark("¿", "Opening question mark")}
-        {onSpeak && (
+        <GazeKey
+          id="keyboard.symbols"
+          label={symbols ? "abc" : "123"}
+          title={symbols ? "Letters" : "Numbers and symbols"}
+          onPress={typing.togglePage}
+          onText={type}
+          dwell={dwell}
+          tone="action"
+        />
+        {extraKey && (
           <GazeKey
-            id="keyboard.speak"
-            label={
-              <>
-                <Volume2 /> Speak
-              </>
-            }
-            title="Read the text aloud"
-            onPress={onSpeak}
+            id={extraKey.id}
+            label={extraKey.label}
+            title={extraKey.title}
+            onPress={extraKey.onPress}
             onText={type}
             dwell={dwell}
             span={2}

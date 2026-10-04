@@ -138,6 +138,7 @@ export default function TerminalApp() {
         value={draft}
         onChange={setDraft}
         onSubmit={() => void run(draft)}
+        submitLabel="Run"
         prefix={<span className="text-[var(--accent)]">%</span>}
         placeholder="Type a command"
         mono

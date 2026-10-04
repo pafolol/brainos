@@ -194,6 +194,25 @@ physical keyboard and a paste type into the same text with the same rules.
 The page's contextual actions are Speak (read aloud, Spanish voice), Copy
 and Clear.
 
+**In every other module.** Every text field (`TextTarget`: the address in
+Browser, the prompts in Code and 3D, the command line in Terminal, the
+fields in Settings) ends in a keyboard key, pressed like any other key by
+resting the eyes on it. It opens the same keyboard over the module
+(`src/components/keyboard/KeyboardSheet.tsx`), typing into that field's own
+value, so the module sees ordinary edits and nothing in it changed but a
+label. While open the sheet owns focus in a scope of its own
+(`overlay:keyboard`, like calibration), so the eyes cannot press anything
+behind it; Done, Back, or the module closing hands focus back. The last
+key of the bottom row is the field's own submit, named for what it does
+(Go, Send, Run, Save), and closes the sheet; Submit, Done and Clear are
+also contextual actions, so a decoder reaches them through the markers.
+
+A field can be **plain** (`TextTarget plain`, the default for monospaced
+fields): typed exactly as pressed, with no capital at the start, no word
+suggestions, nothing learned, and marks left where they fall, for
+addresses, commands, paths and keys. Digits and the symbols those need
+(`@ # % & * - _ + = / :` and more) are on a second page, behind `123`.
+
 ## 4. Context and contextual actions
 
 Modules publish providers; the shell contains no module-specific actions:

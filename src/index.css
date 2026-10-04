@@ -1172,3 +1172,31 @@ body {
 .gaze-keyboard[data-paused] .gk-key:not([data-focus-id="keyboard.pause"]) {
   opacity: 0.35;
 }
+
+/* The key at the end of a text field that opens the keyboard. */
+.gk-key-inline {
+  flex: none;
+  width: 2.9rem;
+  height: 2.9rem;
+  margin-right: -0.9rem;
+  border-radius: 0.8rem;
+}
+
+.gk-key-inline .gk-label svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* The keyboard opened over a module for one of its text fields. It leaves
+   room for the system bar and the action bar, as modules do. */
+.keyboard-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: calc(4.4rem + var(--action-top, 0rem)) calc(2rem + var(--action-side, 0rem))
+    calc(2rem + var(--dev-dock, 0rem) + var(--action-dock, 0rem));
+  background: color-mix(in srgb, var(--ink) 96%, transparent);
+}

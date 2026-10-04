@@ -80,6 +80,10 @@ describe("text editing", () => {
     expect(applyPress("hola ", { kind: "text", value: "¿" })).toBe("hola ¿");
   });
 
+  it("types plain text exactly as pressed", () => {
+    expect(applyPress("cd ", { kind: "text", value: "." }, true)).toBe("cd .");
+  });
+
   it("deletes one character, however it is encoded", () => {
     expect(applyPress("año", { kind: "backspace" })).toBe("añ");
     expect(applyPress("ok 👍", { kind: "backspace" })).toBe("ok ");

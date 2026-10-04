@@ -453,6 +453,7 @@ function Agent() {
           id="settings.agent.root"
           value={agent.projectsRoot}
           onChange={(next) => patch("agent", { projectsRoot: typeof next === "function" ? next(useSettings.getState().agent.projectsRoot) : next })}
+          label="Projects folder"
           placeholder="default"
           mono
           className="w-[26rem]"
@@ -507,6 +508,8 @@ function Suggestions() {
             value={key}
             onChange={setKey}
             onSubmit={() => void save()}
+            submitLabel="Save"
+            label="OpenAI key"
             placeholder={saved ? "replace the saved key" : "sk-…"}
             mono
             className="w-[20rem]"

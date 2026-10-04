@@ -1,3 +1,4 @@
+import { Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FocusButton } from "../../components/ui/controls";
 import { GazeKeyboard } from "../../components/keyboard/GazeKeyboard";
@@ -64,8 +65,7 @@ export default function KeyboardApp() {
     [text, readAloud],
   );
 
-  const setDwell = (ms: number) =>
-    patch("keyboard", { dwellMs: Math.min(MAX_DWELL_MS, Math.max(MIN_DWELL_MS, ms)) });
+  const setDwell = (ms: number) => patch("keyboard", { dwellMs: Math.min(MAX_DWELL_MS, Math.max(MIN_DWELL_MS, ms)) });
 
   return (
     <div className="flex h-full flex-col gap-[1rem]">
@@ -78,7 +78,11 @@ export default function KeyboardApp() {
           className="fx-ring panel min-w-0 flex-1 !rounded-[1.4rem] px-7 py-4"
         >
           <div ref={page} className="scroll-y h-[7.6rem] text-[2.1rem] leading-[1.25] break-words whitespace-pre-wrap">
-            {text ? <span className="text-text">{text}</span> : <span className="text-faint">Look at a key to type</span>}
+            {text ? (
+              <span className="text-text">{text}</span>
+            ) : (
+              <span className="text-faint">Look at a key to type</span>
+            )}
             <span className="caret" />
           </div>
         </Focusable>
@@ -105,7 +109,19 @@ export default function KeyboardApp() {
         </div>
       </div>
 
-      <GazeKeyboard typing={typing} onSpeak={readAloud} />
+      <GazeKeyboard
+        typing={typing}
+        extraKey={{
+          id: "keyboard.speak",
+          label: (
+            <>
+              <Volume2 /> Speak
+            </>
+          ),
+          title: "Read the text aloud",
+          onPress: readAloud,
+        }}
+      />
     </div>
   );
 }

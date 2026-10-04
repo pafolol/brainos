@@ -26,10 +26,7 @@ export function currentWord(text: string): string {
 
 /** Lower case without accents, so "mas" finds "más" and "Que" finds "qué". */
 export function fold(word: string): string {
-  return word
-    .toLocaleLowerCase("es")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
+  return word.toLocaleLowerCase("es").normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
 /** Whether the next letter starts a sentence, and so is a capital. */
@@ -53,8 +50,11 @@ export function acceptWord(text: string, word: string): string {
   return `${head}${capital ? capitalise(word) : word} `;
 }
 
-/** The text after one press. */
-export function applyPress(text: string, press: KeyPress): string {
+/**
+ * The text after one press. `plain` text (an address, a command, a key) is
+ * typed exactly as pressed, with no tidying of marks.
+ */
+export function applyPress(text: string, press: KeyPress, plain = false): string {
   switch (press.kind) {
     case "backspace":
       // By code point, so an emoji or a pasted symbol goes in one step.
@@ -64,7 +64,7 @@ export function applyPress(text: string, press: KeyPress): string {
     case "text":
       // After an accepted word the space is already there: "hola ," reads
       // "hola, " instead.
-      if (CLOSING_MARK.test(press.value) && / $/.test(text) && !/ {2}$/.test(text)) {
+      if (!plain && CLOSING_MARK.test(press.value) && / $/.test(text) && !/ {2}$/.test(text)) {
         return `${text.slice(0, -1)}${press.value} `;
       }
       return text + press.value;

@@ -474,10 +474,10 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
   and the socket protocol are in place and tested with simulated detections,
   but how well a real decoder separates the four frequencies on a given
   display and headset is untested.
-- The on-screen keyboard (the Keyboard module) is a prototype: it is not yet
-  offered in Code, 3D or the other modules' text fields, where tasks are given
-  by suggestion, by pointing at an element, or by typing. Its word prediction
-  is Spanish only. Files lists the real home folder
+- The on-screen keyboard is a prototype: the Keyboard module, and the key at
+  the end of every text field, which opens it over the module. Its word
+  prediction is Spanish only, and it has not been tried with a real eye
+  tracker. Files lists the real home folder
   in the desktop app (read-only) and sample data in the browser.
 - The Browser module shows pages in a read-only frame; sites that forbid
   framing need "Open in system browser".
