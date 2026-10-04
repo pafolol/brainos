@@ -318,7 +318,7 @@ module -> Situation (text + moves) -> SuggestionEngine -> model -> Suggestion[] 
   what is pointed at (`modules/*/situation.ts`), and the **moves** a
   suggestion may make there. A move has one string argument and a check on
   it: Browser opens only `https` pages, Files only what the folder lists,
-  Terminal only commands its shell knows. In Code and 3D the one move is a
+  Store only apps that are already installed. In Code and 3D the one move is a
   request to the assistant.
 - `SuggestionEngine` waits for the situation to settle, asks the model once
   per situation (answers are remembered), and drops anything naming an
