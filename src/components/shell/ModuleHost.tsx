@@ -93,7 +93,8 @@ function ModuleSurface({ module, origin }: { module: BrainModule; origin: Rect |
         variants={content}
         className="absolute inset-0 transition-[padding] duration-200"
         style={{
-          paddingTop: "calc(4.4rem + var(--action-top, 0rem))",
+          // Below the strip that holds "Start selection" and the top marker.
+          paddingTop: "7.6rem",
           paddingInline: "calc(2rem + var(--action-side, 0rem))",
           paddingBottom: "calc(2rem + var(--dev-dock, 0rem) + var(--action-dock, 0rem))",
         }}
