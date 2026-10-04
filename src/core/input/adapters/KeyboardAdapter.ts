@@ -43,10 +43,12 @@ export class KeyboardAdapter implements InputAdapter {
   start(dispatch: Dispatch): void {
     this.dispatch = dispatch;
     window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("paste", this.onPaste);
   }
 
   stop(): void {
     window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("paste", this.onPaste);
     this.dispatch = null;
   }
 
@@ -80,5 +82,14 @@ export class KeyboardAdapter implements InputAdapter {
     if (!command) return;
     event.preventDefault();
     this.dispatch?.(command, "keyboard");
+  };
+
+  /** Pasting types the clipboard's text into whatever accepts text. */
+  private onPaste = (event: ClipboardEvent): void => {
+    // Text targets hold one line; a copied key or address often ends in a newline.
+    const text = event.clipboardData?.getData("text/plain").replace(/\s*[\r\n]+\s*/g, " ").trim();
+    if (!text || !this.options.isTextEntryActive()) return;
+    event.preventDefault();
+    this.dispatch?.({ type: "TEXT", value: text }, "keyboard");
   };
 }
