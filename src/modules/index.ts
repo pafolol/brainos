@@ -3,8 +3,8 @@ import { threeDModule } from "./three-d";
 import { brainModule } from "./brain";
 import { browserModule } from "./browser";
 import { codeModule } from "./code";
-import { demoModule } from "./demo";
 import { filesModule } from "./files";
+import { notesModule } from "./notes";
 import { settingsModule } from "./settings";
 import { terminalModule } from "./terminal";
 
@@ -22,7 +22,7 @@ export function registerBuiltinModules(): void {
     terminalModule,
     brainModule,
     settingsModule,
-    demoModule,
+    notesModule,
   ]) {
     moduleRegistry.register(module);
   }

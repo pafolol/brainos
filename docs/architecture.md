@@ -425,7 +425,7 @@ Everything below goes through the same Intent Engine entry points.
 
 | Tool | Gaze | SSVEP |
 |---|---|---|
-| Demo console (F2) / Demo module, "Context actions" | "Start selection", "Select → next entity" | "SSVEP 8 Hz → N" … "SSVEP 15 Hz → E", "Weak SSVEP → N" |
+| Demo console (F2), "Context actions" | "Start selection", "Select → next entity" | "SSVEP 8 Hz → N" … "SSVEP 15 Hz → E", "Weak SSVEP → N" |
 | `npm run send --` | `look code.preview.el.2` or `gaze 0.5 0.3 0.9` | `ssvep 10hz 0.92`, `ssvep W 0.92` or `ssvep context-action-2 0.92` |
 | `python tools/brainos_client.py` | same words | same words |
 | Keyboard | arrows + dwell | keys 1–4 (`ACTIVATE`, skipping the policy) |

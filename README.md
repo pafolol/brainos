@@ -57,6 +57,10 @@ For the 3D module: install the "MCP for Blender" add-on in Blender and have
 pick Move / Scale / Material, or type what should change. The agent does the
 work in Blender through the Blender MCP tools.
 
+For the Notes module: nothing to install. Open Notes, choose **New note**,
+then **Add box** and look at an empty spot on the board. Look at a shape to
+move it, connect it, or change its text. Notes are kept in `~/BrainOS/notes`.
+
 Tests: `npm test` (unit), `npm run test:live` (the adapter against a real
 OpenCode server and model; edits and restores the sample project).
 
@@ -444,10 +448,9 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
 - **Demo console (F2)** floats over any screen: send every command, open and
   close apps, start and tune the SSVEP flicker, fire detections (strong,
   weak, on the gazed target), drive gaze, run the guided demo.
-- **Context actions** group (console and Demo module): "Gaze → next entity"
+- **Context actions** group (in the console): "Gaze → next entity"
   and "SSVEP 8 Hz → N" … "SSVEP 15 Hz → E" rehearse the hybrid flow through
   the Intent Engine.
-- **Demo module** has the same controls as focus targets.
 - **Brain module** draws each command travelling from its source through the
   engines, with the intent decision, the targets as the focus system sees
   them, and an illustrative EEG trace.
