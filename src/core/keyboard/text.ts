@@ -26,7 +26,7 @@ export function currentWord(text: string): string {
 
 /** Lower case without accents, so "mas" finds "más" and "Que" finds "qué". */
 export function fold(word: string): string {
-  return word.toLocaleLowerCase("es").normalize("NFD").replace(/[̀-ͯ]/g, "");
+  return word.toLocaleLowerCase("es").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
 /** Whether the next letter starts a sentence, and so is a capital. */
