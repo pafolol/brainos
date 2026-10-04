@@ -59,7 +59,11 @@ work in Blender through the Blender MCP tools.
 
 For the Notes module: nothing to install. Open Notes, choose **New note**,
 then **Add box** and look at an empty spot on the board. Look at a shape to
-move it, connect it, or change its text. Notes are kept in `~/BrainOS/notes`.
+move it, connect it, or change its text. With the coding agent available,
+say what to draw ("flowchart of the gaze pipeline"), point at a shape and
+say what to change, or choose **Tidy** to have the board lined up and its
+spelling fixed. Every change by the assistant is one **Undo**. Notes are
+kept in `~/BrainOS/notes`.
 
 Tests: `npm test` (unit), `npm run test:live` (the adapter against a real
 OpenCode server and model; edits and restores the sample project).

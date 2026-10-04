@@ -1,9 +1,12 @@
 // src/modules/notes/notesUi.ts
 import { create } from "zustand";
+import { SUGGESTION_INSTRUCTIONS } from "../../core/agent/suggestions";
 import { inputEngine } from "../../core/input/InputEngine";
 import type { NoteSummary } from "../../core/notes/NotesStore";
-import { contextEngine, notesStore } from "../../core/runtime";
+import { connectNotesAgent, contextEngine, notesAgentController, notesStore } from "../../core/runtime";
+import { system } from "../../core/system";
 import { notify } from "../../stores/notificationStore";
+import { useSettings } from "../../stores/settingsStore";
 import {
   addNode,
   commit,
@@ -12,6 +15,7 @@ import {
   disconnect,
   duplicateNode,
   moveNode,
+  parseBoard,
   redo,
   resizeNode,
   reverseEdge,
@@ -25,7 +29,8 @@ import {
   type BoardNode,
   type History,
 } from "./board";
-import { NODE_PREFIX, type BoardMode, type BoardOps, type ListOps, type NodeMenu } from "./contexts";
+import { NODE_PREFIX, PROMPT_ID, type AgentOps, type BoardMode, type BoardOps, type ListOps, type NodeMenu } from "./contexts";
+import { TIDY_TASK, taskContext } from "./situation";
 
 interface NotesUi {
   notes: NoteSummary[];
@@ -36,12 +41,16 @@ interface NotesUi {
   menu: NodeMenu | null;
   /** What is in the text field. */
   draft: string;
+  /** The board as it was when the assistant was given its task; null when it has none. */
+  taskBase: Board | null;
+  details: boolean;
+  modelPicker: boolean;
 }
 
 const IDLE: BoardMode = { kind: "idle" };
-const CLOSED = { open: null, history: null, mode: IDLE, menu: null, draft: "" };
+const CLOSED = { open: null, history: null, mode: IDLE, menu: null, draft: "", taskBase: null };
 
-export const useNotesUi = create<NotesUi>(() => ({ notes: [], ...CLOSED }));
+export const useNotesUi = create<NotesUi>(() => ({ notes: [], details: false, modelPicker: false, ...CLOSED }));
 const ui = useNotesUi;
 
 export async function refreshNotes(): Promise<void> {
@@ -56,6 +65,7 @@ export async function openNote(name: string): Promise<void> {
 }
 
 export async function closeNote(): Promise<void> {
+  if (ui.getState().taskBase) await notesAgentController.stop();
   contextEngine.setEntity(null);
   ui.setState(CLOSED);
   await notesStore.flush();
@@ -70,8 +80,8 @@ function setHistory(history: History): void {
 
 /** Applies one edit to the open board, as one undo step, and saves it. */
 export function apply(edit: (board: Board) => Board): void {
-  const { history } = ui.getState();
-  if (!history) return;
+  const { history, taskBase } = ui.getState();
+  if (!history || taskBase) return;
   const next = commit(history, edit(history.present));
   if (next !== history) setHistory(next);
 }
@@ -170,10 +180,12 @@ export const boardOps: BoardOps = {
     apply((board) => disconnect(board, edgeId));
   },
   undo: () => {
+    if (ui.getState().taskBase) return;
     const { history } = ui.getState();
     if (history && history.past.length) setHistory(undo(history));
   },
   redo: () => {
+    if (ui.getState().taskBase) return;
     const { history } = ui.getState();
     if (history && history.future.length) setHistory(redo(history));
   },
@@ -194,4 +206,63 @@ export const listOps: ListOps = {
     void notesStore.remove(name).then(refreshNotes);
   },
   goHome: () => void inputEngine.dispatch({ type: "HOME" }, "system"),
+};
+
+/** Gives the assistant a task about the open board, telling it what is selected. */
+export async function sendToAgent(task: string): Promise<void> {
+  const { open, history, taskBase } = ui.getState();
+  const text = task.trim();
+  if (!open || !history || taskBase || !text) return;
+  const context = `${taskContext(open, history.present, selectedNode())}\n\n${SUGGESTION_INSTRUCTIONS}`;
+  // From here on the task is the subject: show the agent's state, not the shape's actions.
+  contextEngine.setEntity(null);
+  ui.setState({ draft: "", menu: null, mode: IDLE, taskBase: history.present });
+  // The assistant reads the file, so it must hold what is on screen.
+  notesStore.save(open, history.present);
+  const saved = await notesStore.flush();
+  if (!saved || !(await notesAgentController.sendTask(text, "build", context))) ui.setState({ taskBase: null });
+}
+
+/**
+ * The assistant's turn is over, however it ended: read the file back. A
+ * valid board becomes one undo step; anything else is thrown away and the
+ * board from before the task is written back.
+ */
+export async function finishAgentTask(): Promise<void> {
+  const { open, history, taskBase } = ui.getState();
+  if (!open || !history || !taskBase) return;
+  const text = await system.readNote(open);
+  const board = text === null ? "The note is no longer there" : parseBoard(text);
+  if (ui.getState().open !== open) return; // the note was closed meanwhile
+
+  if (typeof board === "string") {
+    ui.setState({ taskBase: null });
+    notesStore.save(open, taskBase);
+    await notesStore.flush();
+    return notify("The change could not be applied", `${board}. The note is as it was.`, "warning");
+  }
+  // An unchanged file is not an undo step.
+  const changed = JSON.stringify(board) !== JSON.stringify(taskBase);
+  ui.setState({ taskBase: null, history: changed ? commit(history, board) : history });
+}
+
+export const agentOps: AgentOps = {
+  ask: () => inputEngine.dispatch({ type: "FOCUS", target: PROMPT_ID }, "system"),
+  tidy: () => void sendToAgent(TIDY_TASK),
+  send: (task) => void sendToAgent(task),
+  retry: () => {
+    // The retried task works on the board as it is now.
+    const present = ui.getState().history?.present ?? null;
+    ui.setState({ taskBase: present });
+    void notesAgentController.retry().then((sent) => !sent && ui.setState({ taskBase: null }));
+  },
+  stop: () => void notesAgentController.stop(),
+  respond: (reply, answer) => void notesAgentController.respond(reply, answer),
+  dismissError: () => notesAgentController.dismissError(),
+  reconnect: () => void connectNotesAgent(),
+  useMockAgent: () => useSettings.getState().patch("agent", { backend: "mock" }),
+  pickModel: () => ui.setState({ modelPicker: true }),
+  toggleDetails: () => ui.setState((state) => ({ details: !state.details })),
+  goHome: () => void inputEngine.dispatch({ type: "HOME" }, "system"),
+  say: (title, detail) => notify(title, detail),
 };

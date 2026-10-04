@@ -9,7 +9,7 @@
  */
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useAgentStore, useSceneAgentStore } from "../stores/agentStore";
+import { useAgentStore, useNotesAgentStore, useSceneAgentStore } from "../stores/agentStore";
 import { useSceneStore } from "../stores/sceneStore";
 import { notify } from "../stores/notificationStore";
 import { useSettings } from "../stores/settingsStore";
@@ -193,6 +193,29 @@ export const sceneController = new SceneController({
 
 /** The notes on disk; the Notes module's only way to them. */
 export const notesStore = new NotesStore(system, reportProblem);
+
+/** Where the notes are on disk; known once the Notes agent has connected. */
+let notesFolder = "";
+
+/**
+ * The Notes module's agent: the same kind of agent in its own session,
+ * working in the notes folder. It edits board files; BrainOS reads them back.
+ */
+export const notesAgentController = new AgentController({
+  createAgent,
+  getView: () => useNotesAgentStore.getState(),
+  setView: (patch) => useNotesAgentStore.setState(patch),
+  getPreferences: () => useSettings.getState().agent,
+  report: reportProblem,
+  // A browser has no notes folder; there only the mock agent can reach the notes.
+  workspace: (projectsRoot) => ({ name: "Notes", path: notesFolder || projectsRoot }),
+});
+
+/** Connects the Notes agent, once it is known which folder it works in. */
+export async function connectNotesAgent(): Promise<void> {
+  notesFolder = await system.notesDir();
+  await notesAgentController.connect();
+}
 
 /**
  * Samples animation frames for a while and reports how smooth they were.

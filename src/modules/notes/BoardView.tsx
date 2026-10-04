@@ -1,15 +1,26 @@
 // src/modules/notes/BoardView.tsx
-import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from "react";
-import { TextTarget } from "../../components/ui/controls";
+import { ArrowUp } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from "react";
+import { Island } from "../../components/agent/Island";
+import { ModelPicker } from "../../components/agent/ModelPicker";
+import { Sheet } from "../../components/agent/Sheet";
+import { FocusButton, TextTarget } from "../../components/ui/controls";
+import { EMPTY_SESSION } from "../../core/agent/sessionState";
 import { Focusable, useFocusable } from "../../core/focus/Focusable";
 import { inputEngine } from "../../core/input/InputEngine";
 import { contextRegistry } from "../../core/context/ContextRegistry";
-import { contextEngine } from "../../core/runtime";
+import { connectNotesAgent, contextEngine } from "../../core/runtime";
 import { pushBackHandler } from "../../core/shell/shell";
+import { askMove } from "../../core/suggest/moves";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
+import { useSuggestions } from "../../hooks/useSuggestions";
+import { useNotesAgentStore } from "../../stores/agentStore";
+import { useSettings } from "../../stores/settingsStore";
 import { COLS, DEFAULT_SIZE, PALETTE, ROWS, edgePoints, freeCells, moveNode, type BoardNode, type History } from "./board";
-import { CELL_PREFIX, EDGE_PREFIX, NODE_PREFIX, PROMPT_ID, boardContext, edgeContext, nodeContext, type BoardViewState } from "./contexts";
-import { apply, boardOps, chooseCell, chooseNode, useNotesUi } from "./notesUi";
+import { CELL_PREFIX, EDGE_PREFIX, NODE_PREFIX, PROMPT_ID, agentContext, boardContext, edgeContext, nodeContext, type BoardViewState } from "./contexts";
+import { islandView } from "./islandView";
+import { agentOps, apply, boardOps, chooseCell, chooseNode, finishAgentTask, sendToAgent, useNotesUi } from "./notesUi";
+import { boardSituation, labelMove, labelSituation } from "./situation";
 
 const percent = (cells: number, of: number) => `${(cells / of) * 100}%`;
 
@@ -20,6 +31,15 @@ function cellBox(col: number, row: number, w: number, h: number): CSSProperties 
 
 const setDraft: Dispatch<SetStateAction<string>> = (next) =>
   useNotesUi.setState((ui) => ({ draft: typeof next === "function" ? next(ui.draft) : next }));
+
+/** Starting points, offered until the assistant has suggestions of its own. */
+const STARTERS = ["Draw a flowchart of my morning", "Add a title", "Make a pros and cons list"];
+
+const ASK = askMove((text) => void sendToAgent(text));
+const LABEL = labelMove((text) => {
+  setDraft(text);
+  boardOps.submitText();
+});
 
 /**
  * One shape. It is a focus target like any other, so every input source can
@@ -64,7 +84,8 @@ function Shape({ node, active, grid }: { node: BoardNode; active: boolean; grid:
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
         dragged.current = false;
         // Only the primary button drags, and only while nothing else is in progress.
-        if (event.button !== 0 || useNotesUi.getState().mode.kind !== "idle") return;
+        // The assistant has the board while it works: nothing moves.
+        if (event.button !== 0 || useNotesUi.getState().mode.kind !== "idle" || useNotesUi.getState().taskBase) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         setDrag({ x: event.clientX, y: event.clientY, dx: 0, dy: 0 });
       }}
@@ -77,7 +98,8 @@ function Shape({ node, active, grid }: { node: BoardNode; active: boolean; grid:
         dragged.current = false;
       }}
       onDoubleClick={() => {
-        if (useNotesUi.getState().mode.kind === "idle") boardOps.editText({ kind: "node", id: node.id });
+        const { mode, taskBase } = useNotesUi.getState();
+        if (mode.kind === "idle" && !taskBase) boardOps.editText({ kind: "node", id: node.id });
       }}
     >
       <span>{node.text}</span>
@@ -96,21 +118,34 @@ export function BoardView({ history }: { history: History }) {
   const { entityId } = useContextState();
   const grid = useRef<HTMLDivElement>(null);
   const board = history.present;
+  const agent = useNotesAgentStore();
+  const details = useNotesUi((s) => s.details);
+  const modelPicker = useNotesUi((s) => s.modelPicker);
+  const backend = useSettings((s) => s.agent.backend);
+  const { session } = agent;
+  const busy = session.status === "working" || session.status === "waiting";
+  const ready = agent.availability?.available ?? false;
+  const selected = entityId?.startsWith(NODE_PREFIX) ? (board.nodes.find((node) => node.id === entityId.slice(NODE_PREFIX.length)) ?? null) : null;
+  const namingId = mode.kind === "typing" && mode.target.kind === "node" ? mode.target.id : null;
+  const naming = namingId ? board.nodes.find((node) => node.id === namingId) : undefined;
 
   const view: BoardViewState = { board, mode, menu, undoable: history.past.length, redoable: history.future.length };
+  const agentState = { availability: agent.availability, session };
 
   // Registered once and reading the latest values through a ref: re-registering on every
   // edit would leave the engine without a context for a moment and send the bar back to page 1.
-  const latest = useRef({ view, board, mode });
-  latest.current = { view, board, mode };
+  const latest = useRef({ view, board, mode, busy, agentState });
+  latest.current = { view, board, mode, busy, agentState };
 
-  useContextProvider("notes.board", () => boardContext(latest.current.view, boardOps), []);
+  useContextProvider("notes.board", () => boardContext(latest.current.view, boardOps, { state: latest.current.agentState, ops: agentOps }), []);
+  // While the assistant has the board, Stop and Allow must stay in reach.
+  useContextProvider("notes.agent", () => agentContext(latest.current.agentState, agentOps), [], 20);
   useContextProvider(
     "notes.shape",
     ({ entityId: id }) => {
       const { view, board, mode } = latest.current;
       // In the middle of placing, moving, connecting or typing, only the way out is offered.
-      if (mode.kind !== "idle" || !id) return null;
+      if (mode.kind !== "idle" || latest.current.busy || !id) return null;
       if (id.startsWith(NODE_PREFIX)) {
         const node = board.nodes.find((item) => item.id === id.slice(NODE_PREFIX.length));
         return node ? nodeContext(node, view, boardOps) : null;
@@ -124,7 +159,35 @@ export function BoardView({ history }: { history: History }) {
     [],
     10,
   );
-  useEffect(() => contextRegistry.invalidate(), [history, mode, menu]);
+  useEffect(() => contextRegistry.invalidate(), [history, mode, menu, agent, busy]);
+
+  // Connect on arrival, and again when the settings switch to another agent.
+  useEffect(() => {
+    if (useNotesAgentStore.getState().connecting) return;
+    void connectNotesAgent();
+  }, [backend]);
+
+  // When the assistant's turn ends, however it ends, take in what it wrote.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy) void finishAgentTask();
+    wasBusy.current = busy;
+  }, [busy]);
+
+  // What fits this board right now: labels while a shape is being named,
+  // otherwise things to ask for. Until the model has answered, the
+  // assistant's own follow-ups (or the starters) stand in.
+  const ideas = useSuggestions(
+    busy ? null : naming ? { text: labelSituation(board, naming), moves: [LABEL] } : ready ? { text: boardSituation(board, selected), moves: [ASK] } : null,
+  );
+  const chips = ideas.length
+    ? ideas
+    : mode.kind === "typing"
+      ? []
+      : (session.suggestions.length ? session.suggestions : STARTERS).map((label) => ({ label, run: () => void sendToAgent(label) }));
+
+  const toggleDetails = useCallback((open: boolean) => useNotesUi.setState({ details: open }), []);
+  const closePicker = useCallback(() => useNotesUi.setState({ modelPicker: false }), []);
 
   // The text field takes the focus as soon as there is something to type.
   useEffect(() => {
@@ -230,17 +293,61 @@ export function BoardView({ history }: { history: History }) {
         </div>
       </div>
 
-      {mode.kind === "typing" && (
-        <div className="absolute inset-x-0 bottom-[1.1rem] z-10 flex justify-center">
-          <TextTarget
-            id={PROMPT_ID}
-            value={draft}
-            onChange={setDraft}
-            onSubmit={boardOps.submitText}
-            placeholder={mode.target.kind === "title" ? "Name this note" : "Type the text"}
-            className="scene-prompt w-[44rem] max-w-[90%]"
-          />
+      {!modelPicker && (
+        <Island
+          id="notes.island"
+          view={islandView({ agentAvailable: ready, session, title: board.title, selectedText: selected ? selected.text : null, nodeCount: board.nodes.length })}
+          idle={islandView({ agentAvailable: ready, session: EMPTY_SESSION, title: board.title, selectedText: selected ? selected.text : null, nodeCount: board.nodes.length })}
+          open={details}
+          onToggle={toggleDetails}
+        />
+      )}
+
+      {/* One field: text for a shape while typing, a request to the assistant otherwise. */}
+      {!modelPicker && !busy && (mode.kind === "typing" || (ready && mode.kind === "idle")) && (
+        <div className="absolute inset-x-0 bottom-[1.1rem] z-10 flex flex-col items-center gap-[0.7rem]">
+          {!draft && chips.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-2">
+              {chips.slice(0, 3).map((chip, index) => (
+                <FocusButton key={chip.label} id={`notes.suggest.${index}`} label={chip.label} onSelect={chip.run} className="scene-chip" />
+              ))}
+            </div>
+          )}
+          <div className="flex w-[44rem] max-w-[90%] gap-2">
+            <TextTarget
+              id={PROMPT_ID}
+              value={draft}
+              onChange={setDraft}
+              onSubmit={() => (mode.kind === "typing" ? boardOps.submitText() : void sendToAgent(draft))}
+              placeholder={
+                mode.kind === "typing"
+                  ? mode.target.kind === "title"
+                    ? "Name this note"
+                    : "Type the text"
+                  : selected
+                    ? `Say what to do with ${selected.text ? `“${selected.text}”` : "this shape"}`
+                    : "Say what to draw or change"
+              }
+              className="scene-prompt flex-1"
+            />
+            {mode.kind === "idle" && (
+              <FocusButton
+                id="notes.send"
+                label="Send"
+                icon={<ArrowUp />}
+                disabled={!draft.trim()}
+                onSelect={() => void sendToAgent(draft)}
+                className="scene-chip !min-h-[3.6rem]"
+              />
+            )}
+          </div>
         </div>
+      )}
+
+      {modelPicker && (
+        <Sheet title="Assistant model" aside={agent.agentName} onClose={closePicker}>
+          <ModelPicker idPrefix="notes.model" availability={agent.availability} onClose={closePicker} />
+        </Sheet>
       )}
     </div>
   );
