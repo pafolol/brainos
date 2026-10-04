@@ -56,6 +56,17 @@ describe("board edits", () => {
     expect(connect(board, "n1", "n1")).toBe(board);
     expect(connect(board, "n1", "missing")).toBe(board);
     expect(deleteNode(board, "missing")).toBe(board);
+    expect(setColor(board, "n1", "toString")).toBe(board);
+    expect(setColor(setColor(board, "n1", "red"), "n1", "red").nodes[0].color).toBe("red");
+    expect(resizeNode(board, "n1", 0, 0)).toBe(board);
+    expect(disconnect(board, "missing")).toBe(board);
+    expect(setTitle(board, "T")).toBe(board);
+    expect(reverseEdge(board, "missing")).toBe(board);
+    expect(setEdgeLabel(board, "e1", "")).toBe(board);
+    const labelled = setEdgeLabel(board, "e1", "then");
+    expect(setEdgeLabel(labelled, "e1", "then")).toBe(labelled);
+    const red = setColor(board, "n1", "red");
+    expect(setColor(red, "n1", "red")).toBe(red);
   });
 
   it("resizes by cells and refuses a size that does not fit", () => {
@@ -172,6 +183,7 @@ describe("parseBoard", () => {
     ["a shape with no size", () => parse((d) => (d.nodes[0].w = 0))],
     ["text that is not a string", () => parse((d) => (d.nodes[0].text = 3))],
     ["an unknown colour", () => parse((d) => (d.nodes[0].color = "chartreuse"))],
+    ["an inherited property name as colour", () => parse((d) => (d.nodes[0].color = "constructor"))],
     ["two shapes with one id", () => parse((d) => (d.nodes[1].id = "n1"))],
     ["an arrow to nowhere", () => parse((d) => (d.edges[0].to = "n9"))],
     ["an arrow from a shape to itself", () => parse((d) => (d.edges[0].to = "n1"))],

@@ -103,7 +103,7 @@ export function parseBoard(text: string): Board | string {
     if (!KINDS.includes(kind as NodeKind)) return `Shape "${id}" has an unknown kind`;
     if (typeof label !== "string") return `Shape "${id}" has no text`;
     if (!fits({ col, row, w, h } as Box)) return `Shape "${id}" is outside the grid`;
-    if (color !== undefined && !(typeof color === "string" && color in PALETTE)) return `Shape "${id}" has an unknown colour`;
+    if (color !== undefined && !(typeof color === "string" && Object.prototype.hasOwnProperty.call(PALETTE, color))) return `Shape "${id}" has an unknown colour`;
     ids.add(id);
     nodes.push({ id, kind: kind as NodeKind, col: col!, row: row!, w: w!, h: h!, text: label, ...(color ? { color } : {}) });
   }
@@ -147,7 +147,9 @@ function patchNode(board: Board, id: string, change: (node: BoardNode) => BoardN
 function patchEdge(board: Board, id: string, change: (edge: BoardEdge) => BoardEdge): Board {
   const edge = board.edges.find((item) => item.id === id);
   if (!edge) return board;
-  return { ...board, edges: board.edges.map((item) => (item === edge ? change(edge) : item)) };
+  const next = change(edge);
+  if (next === edge) return board;
+  return { ...board, edges: board.edges.map((item) => (item === edge ? next : item)) };
 }
 
 /** Adds a shape of the kind's default size, as near to the cell as the grid allows. */
@@ -177,7 +179,7 @@ export function setText(board: Board, id: string, text: string): Board {
 }
 
 export function setColor(board: Board, id: string, color: string): Board {
-  if (!(color in PALETTE)) return board;
+  if (!Object.prototype.hasOwnProperty.call(PALETTE, color)) return board;
   return patchNode(board, id, (node) => (node.color === color ? node : { ...node, color }));
 }
 
@@ -218,6 +220,7 @@ export function reverseEdge(board: Board, edgeId: string): Board {
 /** An empty label removes it. */
 export function setEdgeLabel(board: Board, edgeId: string, label: string): Board {
   return patchEdge(board, edgeId, (edge) => {
+    if ((edge.label ?? "") === label) return edge;
     const next = { ...edge };
     delete next.label;
     return label ? { ...next, label } : next;
