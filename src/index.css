@@ -1173,18 +1173,27 @@ body {
   opacity: 0.35;
 }
 
-/* The key at the end of a text field that opens the keyboard. */
+/* The key at the end of a text field that opens the keyboard. Wide, and
+   nearly as tall as the field, because it is opened by looking at it and
+   a webcam tracker's error is mostly sideways. */
 .gk-key-inline {
   flex: none;
-  width: 2.9rem;
-  height: 2.9rem;
-  margin-right: -0.9rem;
-  border-radius: 0.8rem;
+  align-self: stretch;
+  width: 5.6rem;
+  min-height: 2.8rem;
+  margin: 0.3rem -0.95rem 0.3rem 0;
+  border-radius: 0.9rem;
 }
 
 .gk-key-inline .gk-label svg {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+/* In a round prompt it follows the curve. */
+.scene-prompt .gk-key-inline {
+  margin-right: -1.3rem;
+  border-radius: 999px;
 }
 
 /* The keyboard opened over a module for one of its text fields. It leaves
