@@ -93,10 +93,8 @@ function ModuleSurface({ module, origin }: { module: BrainModule; origin: Rect |
         variants={content}
         className="absolute inset-0 transition-[padding] duration-200"
         style={{
-          // Below the Start selection button (4rem down, 2.9rem tall), which
-          // keeps its place on every screen and must never cover a control.
-          // The top action marker shares that strip, so its room is not added on top.
-          paddingTop: "max(7.7rem, calc(4.4rem + var(--action-top, 0rem)))",
+          // Below the strip that holds "Start selection" and the top marker.
+          paddingTop: "7.6rem",
           paddingInline: "calc(2rem + var(--action-side, 0rem))",
           paddingBottom: "calc(2rem + var(--dev-dock, 0rem) + var(--action-dock, 0rem))",
         }}
