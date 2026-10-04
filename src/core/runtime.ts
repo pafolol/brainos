@@ -142,7 +142,7 @@ function agentPort(serverUrl: string): string {
 /** Builds the agent the settings ask for. Each module gets its own instance. */
 function createAgent(): CodingAgent {
   const { agent } = useSettings.getState();
-  if (agent.backend === "mock") return new MockCodingAgent();
+  if (agent.backend === "mock") return new MockCodingAgent({ notes: { read: system.readNote, write: system.writeNote } });
   return new OpenCodeAgent({
     baseUrl: agent.serverUrl,
     projectsRoot: agent.projectsRoot,
