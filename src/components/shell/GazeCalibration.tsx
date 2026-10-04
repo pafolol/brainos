@@ -1,6 +1,6 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotionConfig } from "framer-motion";
 import { Check, RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Focusable, FocusScope } from "../../core/focus/Focusable";
 import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
@@ -34,18 +34,31 @@ const VERDICTS = {
 
 function Dot({ index, collecting }: { index: number; collecting: boolean }) {
   const dot = CALIBRATION_DOTS[index];
+  // With motion reduced (in BrainOS or in the system), a ring that shrinks
+  // would jump straight to its end, and the user would lose the one cue that
+  // frames are being collected. It fills clockwise instead: no movement.
+  const still = useReducedMotionConfig();
+  const duration = collecting ? dot.dwellMs / 1000 : 0.2;
   return (
     <div
       className="absolute size-0"
       style={{ left: `${dot.x * 100}%`, top: `${dot.y * 100}%` }}
     >
       {/* The ring waits open until the user confirms, then closes in while frames are collected. */}
-      <motion.div
-        className="absolute -left-[2.5rem] -top-[2.5rem] size-[5rem] rounded-full border-2 border-gaze"
-        initial={{ scale: 1, opacity: 0.5 }}
-        animate={collecting ? { scale: 0.3, opacity: 1 } : { scale: 1, opacity: 0.5 }}
-        transition={{ duration: collecting ? dot.dwellMs / 1000 : 0.2, ease: "linear" }}
-      />
+      {still ? (
+        <div
+          className="calibration-fill absolute -left-[2.5rem] -top-[2.5rem] size-[5rem] rounded-full"
+          data-collecting={collecting || undefined}
+          style={{ "--collect-ms": `${dot.dwellMs}ms` } as CSSProperties}
+        />
+      ) : (
+        <motion.div
+          className="absolute -left-[2.5rem] -top-[2.5rem] size-[5rem] rounded-full border-2 border-gaze"
+          initial={{ scale: 1, opacity: 0.5 }}
+          animate={collecting ? { scale: 0.3, opacity: 1 } : { scale: 1, opacity: 0.5 }}
+          transition={{ duration, ease: "linear" }}
+        />
+      )}
       <div className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze shadow-[0_0_1.6rem_var(--sig-gaze)]" />
     </div>
   );
