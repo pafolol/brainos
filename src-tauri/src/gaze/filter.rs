@@ -45,9 +45,11 @@ impl OneEuro {
             return Self::for_gaze();
         }
         // An exponential filter with factor `a` scales white noise by sqrt(a / (2 - a)).
-        let wanted = (CALM_PX.max(jitter / 8.0) / jitter).powi(2);
+        let wanted = (CALM_PX.max(jitter / 12.0) / jitter).powi(2);
         let a = 2.0 * wanted / (1.0 + wanted);
-        let cutoff = (a / ((1.0 - a) * TAU * FRAME_S)).clamp(0.25, 1.5);
+        // Down to 0.15 Hz: on a real session a point that shook by 180 px
+        // still wobbled visibly at 0.25.
+        let cutoff = (a / ((1.0 - a) * TAU * FRAME_S)).clamp(0.15, 1.5);
         // Frame-to-frame noise looks like a speed of roughly 13 x jitter px/s
         // after the derivative filter; it must not double the cutoff.
         Self::new(cutoff, (cutoff / (13.0 * jitter)).min(0.004))
@@ -164,7 +166,7 @@ mod tests {
             }
         }
         let rms = (squares / 240.0).sqrt();
-        assert!(rms < 30.0, "100 px RMS of shake came out as {rms} px RMS");
+        assert!(rms < 20.0, "100 px RMS of shake came out as {rms} px RMS");
     }
 
     #[test]

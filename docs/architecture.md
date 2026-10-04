@@ -288,6 +288,13 @@ absorbs it. The eye corners are the mesh's steadiest landmarks, so the crop
 does not jitter: on the same photo, readings started from eight different
 crops agree to 0.0002 eye widths.
 
+**Steadiness.** The fixation filter is sized from the shake measured at
+calibration: a One Euro filter whose resting cutoff goes down to 0.15 Hz for
+a shaky point, and a jump to a new fixation only when the median of the last
+seven predictions is three shakes away. The Intent Engine then applies the
+user's Smoothing setting (default 70%) and drops samples under their Minimum
+confidence (default 70%, which leaves out frames with the lids part closed).
+
 **Confidence.** The face score, multiplied by how open the eyes are compared
 with this user's own open eye (a fixed threshold fails across lid shapes). A
 blink, and the 100 ms after it, give zero (half-closed lids at most 0.1); so does a lost face. In both

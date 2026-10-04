@@ -55,16 +55,16 @@ pub struct Output {
 const OUTLIER_PX: f64 = 250.0;
 /// The gaze has moved to a new fixation when the median of the last few
 /// predictions is this many jitters away from the smoothed point...
-const JUMP_JITTERS: f64 = 2.5;
+const JUMP_JITTERS: f64 = 3.0;
 /// ...and at least this far in pixels.
 const JUMP_MIN_PX: f64 = 40.0;
-const JUMP_WINDOW: usize = 5;
+const JUMP_WINDOW: usize = 7;
 /// A gap this long means the filters' history is stale.
 const STALE_MS: f64 = 500.0;
 /// The lids are still moving just after a blink; landmarks then are unreliable.
 const BLINK_RECOVERY_MS: f64 = 100.0;
 /// Below this the lids hide too much of the iris to trust its position.
-const BLINK_USABLE: f32 = 0.5;
+const BLINK_USABLE: f32 = 0.7;
 /// How slowly "what open looks like" forgets (per frame).
 const OPEN_REFERENCE_DECAY: f32 = 0.999;
 /// How much of the way it moves towards a wider eye per frame. One frame
@@ -283,7 +283,7 @@ pub mod tests {
     use super::*;
 
     /// The Intent Engine's default `minConfidence`.
-    const MIN_CONFIDENCE: f32 = 0.3;
+    const MIN_CONFIDENCE: f32 = 0.7;
     const SCREEN: Viewport = Viewport { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 };
 
     pub fn looking_at(screen: [f64; 2], openness: f32) -> Features {
