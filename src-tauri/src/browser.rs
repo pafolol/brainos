@@ -193,13 +193,108 @@ pub async fn browser_links(app: AppHandle) -> Result<String, String> {
     Ok(tokio::time::timeout(LINKS_TIMEOUT, receive).await.ok().and_then(Result::ok).unwrap_or_else(|| "[]".into()))
 }
 
-/// Presses (`open`) the first of `indexes`, or outlines (`mark`) all of
-/// them, counted in the last list `browser_links` gave. `href` guards
+/// Draws BrainOS's own layer over the page: a box around each of the given
+/// links, in the look of `mark.state`. The page's elements are never styled,
+/// so nothing of the page's own can clip it, override it or be left changed.
+/// Everything is set through the style object and `animate`, which a strict
+/// content policy lets through where a style sheet would be refused.
+const MARK_SCRIPT: &str = r#"(indexes, mark) => {
+  const all = window.__brainosLinks || [];
+  const links = indexes.map((i) => all[i]).filter(Boolean);
+  const DARK = '#0b1220';
+  const TEAL = '#5ce6d0';
+  const PAD = 3;
+  let layer = window.__brainosOverlay;
+  if (!layer || !layer.isConnected) {
+    layer = document.createElement('div');
+    layer.setAttribute('aria-hidden', 'true');
+    layer.style.all = 'initial';
+    Object.assign(layer.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483647' });
+    document.documentElement.appendChild(layer);
+    window.__brainosOverlay = layer;
+  }
+  // The page scrolls and reflows under the layer: the boxes follow their links.
+  window.__brainosPlace = () => {
+    for (const box of window.__brainosOverlay.children) {
+      const at = box.__brainosLink.getBoundingClientRect();
+      box.style.display = at.width && at.height ? 'block' : 'none';
+      box.style.left = at.left - PAD + 'px';
+      box.style.top = at.top - PAD + 'px';
+      box.style.width = at.width + PAD * 2 + 'px';
+      box.style.height = at.height + PAD * 2 + 'px';
+    }
+  };
+  if (!window.__brainosFollowing) {
+    window.__brainosFollowing = true;
+    const follow = () => requestAnimationFrame(() => window.__brainosPlace());
+    addEventListener('scroll', follow, { capture: true, passive: true });
+    addEventListener('resize', follow, { passive: true });
+  }
+  layer.replaceChildren();
+  const state = mark && mark.state;
+  const tags = (mark && mark.tags) || [];
+  links.forEach((link, at) => {
+    const tag = state === 'selected' ? tags[at] : undefined;
+    const color = (tag && tag.color) || TEAL;
+    const thin = state === 'look';
+    const box = document.createElement('div');
+    box.__brainosLink = link;
+    box.style.all = 'initial';
+    // A dark ring inside a bright one: one of them shows on any page.
+    Object.assign(box.style, {
+      position: 'absolute',
+      boxSizing: 'border-box',
+      pointerEvents: 'none',
+      borderRadius: '6px',
+      border: (thin ? 1 : 2) + 'px solid ' + DARK,
+      boxShadow: '0 0 0 ' + (thin ? 2 : 4) + 'px ' + color,
+    });
+    if (tag && tag.arrow) {
+      const chip = document.createElement('div');
+      chip.style.all = 'initial';
+      Object.assign(chip.style, {
+        position: 'absolute',
+        left: '-4px',
+        // Above its link, or inside it when the link is at the very top.
+        top: link.getBoundingClientRect().top < 30 ? '0' : '-26px',
+        pointerEvents: 'none',
+        padding: '0 7px',
+        borderRadius: '6px',
+        background: color,
+        color: DARK,
+        font: '700 16px/22px system-ui, sans-serif',
+      });
+      chip.textContent = tag.arrow;
+      box.appendChild(chip);
+    }
+    layer.appendChild(box);
+    if (state === 'dwell') {
+      // The ring closes in for as long as the eyes have to rest.
+      Object.assign(box.style, { outline: '3px solid ' + TEAL, outlineOffset: '4px' });
+      box.animate([{ outlineOffset: '18px', opacity: 0.6 }, { outlineOffset: '4px', opacity: 1 }], {
+        duration: Number(mark.dwellMs) || 900,
+        easing: 'linear',
+        fill: 'both',
+      });
+    }
+  });
+  window.__brainosPlace();
+}"#;
+
+/// Presses (`open`) the first of `indexes`, or draws a box (`mark`) around
+/// all of them, counted in the last list `browser_links` gave. `href` guards
 /// against the page having changed in between: a link that is no longer the
-/// one that was chosen is left alone. `mark` with no indexes removes the
-/// outline.
+/// one that was chosen is left alone. `mark` says how the boxes look:
+/// `{state: "look" | "dwell" | "selected", dwellMs, tags: [{color, arrow}]}`;
+/// with no indexes the boxes are removed.
 #[tauri::command(async)]
-pub fn browser_link(app: AppHandle, indexes: Vec<i64>, action: String, href: String) -> Result<(), String> {
+pub fn browser_link(
+    app: AppHandle,
+    indexes: Vec<i64>,
+    action: String,
+    href: String,
+    mark: Option<serde_json::Value>,
+) -> Result<(), String> {
     let Some(webview) = app.get_webview(LABEL) else { return Ok(()) };
     let href = serde_json::to_string(&href).map_err(|e| e.to_string())?;
     let list = serde_json::to_string(&indexes).map_err(|e| e.to_string())?;
@@ -208,14 +303,7 @@ pub fn browser_link(app: AppHandle, indexes: Vec<i64>, action: String, href: Str
             "(() => {{ const e = (window.__brainosLinks || [])[{list}[0]]; \
              if (e && (!{href} || e.href === {href})) e.click(); }})()"
         ),
-        "mark" => format!(
-            "(() => {{ for (const was of [].concat(window.__brainosMarked || [])) \
-             {{ was.style.outline = was.__brainosOutline || ''; was.style.outlineOffset = ''; }} \
-             const all = window.__brainosLinks || []; \
-             const now = {list}.map((i) => all[i]).filter(Boolean); window.__brainosMarked = now; \
-             for (const e of now) {{ e.__brainosOutline = e.style.outline; \
-             e.style.outline = '3px solid #5ce6d0'; e.style.outlineOffset = '2px'; }} }})()"
-        ),
+        "mark" => format!("({MARK_SCRIPT})({list}, {})", mark.unwrap_or(serde_json::Value::Null)),
         other => return Err(format!("\"{other}\" is not something a link can do")),
     };
     webview.eval(script).map_err(|e| e.to_string())

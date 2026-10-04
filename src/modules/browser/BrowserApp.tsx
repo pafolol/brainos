@@ -8,7 +8,10 @@ import { contextEngine } from "../../core/runtime";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
 import { useSuggestedContext } from "../../hooks/useSuggestions";
 import { useSelection } from "../../stores/selectionStore";
+import { useSettings } from "../../stores/settingsStore";
+import { SLOT_ARROWS, SLOT_COLORS } from "../../core/stimulus/ssvep";
 import { system } from "../../core/system";
+import type { LinkMark } from "../../core/system/types";
 import { remember, useRecent } from "../../stores/recentStore";
 import { useShell } from "../../stores/shellStore";
 import { START, addressOf, parseUrl, replace, step, titleOf, visit, withoutPrivateParts, type Entry } from "./history";
@@ -272,21 +275,37 @@ export default function BrowserApp() {
     10,
   );
 
-  // The page draws over BrainOS, so the link in question is outlined by the
-  // page itself: the one selected, else being selected, else focused or looked at.
+  // The page draws over BrainOS, so what is attended is boxed inside the page,
+  // on a layer of BrainOS's own: the one selected, else being selected, else
+  // looked at. The eyes and the pointer only show while selecting is on, so
+  // nothing chases them across the page; focus moved by hand always shows.
   const { entityId } = useContextState();
+  const selecting = useSelection((s) => s.active);
   const candidate = useSelection((s) => s.candidate);
+  const dwellMs = useSettings((s) => s.view.dwellMs);
   const onPage = (id?: string | null) => !!id && (id.startsWith(LINK_PREFIX) || id.startsWith(CLUSTER_PREFIX));
-  const attended = useFocusStore((s) => [s.focusedId, s.gazeTargetId, s.hoveredId].find(onPage));
+  const attended = useFocusStore((s) =>
+    [s.focusedId, ...(selecting ? [s.gazeTargetId, s.hoveredId] : [])].find(onPage),
+  );
   const linksOf = (id?: string | null) =>
     clusters.find((cluster) => cluster.id === id)?.links ?? direct.filter((link) => link.id === id);
-  // As text, so the page is only told when the set really changes.
-  const marked = ([entityId, candidate, attended].map(linksOf).find((found) => found.length) ?? [])
-    .map((link) => link.index)
-    .join(",");
+  const states = [
+    ["selected", entityId],
+    ["dwell", candidate],
+    ["look", attended],
+  ] as const;
+  // As text, so the page is only told when the set or its state really changes.
+  const marked = states
+    .map(([state, id]) => `${state}:${linksOf(id).map((link) => link.index).join(",")}`)
+    .find((mark) => !mark.endsWith(":")) ?? "";
   useEffect(() => {
-    if (pageUrl) void system.browserLink(marked ? marked.split(",").map(Number) : [], "mark");
-  }, [marked, pageUrl]);
+    if (!pageUrl) return;
+    const [state, list] = marked.split(":") as [LinkMark["state"], string | undefined];
+    const indexes = list ? list.split(",").map(Number) : [];
+    // Links to choose between wear their slot: the picker lists them in this order.
+    const tags = indexes.length > 1 ? indexes.map((_, at) => ({ color: SLOT_COLORS[at], arrow: SLOT_ARROWS[at] })) : [];
+    void system.browserLink(indexes, "mark", "", { state, dwellMs, tags });
+  }, [marked, pageUrl, dwellMs]);
 
   // What the page view does on its own: load, get redirected, follow a link.
   useEffect(

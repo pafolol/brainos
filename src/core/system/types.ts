@@ -118,6 +118,15 @@ export interface PageBounds {
  * Methods that cannot work on a platform resolve to `null`/`false` instead
  * of throwing.
  */
+/** How the boxes BrainOS draws around links on a page look. */
+export interface LinkMark {
+  /** Looked at, being selected (the ring closes in over `dwellMs`), or selected. */
+  state: "look" | "dwell" | "selected";
+  dwellMs: number;
+  /** For links to choose between: the colour and arrow of each one's slot, in order. */
+  tags: { color: string; arrow: string }[];
+}
+
 export interface SystemBridge {
   /** True when running inside the desktop shell. */
   readonly native: boolean;
@@ -163,11 +172,12 @@ export interface SystemBridge {
    */
   browserLinks(): Promise<string>;
   /**
-   * Presses the first of `indexes`, or outlines all of them, counted in the
-   * last list. `href` must still match for a press, so a page that changed
-   * meanwhile is left alone. Marking nothing removes the outline.
+   * Presses the first of `indexes`, or draws a box around all of them on the
+   * page, counted in the last list. `href` must still match for a press, so
+   * a page that changed meanwhile is left alone. `mark` is how the boxes
+   * look; marking nothing removes them.
    */
-  browserLink(indexes: number[], action: "open" | "mark", href?: string): Promise<void>;
+  browserLink(indexes: number[], action: "open" | "mark", href?: string, mark?: LinkMark): Promise<void>;
   /** The top YouTube video for a search, as JSON text `{id, title, channel}`; null when there is none to give. */
   browserYoutube(query: string): Promise<string | null>;
   /** Told when the page starts and finishes loading, and where it ended up. Returns the unsubscribe. */

@@ -96,20 +96,34 @@ In `BrowserApp.tsx`:
   - a last action, Cancel
 - A direct link keeps today's actions (Open link, Open outside, Cancel).
 
-## Outlining on the page
+## Marking on the page
 
-The page draws over BrainOS, so the page itself outlines what is attended.
-For a cluster, all its members are outlined.
+The page draws over BrainOS, so what is attended is shown inside the page,
+on a layer of BrainOS's own: one fixed, click-through element with a box per
+marked link, placed from `getBoundingClientRect` and moved again on scroll
+and resize. The page's own elements are never styled. Each box is a dark
+ring inside a bright one, so it shows on any page. Styles are set through
+the style object and `element.animate`, which a strict content policy
+allows.
 
-`browser_link` changes from one index to a list:
+| State | When | Drawn |
+|---|---|---|
+| look | focused by hand; or looked at or hovered while selecting is on | thin ring |
+| dwell | the selection candidate | a ring closing in over `dwellMs` |
+| selected | the context entity | solid ring |
+| selected cluster | the entity is a cluster | each member in its slot colour, with its slot arrow |
 
-- Rust: `browser_link(indexes: Vec<i64>, action, href)`
+With selecting off, the eyes and the pointer draw nothing.
+
+`browser_link` takes a list and, for `mark`, how the boxes look:
+
+- Rust: `browser_link(indexes: Vec<i64>, action, href, mark)`
   - `open` presses `indexes[0]`, guarded by `href` as now
-  - `mark` restores every previously outlined element, then outlines each
-    index; an empty list removes the outline
-- `System.browserLink(indexes: number[], action, href?)` in
-  `core/system/types.ts` and `core/system/index.ts`
-- `window.__brainosMarked` becomes a list of elements
+  - `mark` replaces the boxes with one per index; an empty list removes them
+  - `mark` is `{state, dwellMs, tags: [{color, arrow}]}`
+- `System.browserLink(indexes, action, href?, mark?)` in
+  `core/system/types.ts` and `core/system/index.ts`; colours and arrows come
+  from `SLOT_COLORS` and `SLOT_ARROWS` in `core/stimulus/ssvep.ts`
 
 The page-reading script (`LINKS_SCRIPT`) does not change.
 
@@ -165,8 +179,7 @@ Manual, in the running app with webcam gaze:
   same thing (tracking parameters) are not merged. Checked on YouTube in the
   manual pass; if they differ, only the query parameters that identify the
   page should be compared, as a follow-up.
-- Slot colours are not carried onto the page outlines, so matching a link to
-  its slot is by reading the label.
+- A link that wraps over two lines gets one box around both.
 
 ## Not doing
 

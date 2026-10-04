@@ -98,8 +98,8 @@ const tauriSystem: SystemBridge = {
   },
   browserYoutube: (query) => native<string | null>("browser_youtube", { query }, null),
   browserLinks: () => native<string>("browser_links", undefined, "[]"),
-  browserLink: async (indexes, action, href) => {
-    await succeeded("browser_link", { indexes, action, href: href ?? "" });
+  browserLink: async (indexes, action, href, mark) => {
+    await succeeded("browser_link", { indexes, action, href: href ?? "", mark: mark ?? null });
   },
   onBrowserPage: (handler) => {
     // `listen` resolves later; an unsubscribe that comes first must still win.
