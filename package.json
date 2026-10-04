@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.ts",
     "sample": "node scripts/create-sample-project.mjs",
+    "models": "node scripts/fetch-gaze-models.mjs",
     "agent": "opencode serve --port 4096 --hostname 127.0.0.1",
     "tauri": "tauri",
     "app": "tauri dev",

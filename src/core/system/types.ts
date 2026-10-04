@@ -33,6 +33,72 @@ export interface DirectoryListing {
   mock?: boolean;
 }
 
+/** What the native eye tracker is doing. `unavailable` = no desktop shell. */
+export type GazeTrackerState = "off" | "starting" | "tracking" | "no-face" | "uncalibrated" | "error" | "unavailable";
+
+export interface GazeStatus {
+  state: GazeTrackerState;
+  camera: string | null;
+  fps: number;
+  error: string | null;
+  /** The current calibration's measured error in physical pixels; `null` without one. */
+  accuracy: number | null;
+}
+
+/** What the tracker measured in one frame, before any calibration. */
+export interface GazeFeatures {
+  /** Iris offset from the eye's centre, along and across the eye, in eye widths. Image-left eye. */
+  irisL: [number, number];
+  irisR: [number, number];
+  /** The same offsets for the pupil measured from the pixels. */
+  pupilL: [number, number];
+  pupilR: [number, number];
+  /** The gaze network's direction: sideways and upward parts of a unit vector. */
+  gaze: [number, number];
+  /** The face gaze network's yaw and pitch, radians, relative to the camera. */
+  faceGaze: [number, number];
+  /** Where the head is in the frame (x, y) and how large, as fractions of its width. */
+  face: [number, number, number];
+  yaw: number;
+  pitch: number;
+  /** Lid gap / eye width. */
+  openness: number;
+  score: number;
+}
+
+export interface GazeCamera {
+  id: string;
+  name: string;
+}
+
+/** The webview's content area on the desktop, in physical screen pixels. */
+export interface GazeViewport {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GazePointQuality {
+  /** Usable frames collected at the dot. */
+  samples: number;
+  /** False when too few to use; the dot is left out of the fit. */
+  ok: boolean;
+  spread: number;
+}
+
+export interface GazeCalibrationResult {
+  points: { x: number; y: number; validation: boolean; error: number }[];
+  /** Mean error on the fitted dots, in screen pixels. */
+  fitError: number;
+  /** Mean error on the dots held back from the fit; `null` if there were none. */
+  validationError: number | null;
+  /** The terms cross-validation chose, e.g. "linear + head". */
+  model: string;
+  /** How far the raw gaze point shakes while the eye rests on a dot, px RMS. */
+  jitter: number;
+}
+
 /**
  * Everything BrainOS asks of the host machine.
  *
@@ -69,4 +135,32 @@ export interface SystemBridge {
   setFullscreen(fullscreen: boolean): Promise<void>;
   isFullscreen(): Promise<boolean>;
   quit(): Promise<void>;
+
+  // ---- native eye tracking; samples arrive as events, see `core/gaze` ----
+  gazeListCameras(): Promise<GazeCamera[]>;
+  /** Resolves to an error message, or `null` once the camera is starting. */
+  gazeStart(camera: string): Promise<string | null>;
+  gazeStop(): Promise<void>;
+  gazeStatus(): Promise<GazeStatus>;
+  /** Raw per-frame features, `null` while no face is seen. Returns the unsubscribe. */
+  onGazeFeatures(handler: (features: GazeFeatures | null) => void): () => void;
+  /** Starts a calibration run; `null` when tracking is not running. */
+  gazeCalibrationBegin(): Promise<GazeViewport | null>;
+  /** Collects for `durationMs` while the user looks at a screen pixel, then resolves. */
+  gazeCalibrationPoint(
+    x: number,
+    y: number,
+    validation: boolean,
+    durationMs: number,
+    /** The head step: the dot is held while the head turns. */
+    head: boolean,
+  ): Promise<GazePointQuality | null>;
+  /** Fits, applies and saves the calibration. */
+  gazeCalibrationFinish(): Promise<GazeCalibrationResult | { error: string }>;
+  gazeCalibrationClear(): Promise<void>;
+  /**
+   * Tells the tracker the user just chose the target centred here (viewport
+   * fractions), so it can correct drift. Resolves to whether it was used.
+   */
+  gazeConfirmLook(x: number, y: number): Promise<boolean>;
 }

@@ -11,6 +11,8 @@ interface ShellState {
   origin: Rect | null;
   demoConsoleOpen: boolean;
   fullscreen: boolean;
+  /** The gaze calibration overlay is showing. */
+  calibrating: boolean;
 }
 
 export const useShell = create<ShellState>(() => ({
@@ -18,4 +20,5 @@ export const useShell = create<ShellState>(() => ({
   origin: null,
   demoConsoleOpen: false,
   fullscreen: false,
+  calibrating: false,
 }));

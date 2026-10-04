@@ -8,6 +8,7 @@
  * Nothing here renders. React reads the resulting state from the stores.
  */
 import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useAgentStore, useSceneAgentStore } from "../stores/agentStore";
 import { useSceneStore } from "../stores/sceneStore";
 import { notify } from "../stores/notificationStore";
@@ -24,9 +25,12 @@ import { isSlotId, slotPosition } from "./context/types";
 import { focusManager } from "./focus/FocusManager";
 import { useFocusStore } from "./focus/focusStore";
 import { CONTROL_ACTION } from "./focus/types";
+import { DEFAULT_SNAP_PX, snapRadius } from "./gaze/calibrationPlan";
+import { NativeGazeAdapter } from "./gaze/NativeGazeAdapter";
 import { GamepadAdapter } from "./input/adapters/GamepadAdapter";
 import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
 import { MouseAdapter } from "./input/adapters/MouseAdapter";
+import type { CommandEvent } from "./input/commands";
 import { inputEngine } from "./input/InputEngine";
 import { IntentEngine } from "./intent/IntentEngine";
 import { KeyboardPolicy } from "./intent/policies";
@@ -38,7 +42,7 @@ import { SceneController } from "./scene/SceneController";
 import { routeCommand } from "./shell/commandRouter";
 import { sound } from "./sound/SoundManager";
 import { StimulusController } from "./stimulus/StimulusController";
-import { Arming, isStimulusId, targetForFrequency } from "./stimulus/ssvep";
+import { Arming, isStimulusId, stimulusId, targetForFrequency } from "./stimulus/ssvep";
 import { GazeSelection } from "./focus/selection";
 import { cancelSelection, startSelection, useSelection } from "../stores/selectionStore";
 import type { BrainSignal } from "./intent/types";
@@ -48,10 +52,33 @@ import { RelaySocketTransport } from "./websocket/RelaySocketTransport";
 import { TauriSocketTransport } from "./websocket/TauriSocketTransport";
 import { DEFAULT_SOCKET_PORT } from "./websocket/transport";
 
-/** Gaze snaps to a target when it lands this close to one (px). */
-const GAZE_SNAP_PX = 24;
+/**
+ * Gaze snaps to a target when it lands this close to one (px). The webcam
+ * tracker knows how accurate its calibration is and reaches that far; other
+ * sources keep the default.
+ */
+/**
+ * How much of the previous gaze point each new sample keeps: about 150 ms of
+ * lag at camera rate, which takes out what shake the tracker's own fixation
+ * filter leaves. Fixed, not a setting: the right value follows from the
+ * tracker's noise, which the calibration measures, not from taste.
+ */
+const GAZE_SMOOTHING = 0.8;
+/**
+ * Samples a tracker is less sure of than this are dropped. The webcam
+ * tracker reports blinks and part-closed lids at 0.1 or less and everything
+ * usable above 0.6, so the exact value matters little.
+ */
+const GAZE_MIN_CONFIDENCE = 0.5;
+
+function gazeSnap(): number {
+  if (useSettings.getState().eyeTracking.source !== "webcam") return DEFAULT_SNAP_PX;
+  return snapRadius(useTelemetry.getState().gaze.accuracy, window.devicePixelRatio);
+}
 /** Gaze is forgotten when no sample arrives for this long. */
 const GAZE_TIMEOUT_MS = 1500;
+/** External clients are told where BrainOS's own tracker points this often. */
+const GAZE_PUBLISH_MS = 100;
 
 /** Tracks the selected entity and the actions on offer for it. */
 export const contextEngine = new ContextEngine({
@@ -89,14 +116,14 @@ export const intentEngine = new IntentEngine({
       ssvepThreshold: bci.threshold,
       requireGazeAgreement: bci.requireGaze,
       gazeEnabled: eyeTracking.enabled,
-      gazeSmoothing: eyeTracking.smoothing,
-      gazeMinConfidence: eyeTracking.minConfidence,
+      gazeSmoothing: GAZE_SMOOTHING,
+      gazeMinConfidence: GAZE_MIN_CONFIDENCE,
     };
   },
   getFocusedId: () => focusManager.focusedId,
   getGazeTargetId: () => useFocusStore.getState().gazeTargetId,
   targetExists: (id) => focusManager.has(id) && focusManager.get(id)?.scope === focusManager.scope,
-  targetAt: (x, y) => focusManager.targetAt(x, y, GAZE_SNAP_PX),
+  targetAt: (x, y) => focusManager.targetAt(x, y, gazeSnap()),
   setGaze: (point, targetId) => focusManager.setGaze(point, targetId),
   getInteraction: interactionFor,
 });
@@ -256,6 +283,36 @@ export const externalAdapter = new ExternalCommandAdapter({
   },
 });
 
+/** The webcam tracker lives in the desktop shell; a browser has none. */
+const nativeGaze = isTauri()
+  ? new NativeGazeAdapter({
+      listen: (event, handler) => listen(event, (message) => handler(message.payload as never)),
+      bridge: system,
+      onSignal: (signal) => intentEngine.signal(signal),
+      onStatus: (gaze) => useTelemetry.setState({ gaze }),
+    })
+  : null;
+
+/**
+ * Implicit recalibration: whatever the user just chose, they were looking at
+ * it. `SELECT` acts on the focused target; an `ACTIVATE` counts only when an
+ * SSVEP detection caused it, since a number key says nothing about the eyes.
+ * An SSVEP comes from looking at the action's marker, not at its entry in
+ * the row, so the marker is where the eyes were.
+ */
+function confirmLook(event: CommandEvent): void {
+  if (!nativeGaze) return;
+  const { command, source } = event;
+  const id =
+    command.type === "SELECT" ? focusManager.focusedId : command.type === "ACTIVATE" && source === "ssvep" ? stimulusId(slotPosition(command.target) ?? 0) : null;
+  const rect = id ? focusManager.getRect(id) : null;
+  if (!rect) return;
+  nativeGaze.confirmLook({
+    x: (rect.left + rect.width / 2) / window.innerWidth,
+    y: (rect.top + rect.height / 2) / window.innerHeight,
+  });
+}
+
 function followPointer(event: PointerEvent): void {
   intentEngine.signal({
     kind: "gaze",
@@ -284,6 +341,7 @@ function applySettings(): void {
   if (settings.eyeTracking.enabled && settings.eyeTracking.followPointer) {
     window.addEventListener("pointermove", followPointer);
   }
+  nativeGaze?.sync(settings.eyeTracking);
   if (!settings.eyeTracking.enabled) intentEngine.clearGaze();
 }
 
@@ -304,6 +362,8 @@ export function startBrainOS(): void {
   let focusMovedByPointer = false;
   inputEngine.subscribe((event) => {
     useTelemetry.getState().recordCommand(event);
+    // Before routing: activating a target can replace the screen it is on.
+    confirmLook(event);
     focusMovedByPointer = event.source === "mouse" && event.command.type === "FOCUS";
     routeCommand(event);
     focusMovedByPointer = false;
@@ -326,10 +386,26 @@ export function startBrainOS(): void {
   // Gaze arrives at tracker rate; observers only need to know it is alive.
   // A tracker that goes quiet must not leave a stale gaze target behind.
   let lastGazeMark = 0;
+  let lastGazePublish = 0;
   let gazeTimeout: ReturnType<typeof setTimeout> | undefined;
   intentEngine.onGaze((timestamp) => {
     clearTimeout(gazeTimeout);
     gazeTimeout = setTimeout(() => intentEngine.clearGaze(), GAZE_TIMEOUT_MS);
+    // A decoder can weigh an SSVEP against where BrainOS sees the eyes. A
+    // tracker that is itself a client already knows; don't echo it back.
+    if (timestamp - lastGazePublish >= GAZE_PUBLISH_MS && useSettings.getState().eyeTracking.source !== "external") {
+      lastGazePublish = timestamp;
+      const { gazePoint, gazeTargetId } = useFocusStore.getState();
+      if (gazePoint) {
+        externalAdapter.publish({
+          event: "gaze",
+          x: gazePoint.x / window.innerWidth,
+          y: gazePoint.y / window.innerHeight,
+          confidence: gazePoint.confidence,
+          target: gazeTargetId,
+        });
+      }
+    }
     if (timestamp - lastGazeMark < 250) return;
     lastGazeMark = timestamp;
     useTelemetry.setState((s) => ({
@@ -449,6 +525,8 @@ export function startBrainOS(): void {
       externalAdapter.publish({ event: "module", active: state.activeModuleId });
     }
   });
+
+  if (!system.native) void system.gazeStatus().then((gaze) => useTelemetry.setState({ gaze }));
 
   useSettings.subscribe(applySettings);
   applySettings();

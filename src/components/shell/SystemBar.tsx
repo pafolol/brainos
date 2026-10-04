@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, Brain, Eye, VolumeX, Wifi, WifiOff } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
+import { describeGaze } from "../../core/gaze/status";
 import { moduleRegistry } from "../../core/modules/registry";
 import type { BatteryInfo } from "../../core/system";
 import { useNow, useSystemStatus } from "../../hooks/useSystemStatus";
@@ -53,6 +54,8 @@ export function SystemBar() {
   const muted = useSettings((s) => s.sound.muted);
   const bciEnabled = useSettings((s) => s.bci.enabled);
   const gazeEnabled = useSettings((s) => s.eyeTracking.enabled);
+  const gazeFromWebcam = useSettings((s) => s.eyeTracking.source === "webcam");
+  const nativeGaze = useTelemetry((s) => s.gaze);
 
   const activeModule = activeModuleId ? moduleRegistry.get(activeModuleId) : undefined;
   const clock = performance.now();
@@ -61,7 +64,14 @@ export function SystemBar() {
   const bciSimulating = stimulusOn || (ssvepSeenAt > 0 && clock - ssvepSeenAt < LIVE_WINDOW_MS * 2);
 
   const bciLabel = !bciEnabled ? "BCI off" : bciLinked ? "BCI linked" : bciSimulating ? "BCI simulated" : "BCI standby";
-  const gazeLabel = !gazeEnabled ? "Gaze off" : gazeLive ? "Gaze tracking" : "Gaze standby";
+  // The webcam tracker says why there is no gaze (no face, not calibrated…).
+  const gazeLabel = !gazeEnabled
+    ? "Gaze off"
+    : gazeFromWebcam
+      ? describeGaze(nativeGaze).label
+      : gazeLive
+        ? "Gaze tracking"
+        : "Gaze standby";
   const user = info?.displayName || info?.username || "Guest";
 
   return (

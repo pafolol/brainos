@@ -4,6 +4,7 @@
 //! registered here, and anything that differs between Windows and macOS lives
 //! behind `platform`.
 
+mod gaze;
 mod platform;
 mod services;
 mod socket;
@@ -43,6 +44,7 @@ pub fn run() {
             let hub = Arc::new(socket::SocketHub::new());
             app.manage(hub.clone());
             app.manage(services::Services::default());
+            app.manage(gaze::GazeState::default());
             socket::spawn_server(app.handle().clone(), hub, socket_port());
 
             if let Some(window) = app.get_webview_window("main") {
@@ -53,6 +55,15 @@ pub fn run() {
                 let _ = window.set_focus();
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            use tauri::WindowEvent::{Moved, Resized, ScaleFactorChanged};
+            // Gaze is predicted in screen pixels; keep track of where the webview is.
+            if matches!(event, Moved(_) | Resized(_) | ScaleFactorChanged { .. }) {
+                if let Some(webview) = window.get_webview_window(window.label()) {
+                    gaze::refresh_viewport(&webview);
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             system::get_platform,
@@ -70,13 +81,23 @@ pub fn run() {
             socket::socket_broadcast,
             services::service_start,
             services::service_stop,
+            gaze::gaze_list_cameras,
+            gaze::gaze_start,
+            gaze::gaze_stop,
+            gaze::gaze_status,
+            gaze::gaze_calibration_begin,
+            gaze::gaze_calibration_point,
+            gaze::gaze_calibration_finish,
+            gaze::gaze_calibration_clear,
+            gaze::gaze_confirm_look,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BrainOS")
         .run(|app, event| {
-            // Helper programs BrainOS started must not outlive it.
+            // Helper programs BrainOS started must not outlive it, nor the camera.
             if let tauri::RunEvent::Exit = event {
                 app.state::<services::Services>().stop_all();
+                app.state::<gaze::GazeState>().stop();
             }
         });
 }

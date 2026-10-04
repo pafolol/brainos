@@ -1,0 +1,576 @@
+//! The webcam backend: frames in, eye features out.
+//!
+//!   camera frame -> face detector (only while no face is being followed)
+//!                -> face mesh with iris landmarks, on a crop around the face
+//!                -> `features::from_landmarks`
+//!
+//! Once a face is found, the next frame's crop is placed from this frame's
+//! eyes, so the detector only runs to (re)acquire. That is what keeps the
+//! loop at camera rate on a CPU. Everything here runs on the gaze worker thread.
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use nokhwa::pixel_format::RgbFormat;
+use nokhwa::utils::{ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution};
+use nokhwa::Camera;
+use ort::session::Session;
+use ort::value::Tensor;
+use tauri::path::BaseDirectory;
+use tauri::{AppHandle, Manager};
+
+use super::features::{eye_centre, eye_width, from_landmarks, Landmark, EYE_OUTLINES, LANDMARK_COUNT};
+#[cfg(test)]
+use super::features::Features;
+use super::pipeline::Reading;
+use super::pupil::{self, Frame};
+use super::{CameraInfo, GazeSource};
+
+/// Points at a folder holding the models, instead of the bundled resources.
+const MODELS_ENV: &str = "BRAINOS_GAZE_MODELS";
+const DETECTOR_FILE: &str = "face_detector.onnx";
+const LANDMARKS_FILE: &str = "face_landmarks.onnx";
+const GAZE_FILE: &str = "gaze_estimation_adas_0002.onnx";
+const FACE_GAZE_FILE: &str = "mobileone_s0_gaze.onnx";
+
+/// The mesh sees a 256 px crop of the face, so beyond the point where the
+/// face fills that crop extra resolution buys nothing. 720p keeps the crop
+/// sharp when sitting further back, where 480p would be upscaled.
+const WIDTH: u32 = 1280;
+const HEIGHT: u32 = 720;
+const FPS: u32 = 30;
+
+const DETECTOR_SIZE: usize = 256;
+const LANDMARKS_SIZE: usize = 256;
+const GAZE_EYE_SIZE: usize = 60;
+/// The gaze network was trained on eye crops this many corner-to-corner
+/// distances wide, centred between the corners.
+const GAZE_EYE_SCALE: f32 = 1.8;
+/// The full-face gaze network looks at the whole face at this size.
+const FACE_GAZE_SIZE: usize = 448;
+/// It answers with a score for each of 90 directions, 4 degrees apart, from -180.
+const FACE_GAZE_BINS: usize = 90;
+const FACE_GAZE_BIN_DEGREES: f32 = 4.0;
+/// What its training images were normalised with (ImageNet's mean and spread).
+const FACE_GAZE_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+const FACE_GAZE_STD: [f32; 3] = [0.229, 0.224, 0.225];
+/// BlazeFace (back model): a 16x16 grid with 2 anchors per cell, then 8x8 with 6.
+const ANCHOR_LAYERS: [(usize, usize); 2] = [(16, 2), (8, 6)];
+const MIN_DETECTION_SCORE: f32 = 0.5;
+/// Below this the mesh is no longer on a face; go back to detecting.
+const MIN_PRESENCE: f32 = 0.5;
+/// The mesh wants the whole head with some margin, not a tight face box.
+const ROI_SCALE: f32 = 1.5;
+/// The crop the mesh sees is placed from the eyes, the same way every frame:
+/// this many eye distances wide, its centre this many eye distances below
+/// the point between them. The mesh's landmarks carry an error that depends
+/// on where the face sits in its crop (measured on one photo: moving the
+/// crop by 3.5% moved the iris reading by a tenth of the screen's width and
+/// half its height). A crop that stayed put until the head moved, then
+/// re-centred, turned that into a different constant after every movement,
+/// which the calibration could not know about. Tied to the eyes, the error
+/// is the same constant wherever the head is.
+const ROI_EYE_DISTANCES: f32 = 3.9;
+const ROI_BELOW_EYES: f32 = 0.5;
+/// The mesh is run on a few copies of the crop, each nudged by this fraction
+/// of its size, and the results averaged. Its landmarks carry an error that
+/// depends on how the face sits on the pixel grid; nudging the grid averages
+/// it out (measured: three crops cut iris noise by about 1.6x).
+const NUDGES: [[f32; 2]; 3] = [[0.0, 0.0], [0.011, -0.007], [-0.008, 0.012]];
+
+fn sigmoid(x: f32) -> f32 {
+    1.0 / (1.0 + (-x).exp())
+}
+
+/// A square region of the frame, in frame pixels. May reach past the edges.
+#[derive(Clone, Copy, Debug)]
+struct Roi {
+    cx: f32,
+    cy: f32,
+    size: f32,
+}
+
+/// Resamples `roi` to `out`x`out` floats in 0-1, bilinear, black outside the
+/// frame. `planar` gives CHW (the detector), otherwise HWC (the mesh).
+// ponytail: the crop is axis-aligned, so a strongly tilted head reaches the
+// mesh tilted. Rotate the crop by the eye line if roll turns out to matter.
+fn crop(frame: &Frame, roi: Roi, out: usize, planar: bool) -> Vec<f32> {
+    let mut pixels = vec![0.0f32; out * out * 3];
+    let step = roi.size / out as f32;
+    let (max_x, max_y) = (frame.width as f32 - 1.0, frame.height as f32 - 1.0);
+    for row in 0..out {
+        let sy = roi.cy - roi.size / 2.0 + (row as f32 + 0.5) * step - 0.5;
+        if sy < 0.0 || sy > max_y {
+            continue;
+        }
+        let (y0, fy) = (sy.floor() as usize, sy.fract());
+        let y1 = (y0 + 1).min(frame.height - 1);
+        for col in 0..out {
+            let sx = roi.cx - roi.size / 2.0 + (col as f32 + 0.5) * step - 0.5;
+            if sx < 0.0 || sx > max_x {
+                continue;
+            }
+            let (x0, fx) = (sx.floor() as usize, sx.fract());
+            let x1 = (x0 + 1).min(frame.width - 1);
+            for channel in 0..3 {
+                let at = |x: usize, y: usize| f32::from(frame.rgb[(y * frame.width + x) * 3 + channel]);
+                let top = at(x0, y0) * (1.0 - fx) + at(x1, y0) * fx;
+                let bottom = at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx;
+                let value = (top * (1.0 - fy) + bottom * fy) / 255.0;
+                let index = if planar { channel * out * out + row * out + col } else { (row * out + col) * 3 + channel };
+                pixels[index] = value;
+            }
+        }
+    }
+    pixels
+}
+
+/// Turns one angle's scores into the angle, in radians: the average of the
+/// directions, each weighted by how likely the network thinks it is. Finer
+/// than the 4 degree steps, because neighbouring directions share the weight.
+fn expected_angle(scores: &[f32]) -> f32 {
+    let top = scores.iter().copied().fold(f32::MIN, f32::max);
+    let (mut sum, mut total) = (0.0, 0.0);
+    for (bin, score) in scores.iter().enumerate() {
+        let weight = (score - top).exp();
+        sum += weight * bin as f32;
+        total += weight;
+    }
+    (sum / total * FACE_GAZE_BIN_DEGREES - 180.0).to_radians()
+}
+
+/// The networks, and nothing about cameras: an image file works as well.
+pub struct Models {
+    detector: Session,
+    landmarks: Session,
+    gaze: Session,
+    face_gaze: Session,
+    /// Anchor centres, 0-1 across the detector's input.
+    anchors: Vec<[f32; 2]>,
+    roi: Option<Roi>,
+}
+
+fn load(path: &Path) -> Result<Session, String> {
+    if !path.exists() {
+        return Err(format!("Gaze model {} is missing; run `npm run models`", path.display()));
+    }
+    Session::builder()
+        .and_then(|mut builder| builder.commit_from_file(path))
+        .map_err(|e| format!("Could not load {}: {e}", path.display()))
+}
+
+impl Models {
+    pub fn load(dir: &Path) -> Result<Self, String> {
+        let mut anchors = Vec::new();
+        for (grid, per_cell) in ANCHOR_LAYERS {
+            for y in 0..grid {
+                for x in 0..grid {
+                    let centre = [(x as f32 + 0.5) / grid as f32, (y as f32 + 0.5) / grid as f32];
+                    anchors.extend(std::iter::repeat_n(centre, per_cell));
+                }
+            }
+        }
+        Ok(Self {
+            detector: load(&dir.join(DETECTOR_FILE))?,
+            landmarks: load(&dir.join(LANDMARKS_FILE))?,
+            gaze: load(&dir.join(GAZE_FILE))?,
+            face_gaze: load(&dir.join(FACE_GAZE_FILE))?,
+            anchors,
+            roi: None,
+        })
+    }
+
+    /// Finds the most face-like box in the whole frame.
+    fn detect(&mut self, frame: &Frame) -> Result<Option<Roi>, String> {
+        // Letterbox: a square around the frame, so the face keeps its shape.
+        let side = frame.width.max(frame.height) as f32;
+        let whole = Roi { cx: frame.width as f32 / 2.0, cy: frame.height as f32 / 2.0, size: side };
+        let input = Tensor::from_array(([1, 3, DETECTOR_SIZE, DETECTOR_SIZE], crop(frame, whole, DETECTOR_SIZE, true)))
+            .map_err(|e| e.to_string())?;
+        let outputs = self.detector.run(ort::inputs!["image" => input]).map_err(|e| e.to_string())?;
+
+        let mut best: Option<(f32, [f32; 4])> = None;
+        let mut anchor = 0;
+        for (boxes, scores) in [("box_coords_1", "box_scores_1"), ("box_coords_2", "box_scores_2")] {
+            let (_, boxes) = outputs[boxes].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+            let (_, scores) = outputs[scores].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+            for (score, raw) in scores.iter().zip(boxes.as_chunks::<16>().0) {
+                if best.is_none_or(|(top, _)| *score > top) {
+                    // Offsets are in input pixels, relative to the anchor centre.
+                    let scale = DETECTOR_SIZE as f32;
+                    let [ax, ay] = self.anchors[anchor];
+                    best = Some((*score, [raw[0] / scale + ax, raw[1] / scale + ay, raw[2] / scale, raw[3] / scale]));
+                }
+                anchor += 1;
+            }
+        }
+        Ok(best.filter(|(score, _)| sigmoid(*score) >= MIN_DETECTION_SCORE).map(|(_, [x, y, w, h])| Roi {
+            cx: x * side - (side - frame.width as f32) / 2.0,
+            cy: y * side - (side - frame.height as f32) / 2.0,
+            size: w.max(h) * side * ROI_SCALE,
+        }))
+    }
+
+    /// Runs the mesh on `roi`; returns landmarks in frame pixels and the
+    /// model's own "this is a face" score.
+    fn mesh(&mut self, frame: &Frame, roi: Roi) -> Result<(Vec<Landmark>, f32), String> {
+        let mut average: Vec<Landmark> = Vec::new();
+        let mut presence = 0.0;
+        for (index, nudge) in NUDGES.iter().enumerate() {
+            let nudged = Roi { cx: roi.cx + nudge[0] * roi.size, cy: roi.cy + nudge[1] * roi.size, size: roi.size };
+            let (landmarks, score) = self.mesh_once(frame, nudged)?;
+            if index == 0 {
+                // No face in the plain crop: the others would only cost time.
+                if score < MIN_PRESENCE {
+                    return Ok((landmarks, score));
+                }
+                (average, presence) = (landmarks, score);
+            } else {
+                for (sum, point) in average.iter_mut().zip(&landmarks) {
+                    *sum = [sum[0] + point[0], sum[1] + point[1], sum[2] + point[2]];
+                }
+            }
+        }
+        let n = NUDGES.len() as f32;
+        average.iter_mut().for_each(|p| *p = [p[0] / n, p[1] / n, p[2] / n]);
+        Ok((average, presence))
+    }
+
+    fn mesh_once(&mut self, frame: &Frame, roi: Roi) -> Result<(Vec<Landmark>, f32), String> {
+        let input = Tensor::from_array(([1, LANDMARKS_SIZE, LANDMARKS_SIZE, 3], crop(frame, roi, LANDMARKS_SIZE, false)))
+            .map_err(|e| e.to_string())?;
+        let outputs = self.landmarks.run(ort::inputs!["input_12" => input]).map_err(|e| e.to_string())?;
+        let (_, points) = outputs["Identity"].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+        let (_, presence) = outputs["Identity_1"].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+        if points.len() < LANDMARK_COUNT * 3 {
+            return Err("The landmark model returned an unexpected shape".into());
+        }
+        let scale = roi.size / LANDMARKS_SIZE as f32;
+        let (left, top) = (roi.cx - roi.size / 2.0, roi.cy - roi.size / 2.0);
+        let landmarks = points.as_chunks::<3>().0.iter().map(|p| [left + p[0] * scale, top + p[1] * scale, p[2] * scale]).collect();
+        Ok((landmarks, sigmoid(presence.first().copied().unwrap_or(f32::MIN))))
+    }
+
+    /// Intel's gaze-estimation-adas-0002: both eye images in, a gaze vector
+    /// out. Returns its sideways and upward parts once normalised.
+    fn gaze(&mut self, frame: &Frame, landmarks: &[Landmark]) -> Result<[f32; 2], String> {
+        // The network wants BGR planes of raw 0-255 values.
+        let eye_image = |eye: usize| {
+            let [cx, cy] = eye_centre(landmarks, eye);
+            let rgb = crop(frame, Roi { cx, cy, size: eye_width(landmarks, eye) * GAZE_EYE_SCALE }, GAZE_EYE_SIZE, true);
+            let plane = GAZE_EYE_SIZE * GAZE_EYE_SIZE;
+            let bgr: Vec<f32> = [2, 1, 0].iter().flat_map(|&c| rgb[c * plane..(c + 1) * plane].iter().map(|v| v * 255.0)).collect();
+            Tensor::from_array(([1, 3, GAZE_EYE_SIZE, GAZE_EYE_SIZE], bgr)).map_err(|e| e.to_string())
+        };
+        // ponytail: the head pose is passed as zero, so the network reports
+        // gaze relative to the head and the calibration's own head terms
+        // account for the rest. Feeding real angles needs Intel's sign
+        // conventions verified against a reference implementation first.
+        let head = Tensor::from_array(([1, 3], vec![0.0f32; 3])).map_err(|e| e.to_string())?;
+        let outputs = self
+            .gaze
+            .run(ort::inputs![
+                // "Left" is the person's left eye, which is on the right of the image.
+                "left_eye_image" => eye_image(1)?,
+                "right_eye_image" => eye_image(0)?,
+                "head_pose_angles_yaw_pitch_roll" => head,
+            ])
+            .map_err(|e| e.to_string())?;
+        let (_, vector) = outputs["Identity"].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+        let [x, y, z] = [vector[0], vector[1], vector[2]];
+        let length = (x * x + y * y + z * z).sqrt().max(1e-6);
+        Ok([x / length, y / length])
+    }
+
+    /// A gaze network trained on Gaze360 that looks at the whole face, so it
+    /// sees the head and the eyes together. Returns yaw and pitch in radians,
+    /// relative to the camera.
+    fn face_gaze(&mut self, frame: &Frame, face: Roi) -> Result<[f32; 2], String> {
+        let mut pixels = crop(frame, face, FACE_GAZE_SIZE, true);
+        let plane = FACE_GAZE_SIZE * FACE_GAZE_SIZE;
+        for (channel, values) in pixels.chunks_mut(plane).enumerate() {
+            values.iter_mut().for_each(|v| *v = (*v - FACE_GAZE_MEAN[channel]) / FACE_GAZE_STD[channel]);
+        }
+        let input = Tensor::from_array(([1, 3, FACE_GAZE_SIZE, FACE_GAZE_SIZE], pixels)).map_err(|e| e.to_string())?;
+        let outputs = self.face_gaze.run(ort::inputs!["input" => input]).map_err(|e| e.to_string())?;
+        let mut angles = [0.0; 2];
+        for (angle, name) in angles.iter_mut().zip(["yaw", "pitch"]) {
+            let (_, scores) = outputs[name].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+            if scores.len() != FACE_GAZE_BINS {
+                return Err("The face gaze model returned an unexpected shape".into());
+            }
+            *angle = expected_angle(scores);
+        }
+        Ok(angles)
+    }
+
+    /// One frame in, one reading out. `t` is milliseconds since the source started.
+    pub fn read(&mut self, frame: &Frame, t: f64) -> Result<Reading, String> {
+        let Some(roi) = self.roi.or(self.detect(frame)?) else {
+            return Ok(Reading::NoFace);
+        };
+        let (landmarks, presence) = self.mesh(frame, roi)?;
+        if presence < MIN_PRESENCE {
+            self.roi = None;
+            return Ok(Reading::NoFace);
+        }
+        // Follow the face: the next crop is placed from where the eyes are now.
+        let (left, right) = (eye_centre(&landmarks, 0), eye_centre(&landmarks, 1));
+        let apart = (right[0] - left[0]).hypot(right[1] - left[1]);
+        let around_face = Roi {
+            cx: (left[0] + right[0]) / 2.0,
+            cy: (left[1] + right[1]) / 2.0 + ROI_BELOW_EYES * apart,
+            size: ROI_EYE_DISTANCES * apart,
+        };
+        self.roi = Some(around_face);
+        // The mesh says where each eye is; the pixels say where it is looking.
+        let pupils = [0, 1].map(|eye| pupil::locate(frame, &landmarks, &EYE_OUTLINES[eye], eye_width(&landmarks, eye)));
+        let Some(mut features) = from_landmarks(&landmarks, presence, t, pupils) else {
+            return Ok(Reading::NoFace);
+        };
+        let width = frame.width as f32;
+        features.face = [(left[0] + right[0]) / 2.0 / width, (left[1] + right[1]) / 2.0 / width, apart / width];
+        features.gaze = self.gaze(frame, &landmarks)?;
+        // The face itself, without the margin the mesh wants around it.
+        features.face_gaze = self.face_gaze(frame, Roi { size: around_face.size / ROI_SCALE, ..around_face })?;
+        Ok(Reading::Features(features))
+    }
+}
+
+fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Some(dir) = std::env::var_os(MODELS_ENV) {
+        return Ok(PathBuf::from(dir));
+    }
+    app.path().resolve("resources/models", BaseDirectory::Resource).map_err(|e| e.to_string())
+}
+
+// ---- camera access, per platform ------------------------------------------------
+
+/// macOS asks the user the first time; the answer arrives on a callback.
+#[cfg(target_os = "macos")]
+fn ensure_permission() -> Result<(), String> {
+    if nokhwa::nokhwa_check() {
+        return Ok(());
+    }
+    let (answer, granted) = std::sync::mpsc::channel();
+    nokhwa::nokhwa_initialize(move |ok| {
+        let _ = answer.send(ok);
+    });
+    match granted.recv_timeout(std::time::Duration::from_secs(120)) {
+        Ok(true) => Ok(()),
+        _ => Err("Camera access is off for BrainOS. Allow it in System Settings → Privacy & Security → Camera.".into()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ensure_permission() -> Result<(), String> {
+    Ok(())
+}
+
+/// Windows reports a blocked camera as a bare "access denied"; say what to do.
+#[cfg(target_os = "windows")]
+fn explain(error: String) -> String {
+    let lower = error.to_lowercase();
+    if lower.contains("80070005") || lower.contains("access is denied") || lower.contains("access denied") {
+        return "Windows is blocking the camera. Turn on Settings → Privacy & security → Camera → \
+                \"Let desktop apps access your camera\"."
+            .into();
+    }
+    error
+}
+
+#[cfg(not(target_os = "windows"))]
+fn explain(error: String) -> String {
+    error
+}
+
+pub fn list_cameras() -> Result<Vec<CameraInfo>, String> {
+    let cameras = nokhwa::query(ApiBackend::Auto).map_err(|e| explain(e.to_string()))?;
+    Ok(cameras.iter().map(|c| CameraInfo { id: c.index().as_string(), name: c.human_name() }).collect())
+}
+
+fn open_camera(id: &str) -> Result<Camera, String> {
+    let index = match id.parse::<u32>() {
+        Ok(number) => CameraIndex::Index(number),
+        Err(_) if id.is_empty() => CameraIndex::Index(0),
+        Err(_) => CameraIndex::String(id.to_string()),
+    };
+    // Cameras disagree on which pixel formats they offer; ask for 640x480@30
+    // in each common one before settling for whatever the camera prefers.
+    let wanted = [FrameFormat::MJPEG, FrameFormat::YUYV, FrameFormat::NV12]
+        .map(|format| RequestedFormatType::Closest(CameraFormat::new(Resolution::new(WIDTH, HEIGHT), format, FPS)));
+    let mut last_error = String::new();
+    for request in wanted.into_iter().chain([RequestedFormatType::None]) {
+        match Camera::new(index.clone(), RequestedFormat::new::<RgbFormat>(request)) {
+            Ok(camera) => return Ok(camera),
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    Err(explain(format!("Could not open the camera: {last_error}")))
+}
+
+pub struct WebcamSource {
+    camera: Camera,
+    models: Models,
+    started: Instant,
+}
+
+impl WebcamSource {
+    pub fn open(app: &AppHandle, camera: &str) -> Result<Self, String> {
+        // Models first: a missing file should not flash the camera light.
+        let models = Models::load(&models_dir(app)?)?;
+        ensure_permission()?;
+        let mut camera = open_camera(camera)?;
+        camera.open_stream().map_err(|e| explain(format!("Could not start the camera: {e}")))?;
+        Ok(Self { camera, models, started: Instant::now() })
+    }
+}
+
+impl GazeSource for WebcamSource {
+    fn next(&mut self) -> Result<Reading, String> {
+        let buffer = self.camera.frame().map_err(|e| explain(format!("The camera stopped: {e}")))?;
+        let image = buffer.decode_image::<RgbFormat>().map_err(|e| format!("Could not decode a camera frame: {e}"))?;
+        let frame = Frame { rgb: image.as_raw(), width: image.width() as usize, height: image.height() as usize };
+        self.models.read(&frame, self.started.elapsed().as_secs_f64() * 1000.0)
+    }
+}
+
+impl Drop for WebcamSource {
+    fn drop(&mut self) {
+        let _ = self.camera.stop_stream();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scores_become_an_angle_between_the_steps() {
+        // All the weight on direction 45 is straight ahead: 45 x 4 - 180.
+        let mut scores = [-50.0f32; FACE_GAZE_BINS];
+        scores[45] = 10.0;
+        assert!(expected_angle(&scores).abs() < 1e-4);
+        // Shared equally with the next direction: halfway, 2 degrees.
+        scores[46] = 10.0;
+        assert!((expected_angle(&scores).to_degrees() - 2.0).abs() < 1e-3);
+    }
+
+    /// Binary PPM (P6, 8-bit): the one image format that needs no decoder.
+    fn read_ppm(path: &Path) -> (Vec<u8>, usize, usize) {
+        let bytes = std::fs::read(path).expect("test image");
+        let mut fields = Vec::new();
+        let mut position = 0;
+        while fields.len() < 4 {
+            while bytes[position].is_ascii_whitespace() {
+                position += 1;
+            }
+            let start = position;
+            while !bytes[position].is_ascii_whitespace() {
+                position += 1;
+            }
+            fields.push(String::from_utf8_lossy(&bytes[start..position]).to_string());
+        }
+        assert_eq!((fields[0].as_str(), fields[3].as_str()), ("P6", "255"), "need an 8-bit binary PPM");
+        (bytes[position + 1..].to_vec(), fields[1].parse().unwrap(), fields[2].parse().unwrap())
+    }
+
+    /// The eye readings must not depend on where the face crop happened to
+    /// be: the same frame, starting from crops shifted and resized by what a
+    /// head movement leaves behind. Same environment as `models_find_a_face`.
+    #[test]
+    #[ignore = "needs the ONNX models and a face image"]
+    fn readings_do_not_depend_on_the_crop() {
+        let models_dir = PathBuf::from(std::env::var_os(MODELS_ENV).expect(MODELS_ENV));
+        let image = PathBuf::from(std::env::var_os("BRAINOS_GAZE_TEST_IMAGE").expect("BRAINOS_GAZE_TEST_IMAGE"));
+        let (rgb, width, height) = read_ppm(&image);
+        let frame = Frame { rgb: &rgb, width, height };
+        let mut models = Models::load(&models_dir).unwrap();
+        for _ in 0..4 {
+            models.read(&frame, 0.0).unwrap();
+        }
+        let settled = models.roi.unwrap();
+
+        let mut seen: Vec<[f32; 8]> = Vec::new();
+        for (dx, dy, resize) in
+            [(0.0, 0.0, 1.0), (0.035, 0.0, 1.0), (-0.035, 0.0, 1.0), (0.0, 0.035, 1.0), (0.0, -0.035, 1.0), (0.0, 0.0, 1.07), (0.0, 0.0, 0.93), (0.03, -0.03, 1.05)]
+        {
+            // The head moved and the crop was left somewhere else; a few
+            // frames later the readings must be what they were.
+            models.roi = Some(Roi { cx: settled.cx + dx * settled.size, cy: settled.cy + dy * settled.size, size: settled.size * resize });
+            let mut last = None;
+            for _ in 0..4 {
+                last = Some(models.read(&frame, 0.0).unwrap());
+            }
+            let Some(Reading::Features(f)) = last else { panic!("lost the face") };
+            let row = [
+                (f.iris_l[0] + f.iris_r[0]) / 2.0,
+                (f.iris_l[1] + f.iris_r[1]) / 2.0,
+                (f.pupil_l[0] + f.pupil_r[0]) / 2.0,
+                (f.pupil_l[1] + f.pupil_r[1]) / 2.0,
+                f.gaze[0],
+                f.gaze[1],
+                f.yaw,
+                f.pitch,
+            ];
+            println!("crop {dx:+.3} {dy:+.3} x{resize:.2}: {row:.4?}");
+            seen.push(row);
+        }
+        let spread: Vec<f32> = (0..8)
+            .map(|i| seen.iter().map(|r| r[i]).fold(f32::MIN, f32::max) - seen.iter().map(|r| r[i]).fold(f32::MAX, f32::min))
+            .collect();
+        println!("spread iris x,y pupil x,y net x,y yaw pitch: {spread:.4?}");
+        // The whole screen is about 0.15 eye widths of iris travel sideways and
+        // 0.04 up and down: a crop must not move the reading by more than a
+        // few percent of that.
+        assert!(spread[0] < 0.006 && spread[2] < 0.006, "sideways readings move with the crop: {spread:?}");
+        assert!(spread[1] < 0.003 && spread[3] < 0.003, "vertical readings move with the crop: {spread:?}");
+    }
+
+    /// Proves the inference path without a camera. Needs the models and a
+    /// photo of a face looking at the camera:
+    ///
+    ///   BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
+    ///     cargo test -- --ignored models_find_a_face
+    #[test]
+    #[ignore = "needs the ONNX models and a face image"]
+    fn models_find_a_face() {
+        let models_dir = PathBuf::from(std::env::var_os(MODELS_ENV).expect(MODELS_ENV));
+        let image = PathBuf::from(std::env::var_os("BRAINOS_GAZE_TEST_IMAGE").expect("BRAINOS_GAZE_TEST_IMAGE"));
+        let (rgb, width, height) = read_ppm(&image);
+        let frame = Frame { rgb: &rgb, width, height };
+        let mut models = Models::load(&models_dir).unwrap();
+
+        // Once through the detector, then following the face.
+        let mut passes = Vec::new();
+        for pass in 0..4 {
+            let Reading::Features(features) = models.read(&frame, 0.0).unwrap() else {
+                panic!("no face found on pass {pass}");
+            };
+            println!("pass {pass}: {features:?}");
+            assert!(features.score > 0.9);
+            assert!(features.openness > 0.1 && features.openness < 0.6);
+            assert!(features.iris_l[0].abs() < 0.3 && features.iris_r[0].abs() < 0.3);
+            // Looking roughly at the camera, not off to one side.
+            assert!(features.face_gaze.iter().all(|angle| angle.to_degrees().abs() < 30.0));
+            passes.push(features);
+        }
+        let started = Instant::now();
+        for _ in 0..20 {
+            models.read(&frame, 0.0).unwrap();
+        }
+        println!("one frame takes {:.1} ms", started.elapsed().as_secs_f64() * 1000.0 / 20.0);
+        // A face that does not move must give the same numbers every frame:
+        // the crop has settled, so it adds no jitter of its own.
+        let settled = |f: &Features| [f.iris_l[0], f.iris_l[1], f.iris_r[0], f.iris_r[1], f.pupil_l[0], f.pupil_l[1]];
+        for (a, b) in settled(&passes[2]).iter().zip(settled(&passes[3])) {
+            assert!((a - b).abs() < 0.001, "a still face read {a} then {b}");
+        }
+
+        // A blank frame must lose the face, not hallucinate one.
+        let blank = vec![0u8; width * height * 3];
+        let empty = Frame { rgb: &blank, width, height };
+        assert!(matches!(models.read(&empty, 0.0).unwrap(), Reading::NoFace));
+        assert!(matches!(models.read(&empty, 0.0).unwrap(), Reading::NoFace));
+    }
+}

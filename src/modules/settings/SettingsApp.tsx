@@ -3,14 +3,17 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ChoiceRow, FocusButton, StepperRow, TextTarget, ToggleRow } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
 import { focusManager } from "../../core/focus/FocusManager";
+import { describeGaze } from "../../core/gaze/status";
+import type { GazeSource } from "../../core/gaze/types";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { inputEngine } from "../../core/input/InputEngine";
 import { COMPASS, MAX_FREQUENCY, MIN_FREQUENCY, frequencyProblems } from "../../core/stimulus/ssvep";
-import { system, type SystemInfo } from "../../core/system";
+import { system, type GazeCamera, type SystemInfo } from "../../core/system";
 import { useAgentStore } from "../../stores/agentStore";
 import { MAX_ZOOM, MIN_ZOOM, useSettings, type AgentBackend, type AnimationLevel, type ThemeName } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
 import { useTelemetry } from "../../stores/telemetryStore";
+import { GazeLiveView } from "./GazeLiveView";
 
 type SectionId = "appearance" | "sound" | "input" | "bci" | "eye" | "agent" | "developer";
 
@@ -253,6 +256,52 @@ function Bci() {
   );
 }
 
+/** The camera rows: which one, and what the tracker is doing with it. */
+function WebcamRows({ camera }: { camera: string }) {
+  const status = useTelemetry((s) => s.gaze);
+  const [cameras, setCameras] = useState<GazeCamera[]>([]);
+  const { patch } = useSettings.getState();
+
+  useEffect(() => {
+    void system.gazeListCameras().then(setCameras);
+  }, []);
+
+  const running = status.state === "tracking" || status.state === "no-face" || status.state === "uncalibrated";
+  // An empty setting means "the first camera".
+  const index = Math.max(0, cameras.findIndex((c) => c.id === camera));
+  const step = (by: number) => {
+    if (cameras.length === 0) return;
+    patch("eyeTracking", { camera: cameras[(index + by + cameras.length) % cameras.length].id });
+  };
+
+  return (
+    <>
+      <StepperRow
+        id="settings.eye.camera"
+        label="Camera"
+        description="Recalibrate after changing it"
+        value={cameras[index]?.name ?? "none"}
+        onDecrease={() => step(-1)}
+        onIncrease={() => step(1)}
+      />
+      <div className="row justify-between !py-3">
+        <span>
+          <span className="block text-[1.1rem] font-semibold text-text">Calibration</span>
+          <span className="block text-[0.92rem] text-muted">{describeGaze(status).detail}</span>
+        </span>
+        <FocusButton
+          id="settings.eye.calibrate"
+          label="Calibrate"
+          disabled={!running}
+          onSelect={() => useShell.setState({ calibrating: true })}
+          className="!min-h-[2.8rem]"
+        />
+      </div>
+      {running && <GazeLiveView />}
+    </>
+  );
+}
+
 function EyeTracking() {
   const eye = useSettings((s) => s.eyeTracking);
   const view = useSettings((s) => s.view);
@@ -266,28 +315,25 @@ function EyeTracking() {
         value={eye.enabled}
         onChange={(enabled) => patch("eyeTracking", { enabled })}
       />
+      <ChoiceRow<GazeSource>
+        id="settings.eye.source"
+        label="Source"
+        description="A webcam, a tracker in another program, or the pointer as a simulator"
+        value={eye.source}
+        options={[
+          { value: "webcam", label: "Webcam" },
+          { value: "external", label: "External" },
+          { value: "pointer", label: "Pointer" },
+        ]}
+        onChange={(source) => patch("eyeTracking", { source })}
+      />
+      {eye.source === "webcam" && <WebcamRows camera={eye.camera} />}
       <ToggleRow
-        id="settings.eye.pointer"
-        label="Simulate with the pointer"
-        description="Treat the mouse position as the gaze point"
-        value={eye.followPointer}
-        onChange={(followPointer) => patch("eyeTracking", { followPointer })}
-      />
-      <StepperRow
-        id="settings.eye.smoothing"
-        label="Smoothing"
-        description="Higher is steadier but slower to follow"
-        value={percent(eye.smoothing)}
-        onDecrease={() => patch("eyeTracking", { smoothing: clamp(eye.smoothing - 0.1, 0, 0.9) })}
-        onIncrease={() => patch("eyeTracking", { smoothing: clamp(eye.smoothing + 0.1, 0, 0.9) })}
-      />
-      <StepperRow
-        id="settings.eye.confidence"
-        label="Minimum confidence"
-        description="Samples below this are discarded"
-        value={percent(eye.minConfidence)}
-        onDecrease={() => patch("eyeTracking", { minConfidence: clamp(eye.minConfidence - 0.1, 0, 0.9) })}
-        onIncrease={() => patch("eyeTracking", { minConfidence: clamp(eye.minConfidence + 0.1, 0, 0.9) })}
+        id="settings.eye.point"
+        label="Show gaze point"
+        description="Draw a marker where BrainOS thinks you are looking"
+        value={eye.showPoint}
+        onChange={(showPoint) => patch("eyeTracking", { showPoint })}
       />
       <div className="mt-5 px-4 text-[1.02rem] font-semibold text-muted">Looking to select and scroll</div>
       <StepperRow

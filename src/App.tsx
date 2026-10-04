@@ -4,6 +4,7 @@ import { ContextActionBar } from "./components/shell/ContextActionBar";
 import { SelectionButton } from "./components/shell/SelectionButton";
 import { DemoConsole } from "./components/shell/DemoConsole";
 import { DevOverlay } from "./components/shell/DevOverlay";
+import { GazeCalibration } from "./components/shell/GazeCalibration";
 import { GazeIndicator } from "./components/shell/GazeIndicator";
 import { ModuleHost } from "./components/shell/ModuleHost";
 import { Notifications } from "./components/shell/Notifications";
@@ -27,6 +28,7 @@ export default function App() {
         <Notifications />
         <DemoConsole />
         <DevOverlay />
+        <GazeCalibration />
         <GazeIndicator />
       </div>
     </MotionConfig>
