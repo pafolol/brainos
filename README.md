@@ -477,7 +477,8 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
 - The on-screen keyboard is a prototype: the Keyboard module, and the key at
   the end of every text field, which opens it over the module. Its word
   prediction is Spanish only, and it has not been tried with a real eye
-  tracker. Files lists the real home folder
+  tracker: how it copes with an aim that is off (Aim, learning while
+  typing, large keys) is measured in a simulation, not with people. Files lists the real home folder
   in the desktop app (read-only) and sample data in the browser.
 - The Browser module shows pages in a read-only frame; sites that forbid
   framing need "Open in system browser".

@@ -1,12 +1,10 @@
 import { useCallback, useMemo, useReducer, useRef } from "react";
+import type { KeyPage } from "../core/keyboard/layout";
 import { applyPress, finishedWord, predict, startsSentence, wordToLearn, type KeyPress } from "../core/keyboard/text";
 import { useKeyboardWords } from "../stores/keyboardStore";
 
 /** Shift for the next letter, for every letter, or off. */
 export type ShiftMode = "off" | "once" | "lock";
-
-/** Which page of keys is showing. */
-export type KeyPage = "letters" | "symbols";
 
 const ACCENTED: Record<string, string> = { a: "á", e: "é", i: "í", o: "ó", u: "ú" };
 const LETTER = /^\p{L}$/u;

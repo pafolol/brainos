@@ -1,6 +1,6 @@
 import type { Direction } from "../input/commands";
 import { useFocusStore } from "./focusStore";
-import { contains, distanceToRect, findNext } from "./spatial";
+import { findNext, pickTarget } from "./spatial";
 import type { FocusTarget, FocusTargetOptions, GazePoint, Rect } from "./types";
 
 const STIMULUS_ATTRIBUTE = "data-stimulated";
@@ -221,30 +221,12 @@ export class FocusManager {
 
   /** The target under a viewport point, or the nearest one within `tolerance` px. */
   targetAt(x: number, y: number, tolerance = 0): string | null {
-    let nearest: string | null = null;
-    let nearestDistance = Infinity;
-    let inside: string | null = null;
-    let insideArea = Infinity;
+    const candidates = [];
     for (const target of this.targetsInScope()) {
       const rect = rectOf(target.element);
-      if (!rect) continue;
-      if (contains(rect, x, y)) {
-        // Targets can overlap (a small object in front of a large one); the
-        // smallest one under the point is the one being looked at.
-        const area = rect.width * rect.height;
-        if (area < insideArea) {
-          inside = target.id;
-          insideArea = area;
-        }
-        continue;
-      }
-      const distance = distanceToRect(rect, x, y);
-      if (distance <= tolerance && distance < nearestDistance) {
-        nearest = target.id;
-        nearestDistance = distance;
-      }
+      if (rect) candidates.push({ id: target.id, rect });
     }
-    return inside ?? nearest;
+    return pickTarget(candidates, x, y, tolerance);
   }
 
   setGaze(point: GazePoint | null, targetId: string | null): void {

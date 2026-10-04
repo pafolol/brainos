@@ -1,7 +1,7 @@
 import { Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FocusButton } from "../../components/ui/controls";
-import { GazeKeyboard } from "../../components/keyboard/GazeKeyboard";
+import { AimKey, GazeKeyboard, KeySizeKey } from "../../components/keyboard/GazeKeyboard";
 import { Focusable } from "../../core/focus/Focusable";
 import { useContextProvider } from "../../hooks/useContextActions";
 import { useGazeTyping } from "../../hooks/useGazeTyping";
@@ -107,12 +107,13 @@ export default function KeyboardApp() {
             />
           </div>
         </div>
+        <AimKey className="w-[10rem]" />
+        <KeySizeKey className="w-[11rem]" />
       </div>
 
       <GazeKeyboard
         typing={typing}
         extraKey={{
-          id: "keyboard.speak",
           label: (
             <>
               <Volume2 /> Speak

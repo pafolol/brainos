@@ -1063,21 +1063,27 @@ body {
   gap: 0.7rem;
 }
 
-.gk-words {
+/* Bands of keys, each an even grid. The sizes match BAND_REM in
+   core/keyboard/layout.ts, which the deviation simulation aims with. */
+.gk-band {
   display: grid;
-  flex: none;
-  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
   gap: 0.7rem;
+}
+
+.gk-band[data-role="words"] {
+  flex: none;
   height: 5.2rem;
 }
 
-.gk-grid {
-  display: grid;
+.gk-band[data-role="keys"] {
   flex: 1;
   min-height: 0;
-  grid-template-columns: repeat(11, 1fr);
-  grid-auto-rows: 1fr;
-  gap: 0.7rem;
+}
+
+.gk-band[data-role="controls"] {
+  flex: none;
+  height: 6rem;
 }
 
 .gk-key {
@@ -1103,6 +1109,21 @@ body {
 .gk-key[data-tone="word"] {
   font-size: 1.7rem;
   background: color-mix(in srgb, var(--sig-gaze) 7%, var(--ink-high));
+}
+
+/* Large keys: a group shows its five keys; open, each key is a tile. */
+.gk-key[data-tone="group"] {
+  font-size: 2.7rem;
+  background: color-mix(in srgb, var(--focus) 6%, var(--ink-high));
+}
+
+.gk-group {
+  display: flex;
+  gap: 1.1rem;
+}
+
+.gaze-keyboard[data-size="large"] .gk-key[data-tone="letter"] {
+  font-size: 4.4rem;
 }
 
 .gk-key[data-tone="action"] {
@@ -1208,4 +1229,50 @@ body {
   padding: calc(4.4rem + var(--action-top, 0rem)) calc(2rem + var(--action-side, 0rem))
     calc(2rem + var(--dev-dock, 0rem) + var(--action-dock, 0rem));
   background: color-mix(in srgb, var(--ink) 96%, transparent);
+}
+
+.gk-aim-amount {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Aim: a dot to stare at, over everything; nothing behind it answers. */
+.aim-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: color-mix(in srgb, var(--ink) 92%, transparent);
+}
+
+.aim-dot {
+  position: absolute;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: -0.7rem 0 0 -0.7rem;
+  border-radius: 50%;
+  background: var(--sig-gaze);
+  box-shadow: 0 0 0 0.5rem color-mix(in srgb, var(--sig-gaze) 25%, transparent);
+  animation: aim-pulse 1.2s ease-in-out infinite;
+}
+
+.aim-dot[data-done] {
+  animation: none;
+  background: var(--text);
+}
+
+@keyframes aim-pulse {
+  50% {
+    box-shadow: 0 0 0 1.4rem color-mix(in srgb, var(--sig-gaze) 0%, transparent);
+  }
+}
+
+.aim-text {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-size: 1.6rem;
+  color: var(--text);
 }

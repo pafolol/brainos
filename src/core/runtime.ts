@@ -10,6 +10,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useAgentStore, useSceneAgentStore } from "../stores/agentStore";
+import { aim } from "../stores/aimStore";
 import { useSceneStore } from "../stores/sceneStore";
 import { notify } from "../stores/notificationStore";
 import { useSettings } from "../stores/settingsStore";
@@ -126,6 +127,11 @@ export const intentEngine = new IntentEngine({
   targetExists: (id) => focusManager.has(id) && focusManager.get(id)?.scope === focusManager.scope,
   targetAt: (x, y) => focusManager.targetAt(x, y, gazeSnap()),
   setGaze: (point, targetId) => focusManager.setGaze(point, targetId),
+  // A pointer standing in for the eyes is never off: only real trackers are corrected.
+  adjust: (point) => {
+    const { keyboard, eyeTracking } = useSettings.getState();
+    return keyboard.learnAim && eyeTracking.source !== "pointer" ? aim.apply(point) : point;
+  },
   getInteraction: interactionFor,
 });
 
@@ -557,6 +563,13 @@ export function startBrainOS(): void {
     if (!changed) return;
     if (useAgentStore.getState().availability !== null) void agentController.connect();
     if (useSceneAgentStore.getState().availability !== null) void sceneAgentController.connect();
+  });
+  // The aim was learned for one tracker and one calibration.
+  useSettings.subscribe((state, previous) => {
+    if (state.eyeTracking.source !== previous.eyeTracking.source) aim.reset();
+  });
+  useTelemetry.subscribe((state, previous) => {
+    if (state.gaze.accuracy !== previous.gaze.accuracy) aim.reset();
   });
   useShell.subscribe((state, previous) => {
     if (state.activeModuleId !== previous.activeModuleId) {

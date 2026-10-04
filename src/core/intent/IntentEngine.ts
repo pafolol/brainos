@@ -23,6 +23,8 @@ export interface IntentEnvironment {
   /** Hit-tests a viewport point against the registered focus targets. */
   targetAt: (x: number, y: number) => string | null;
   setGaze: (point: GazePoint | null, targetId: string | null) => void;
+  /** Corrects a gaze point (viewport px) for how the user's aim is off; see `core/gaze/aim.ts`. */
+  adjust?: (point: { x: number; y: number }) => { x: number; y: number };
   /**
    * Classifies the interaction a target belongs to (navigation, action
    * slot, confirmation…), which selects the policy. Defaults to navigation.
@@ -117,8 +119,8 @@ export class IntentEngine {
       return;
     }
 
-    const rawX = signal.x * window.innerWidth;
-    const rawY = signal.y * window.innerHeight;
+    const point = { x: signal.x * window.innerWidth, y: signal.y * window.innerHeight };
+    const { x: rawX, y: rawY } = this.env.adjust?.(point) ?? point;
     // Exponential smoothing takes the jitter out of real trackers.
     const keep = this.smoothed ? Math.min(0.95, Math.max(0, config.gazeSmoothing)) : 0;
     const x = this.smoothed ? this.smoothed.x * keep + rawX * (1 - keep) : rawX;

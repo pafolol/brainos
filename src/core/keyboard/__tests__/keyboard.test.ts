@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DwellKey } from "../dwellKey";
+import { compactLayout, effectiveKeySize, largeLayout } from "../layout";
 import { acceptWord, applyPress, currentWord, finishedWord, predict, startsSentence, wordToLearn } from "../text";
 
 /** Feeds the key one frame every 16 ms and counts the presses. */
@@ -126,5 +127,35 @@ describe("predict", () => {
 
   it("offers the likeliest words between words", () => {
     expect(predict("tengo ", {}, 2, base)).toEqual(["de", "que"]);
+  });
+});
+
+describe("layout", () => {
+  it("fills every row of the compact keys to 11 columns", () => {
+    for (const page of ["letters", "symbols"] as const) {
+      for (const extra of [true, false]) {
+        const rows = compactLayout(page, extra).bands[1].rows;
+        for (const row of rows) expect(row.reduce((sum, key) => sum + (key.span ?? 1), 0)).toBe(11);
+      }
+    }
+  });
+
+  it("shows six large tiles, whether a group is open or not", () => {
+    for (const page of ["letters", "symbols"] as const) {
+      for (const open of [null, 0, 5]) {
+        const tiles = largeLayout(page, open, true).bands[1].rows.flat();
+        expect(tiles).toHaveLength(6);
+      }
+    }
+  });
+
+  it("picks large keys for an unmeasured or rough webcam on auto", () => {
+    expect(effectiveKeySize("auto", "webcam", null)).toBe("large");
+    expect(effectiveKeySize("auto", "webcam", 150)).toBe("large");
+    expect(effectiveKeySize("auto", "webcam", 40)).toBe("compact");
+    // Physical pixels: 100 on a 2x display is 50 CSS px.
+    expect(effectiveKeySize("auto", "webcam", 100, 2)).toBe("compact");
+    expect(effectiveKeySize("auto", "external", null)).toBe("compact");
+    expect(effectiveKeySize("large", "external", null)).toBe("large");
   });
 });

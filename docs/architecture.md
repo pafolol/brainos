@@ -213,6 +213,47 @@ suggestions, nothing learned, and marks left where they fall, for
 addresses, commands, paths and keys. Digits and the symbols those need
 (`@ # % & * - _ + = / :` and more) are on a second page, behind `123`.
 
+### When the eyes' aim is off
+
+An eye that turns (strabismus), a calibration made with the head somewhere
+else, or a tracker that has drifted all look the same to a keyboard: the
+gaze lands a fixed distance from where the user looks, on the key beside
+the one meant. Noise makes it worse at the edges. Three things deal with it:
+
+- **Aim** (a key in the keyboard's header). One stare at a dot for 2.5 s
+  measures the whole offset, however large, and every gaze sample is
+  corrected for it from then on (`src/core/gaze/aim.ts`, applied in the
+  Intent Engine through the runtime's `adjust`).
+- **Learning while typing.** A key pressed by the eyes and not followed by
+  Delete was meant, and the user was looking at its centre: where the gaze
+  rested while it filled, minus that centre, is the remaining error, and a
+  third of it is corrected. This keeps the aim tuned as the head settles,
+  but it only sees errors smaller than a key, so a large offset needs Aim
+  first. It is off for the pointer simulator, and forgotten when the gaze
+  source changes or a new calibration is made.
+- **Large keys** (`keyboard.size`, "Bigger keys" in the header): six big
+  groups of five, alphabetical; a letter is two looks, its group and then
+  the letter. On "auto" they are used for the webcam unless its calibration
+  is within 60 px.
+
+`src/core/keyboard/__tests__/deviation.test.ts` simulates typing a phrase
+with a constant offset and a slow wander through the same smoothing,
+hit-test and dwell as the app, on the keys where the page puts them
+(`placeKeys`, checked against the page to the pixel). Characters right, at
+1920x1080 with a 40 px wander:
+
+| Offset | Compact | Compact, learning | Large, learning | After Aim, compact | After Aim, large |
+|---|---|---|---|---|---|
+| 0 px | 100% | 100% | 100% | 99% | 100% |
+| 100 px | 67% | 96% | 100% | 99% | 100% |
+| 150 px | 23% | 90% | 100% | 99% | 100% |
+| 250 px | 4% | 39% | 91% | 99% | 100% |
+
+A letter takes about 1.4 s with compact keys and 2.1 s with large ones, at
+the default 1 s on a key. With a heavier wander (70 px) compact keys stay
+near 90% even after Aim, and large keys near 98%: the wander, unlike the
+offset, cannot be corrected, only outsized.
+
 ## 4. Context and contextual actions
 
 Modules publish providers; the shell contains no module-specific actions:

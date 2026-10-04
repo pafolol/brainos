@@ -7,7 +7,7 @@ import { useFocusStore } from "../../core/focus/focusStore";
 import { pushBackHandler } from "../../core/shell/shell";
 import { useContextProvider } from "../../hooks/useContextActions";
 import { useGazeTyping } from "../../hooks/useGazeTyping";
-import { GazeKeyboard, GazeKey } from "./GazeKeyboard";
+import { AimKey, GazeKeyboard, GazeKey, KeySizeKey } from "./GazeKeyboard";
 
 /** The sheet takes over focus, so only its keys answer to the eyes. */
 const SCOPE = "overlay:keyboard";
@@ -109,6 +109,8 @@ export function KeyboardSheet({
               <span className="caret" />
             </div>
           </Focusable>
+          <AimKey className="w-[9rem]" />
+          <KeySizeKey className="w-[10rem]" />
           <GazeKey
             id="keyboard.sheet.done"
             label="Done"
@@ -125,7 +127,6 @@ export function KeyboardSheet({
           extraKey={
             canSubmit
               ? {
-                  id: "keyboard.sheet.submit",
                   label: (
                     <>
                       <CornerDownLeft /> {submitLabel}
