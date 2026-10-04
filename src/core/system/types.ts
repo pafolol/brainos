@@ -127,6 +127,16 @@ export interface SystemBridge {
   openFile(path: string): Promise<boolean>;
   openUrl(url: string): Promise<boolean>;
   listDirectory(path?: string): Promise<DirectoryListing>;
+  // ---- notes; addressed by file name, confined to the notes folder ----
+  /** Absolute path of the notes folder, or "" where there is no disk (a browser). */
+  notesDir(): Promise<string>;
+  /** File names of the notes, e.g. `note-1.board.json`. */
+  listNotes(): Promise<string[]>;
+  /** The file's text, or null when it is not there or cannot be read. */
+  readNote(name: string): Promise<string | null>;
+  /** Resolves to whether it was written. */
+  writeNote(name: string, content: string): Promise<boolean>;
+  deleteNote(name: string): Promise<boolean>;
   /**
    * Starts a long-running helper program (e.g. a coding-agent server) that
    * lives as long as BrainOS does. Resolves to whether it was started; the

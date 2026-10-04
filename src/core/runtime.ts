@@ -37,6 +37,7 @@ import { IntentEngine } from "./intent/IntentEngine";
 import { KeyboardPolicy } from "./intent/policies";
 import type { Interaction } from "./intent/types";
 import { moduleRegistry } from "./modules/registry";
+import { NotesStore } from "./notes/NotesStore";
 import { BLENDER_MCP_PORT, BlenderBridge } from "./scene/BlenderBridge";
 import { MockSceneBridge } from "./scene/MockSceneBridge";
 import { SceneController } from "./scene/SceneController";
@@ -189,6 +190,9 @@ export const sceneController = new SceneController({
   setView: (patch) => useSceneStore.setState(patch),
   report: reportProblem,
 });
+
+/** The notes on disk; the Notes module's only way to them. */
+export const notesStore = new NotesStore(system, reportProblem);
 
 /**
  * Samples animation frames for a while and reports how smooth they were.

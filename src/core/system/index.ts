@@ -37,6 +37,11 @@ async function succeeded(command: string, args: Record<string, unknown>): Promis
   }
 }
 
+/** What every note file is called: `<name>.board.json`. */
+export const NOTE_SUFFIX = ".board.json";
+/** Browser preview: notes live in localStorage under this prefix. */
+const WEB_NOTE_PREFIX = "brainos.note.";
+
 const GAZE_OFF: GazeStatus = { state: "off", camera: null, fps: 0, error: null, accuracy: null };
 const GAZE_UNAVAILABLE: GazeStatus = { state: "unavailable", camera: null, fps: 0, error: null, accuracy: null };
 
@@ -75,6 +80,16 @@ const tauriSystem: SystemBridge = {
       return mockDirectory();
     }
   },
+  notesDir: () => native<string>("notes_dir", undefined, ""),
+  listNotes: async () => {
+    const dir = await native<string>("notes_dir", undefined, "");
+    if (!dir) return [];
+    const listing = await native<DirectoryListing | null>("list_dir", { path: dir }, null);
+    return (listing?.entries ?? []).filter((entry) => !entry.isDir && entry.name.endsWith(NOTE_SUFFIX)).map((entry) => entry.name);
+  },
+  readNote: (name) => native<string | null>("notes_read", { name }, null),
+  writeNote: (name, content) => succeeded("notes_write", { name, content }),
+  deleteNote: (name) => succeeded("notes_delete", { name }),
   startService: (id, program, args) => succeeded("service_start", { id, program, args }),
   stopService: async (id) => {
     await succeeded("service_stop", { id });
@@ -174,6 +189,25 @@ const webSystem: SystemBridge = {
     return true;
   },
   listDirectory: async (path) => mockDirectory(path),
+  notesDir: async () => "",
+  listNotes: async () =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(WEB_NOTE_PREFIX))
+      .map((key) => key.slice(WEB_NOTE_PREFIX.length))
+      .sort(),
+  readNote: async (name) => localStorage.getItem(WEB_NOTE_PREFIX + name),
+  writeNote: async (name, content) => {
+    try {
+      localStorage.setItem(WEB_NOTE_PREFIX + name, content);
+      return true;
+    } catch {
+      return false; // storage is full or switched off
+    }
+  },
+  deleteNote: async (name) => {
+    localStorage.removeItem(WEB_NOTE_PREFIX + name);
+    return true;
+  },
   // A browser cannot spawn processes; the agent server must already be running.
   startService: async () => false,
   stopService: async () => undefined,
