@@ -282,8 +282,8 @@ pub mod tests {
     use super::super::calibration::tests::{eye_for, grid, noise};
     use super::*;
 
-    /// The Intent Engine's default `minConfidence`.
-    const MIN_CONFIDENCE: f32 = 0.7;
+    /// The Intent Engine's confidence floor (`GAZE_MIN_CONFIDENCE` in runtime.ts).
+    const MIN_CONFIDENCE: f32 = 0.5;
     const SCREEN: Viewport = Viewport { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 };
 
     pub fn looking_at(screen: [f64; 2], openness: f32) -> Features {

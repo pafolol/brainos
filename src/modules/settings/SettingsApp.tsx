@@ -323,22 +323,6 @@ function EyeTracking() {
         value={eye.showPoint}
         onChange={(showPoint) => patch("eyeTracking", { showPoint })}
       />
-      <StepperRow
-        id="settings.eye.smoothing"
-        label="Smoothing"
-        description="Higher is steadier but slower to follow"
-        value={percent(eye.smoothing)}
-        onDecrease={() => patch("eyeTracking", { smoothing: clamp(eye.smoothing - 0.1, 0, 0.9) })}
-        onIncrease={() => patch("eyeTracking", { smoothing: clamp(eye.smoothing + 0.1, 0, 0.9) })}
-      />
-      <StepperRow
-        id="settings.eye.confidence"
-        label="Minimum confidence"
-        description="Samples below this are discarded"
-        value={percent(eye.minConfidence)}
-        onDecrease={() => patch("eyeTracking", { minConfidence: clamp(eye.minConfidence - 0.1, 0, 0.9) })}
-        onIncrease={() => patch("eyeTracking", { minConfidence: clamp(eye.minConfidence + 0.1, 0, 0.9) })}
-      />
     </>
   );
 }

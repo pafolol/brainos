@@ -30,9 +30,6 @@ export interface Settings {
     followPointer: boolean;
     /** Draw the gaze point on screen (developer mode shows it regardless). */
     showPoint: boolean;
-    /** 0 = raw, towards 1 = heavier smoothing. */
-    smoothing: number;
-    minConfidence: number;
   };
   stimulus: StimulusConfig;
   agent: {
@@ -58,7 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: { muted: false, volume: 0.5 },
   inputs: { keyboard: true, mouse: true, controller: true, external: true },
   bci: { enabled: true, threshold: 0.6, requireGaze: false },
-  eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, showPoint: false, smoothing: 0.7, minConfidence: 0.7 },
+  eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, showPoint: false },
   stimulus: { enabled: false, intervalMs: 320, durationMs: 120, sequence: "random", targets: "all" },
   agent: {
     backend: "opencode",
@@ -96,17 +93,8 @@ export const useSettings = create<SettingsStore>()(
     {
       name: "brainos.settings",
       version: 2,
-      // Version 1's defaults let a shaky webcam point through almost raw;
-      // anyone still on them gets the steadier ones, a chosen value stays.
-      migrate: (persisted, version) => {
-        const saved = persisted as Partial<Settings>;
-        const eye = saved?.eyeTracking;
-        if (version < 2 && eye) {
-          if (eye.smoothing === 0.5) eye.smoothing = 0.7;
-          if (eye.minConfidence === 0.3) eye.minConfidence = 0.7;
-        }
-        return saved;
-      },
+      // Nothing to convert; without this an older save would be thrown away.
+      migrate: (persisted) => persisted as Partial<Settings>,
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<Settings>;
         return {

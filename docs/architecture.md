@@ -291,9 +291,10 @@ crops agree to 0.0002 eye widths.
 **Steadiness.** The fixation filter is sized from the shake measured at
 calibration: a One Euro filter whose resting cutoff goes down to 0.15 Hz for
 a shaky point, and a jump to a new fixation only when the median of the last
-seven predictions is three shakes away. The Intent Engine then applies the
-user's Smoothing setting (default 70%) and drops samples under their Minimum
-confidence (default 70%, which leaves out frames with the lids part closed).
+seven predictions is three shakes away. Frames with the lids part closed are not used. The Intent Engine
+then applies a fixed exponential smoothing (0.8) and drops samples under a
+fixed confidence (0.5); neither is a setting, because the right values follow
+from the tracker's measured noise, not from taste.
 
 **Confidence.** The face score, multiplied by how open the eyes are compared
 with this user's own open eye (a fixed threshold fails across lid shapes). A
@@ -355,12 +356,11 @@ single-frame outliers and fixation jitter. The fit measures how far the
 prediction shakes while the eye rests on a dot, and the pipeline sizes a
 fixation filter from it: a One Euro filter with a cutoff low enough to bring
 that shake down to a few pixels, plus a jump rule: when the median of the
-last five predictions is more than 2.5 shakes from the smoothed point, the
-eyes have moved, and the filter restarts there instead of gliding over. The Intent Engine then applies its exponential
-smoothing, which is the user's "Smoothing" setting and applies to every
-source alike. At the default setting of 50% the second layer adds about one frame of lag
-at 30 fps. Raising the setting trades
-responsiveness for steadiness; it never needs to fight jitter on its own.
+last seven predictions is more than three shakes from the smoothed point, the
+eyes have moved, and the filter restarts there instead of gliding over. The
+Intent Engine then applies a fixed exponential smoothing to every source
+alike, about 150 ms of lag at 30 fps; it never needs to fight jitter on its
+own.
 
 **Screen → viewport** (`mapping.rs`). Calibration targets and predictions
 are physical screen pixels in desktop coordinates; the viewport is the

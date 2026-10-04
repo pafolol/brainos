@@ -3,7 +3,7 @@
 //! Two stages: an outlier gate that swallows single-frame glitches, then a
 //! One Euro filter, which smooths hard while the eye is still and barely at
 //! all while it moves. The Intent Engine applies its own exponential
-//! smoothing afterwards (the user's "Smoothing" setting), so this layer stays
+//! smoothing afterwards (a fixed amount, for every tracker), so this layer stays
 //! light: its job is jitter, not steadiness.
 
 use std::f64::consts::TAU;

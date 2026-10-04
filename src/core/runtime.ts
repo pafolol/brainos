@@ -47,6 +47,20 @@ import { DEFAULT_SOCKET_PORT } from "./websocket/transport";
  * tracker knows how accurate its calibration is and reaches that far; other
  * sources keep the default.
  */
+/**
+ * How much of the previous gaze point each new sample keeps: about 150 ms of
+ * lag at camera rate, which takes out what shake the tracker's own fixation
+ * filter leaves. Fixed, not a setting: the right value follows from the
+ * tracker's noise, which the calibration measures, not from taste.
+ */
+const GAZE_SMOOTHING = 0.8;
+/**
+ * Samples a tracker is less sure of than this are dropped. The webcam
+ * tracker reports blinks and part-closed lids at 0.1 or less and everything
+ * usable above 0.6, so the exact value matters little.
+ */
+const GAZE_MIN_CONFIDENCE = 0.5;
+
 function gazeSnap(): number {
   if (useSettings.getState().eyeTracking.source !== "webcam") return DEFAULT_SNAP_PX;
   return snapRadius(useTelemetry.getState().gaze.accuracy, window.devicePixelRatio);
@@ -92,8 +106,8 @@ export const intentEngine = new IntentEngine({
       p300Threshold: bci.threshold,
       requireGazeAgreement: bci.requireGaze,
       gazeEnabled: eyeTracking.enabled,
-      gazeSmoothing: eyeTracking.smoothing,
-      gazeMinConfidence: eyeTracking.minConfidence,
+      gazeSmoothing: GAZE_SMOOTHING,
+      gazeMinConfidence: GAZE_MIN_CONFIDENCE,
     };
   },
   getFocusedId: () => focusManager.focusedId,
