@@ -1,5 +1,5 @@
 import { ArrowBigUp, ArrowBigUpDash, ArrowLeft, Crosshair, Delete, Pause, Play } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFocusable } from "../../core/focus/Focusable";
 import { useFocusStore } from "../../core/focus/focusStore";
@@ -241,7 +241,7 @@ export function GazeKeyboard({ typing, extraKey }: GazeKeyboardProps) {
   };
 
   const render = (spec: KeySpec): ReactNode => {
-    const common = { key: spec.id, id: spec.id, span: spec.span, onText: type, dwell, onPressed: pressed(spec) };
+    const common = { id: spec.id, span: spec.span, onText: type, dwell, onPressed: pressed(spec) };
     switch (spec.kind) {
       case "text": {
         const value = spec.value ?? "";
@@ -392,7 +392,9 @@ export function GazeKeyboard({ typing, extraKey }: GazeKeyboardProps) {
           data-role={band.role}
           style={{ gridTemplateColumns: `repeat(${band.columns}, minmax(0, 1fr))` }}
         >
-          {band.rows.flat().map(render)}
+          {band.rows.flat().map((spec) => (
+            <Fragment key={spec.id}>{render(spec)}</Fragment>
+          ))}
         </div>
       ))}
     </div>
