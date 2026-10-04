@@ -191,8 +191,8 @@ through the `IntentPolicy` for the kind of thing it points at:
 `ContextMenuPolicy` for action slots (`ACTIVATE`, so the entity stays
 selected), `ConfirmationPolicy` when confirming something destructive (needs
 a stronger signal), `NavigationPolicy` for a detection that names some other
-target directly (`FOCUS` then `SELECT`), `KeyboardPolicy` for a future
-on-screen keyboard. Replace any of them with `intentEngine.setPolicy(policy, mode)`;
+target directly (`FOCUS` then `SELECT`), `KeyboardPolicy` for the keys of
+the on-screen keyboard (`TEXT`). Replace any of them with `intentEngine.setPolicy(policy, mode)`;
 nothing downstream changes.
 
 ### Contextual actions
@@ -474,8 +474,10 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
   and the socket protocol are in place and tested with simulated detections,
   but how well a real decoder separates the four frequencies on a given
   display and headset is untested.
-- There is no on-screen keyboard yet; tasks are given
-  by suggestion, by pointing at an element, or by typing. Files lists the real home folder
+- The on-screen keyboard (the Keyboard module) is a prototype: it is not yet
+  offered in Code, 3D or the other modules' text fields, where tasks are given
+  by suggestion, by pointing at an element, or by typing. Its word prediction
+  is Spanish only. Files lists the real home folder
   in the desktop app (read-only) and sample data in the browser.
 - The Browser module shows pages in a read-only frame; sites that forbid
   framing need "Open in system browser".

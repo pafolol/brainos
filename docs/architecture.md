@@ -76,7 +76,7 @@ A detection is classified by what its target is, and that picks the policy:
 | `navigation` | anything that is not an action slot | `NavigationPolicy` | `FOCUS` then `SELECT`; optional gaze agreement. BrainOS only flickers the slots, so this is reached by simulators and by decoders that name a target directly. A frequency that matches no slot is refused here |
 | `context-menu` | an action slot | `ContextMenuPolicy` | `ACTIVATE slot`, focus untouched |
 | `confirmation` | an action slot while confirming something destructive | `ConfirmationPolicy` | as above, but needs ≥ 80% confidence |
-| `keyboard` | a key target (`key:<text>`) | `KeyboardPolicy` | `TEXT`; for an on-screen keyboard, which does not exist yet |
+| `keyboard` | a key target (`key:<text>`) | `KeyboardPolicy` | `TEXT`, typed by the on-screen keyboard (below) |
 
 `intentEngine.setPolicy(policy, mode)` replaces any of them. The **hybrid
 gaze + SSVEP** model is not a separate policy: it is the combination of the
@@ -160,6 +160,39 @@ hovered when a pointer stands in for the eyes), never from a device.
 The Code preview uses four of them: scroll up, scroll down, zoom in, zoom
 out. BrainOS scrolls and zooms the page itself, and re-measures the element
 targets as it moves.
+
+### Typing with the eyes: the on-screen keyboard
+
+The Keyboard module (`src/modules/keyboard`) is a page of text above a
+keyboard made to be typed by looking (`src/components/keyboard/GazeKeyboard.tsx`).
+Each key is a dwell, like the controls above, with three differences
+(`src/core/keyboard/dwellKey.ts`):
+
+- **It presses once.** When the wait is complete the key types and is then
+  spent until attention leaves it. A long stare never types twice; a double
+  letter takes looking away and back.
+- **Its own timings.** 1 s on a key by default, adjustable from 0.4 to 2.5 s
+  on the page itself ("Time on a key"); a look away of up to 0.3 s (a blink,
+  a sample on the next key) keeps the wait.
+- **Pause.** While paused only the Pause key answers to a stare, so the user
+  can read what they wrote, or rest, without typing.
+
+The layout is 11 columns and four rows, so keys stay large enough for a
+webcam tracker's error, with Spanish letters (ñ, an accent key for the next
+vowel) and a row of four predicted words above it. Prediction
+(`src/core/keyboard/text.ts`) completes the word being typed without regard
+to accents or case, puts the words the user has typed before the built-in
+list, and remembers them across restarts (`src/stores/keyboardStore.ts`).
+A mark after an accepted word goes against it ("hola, "), and a sentence
+starts with a capital on its own.
+
+Keys are controls: looking at them never changes the entity. Keys that type
+text have the ids `key:<text>` (`key: ` for space, `key:` for delete), so
+an SSVEP decoder that names one goes through `KeyboardPolicy` and becomes a
+`TEXT` command; every key, and the page, accept `TEXT` while focused, so a
+physical keyboard and a paste type into the same text with the same rules.
+The page's contextual actions are Speak (read aloud, Spanish voice), Copy
+and Clear.
 
 ## 4. Context and contextual actions
 

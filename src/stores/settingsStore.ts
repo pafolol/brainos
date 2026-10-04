@@ -52,6 +52,13 @@ export interface Settings {
     /** Zoom a page opens at, as a ratio (1 = 100%). */
     defaultZoom: number;
   };
+  /** The on-screen keyboard, typed with the eyes. */
+  keyboard: {
+    /** How long the eyes must rest on a key to press it, in ms. */
+    dwellMs: number;
+    /** How long they may slip off it without losing the wait, in ms. */
+    toleranceMs: number;
+  };
   agent: {
     /** Which coding agent the Code module drives. */
     backend: AgentBackend;
@@ -95,6 +102,7 @@ export const DEFAULT_SETTINGS: Settings = {
   eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, showPoint: false, recentreOnReturn: true },
   stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
   view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, defaultZoom: MIN_ZOOM },
+  keyboard: { dwellMs: 1000, toleranceMs: 300 },
   agent: {
     backend: "opencode",
     model: DEFAULT_AGENT_MODEL,
@@ -107,7 +115,7 @@ export const DEFAULT_SETTINGS: Settings = {
   developerMode: false,
 };
 
-type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view" | "suggestions";
+type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view" | "keyboard" | "suggestions";
 
 interface SettingsStore extends Settings {
   set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode" | "pinned">>) => void;
@@ -161,6 +169,7 @@ export const useSettings = create<SettingsStore>()(
           stimulus: { ...current.stimulus, ...saved.stimulus, enabled: false },
           agent: { ...current.agent, ...saved.agent },
           view: { ...current.view, ...saved.view },
+          keyboard: { ...current.keyboard, ...saved.keyboard },
           suggestions: { ...current.suggestions, ...saved.suggestions },
         };
       },

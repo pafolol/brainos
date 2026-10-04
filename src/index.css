@@ -1050,3 +1050,125 @@ body {
 .head-indicator[data-lost] .head-indicator-box {
   border-color: var(--line-strong);
 }
+
+/* ---------------------------------------------------------------------------
+   On-screen keyboard, typed with the eyes. A key fills from the bottom while
+   the eyes rest on it and flashes when the fill completes and it types.
+--------------------------------------------------------------------------- */
+.gaze-keyboard {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.gk-words {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.7rem;
+  height: 5.2rem;
+}
+
+.gk-grid {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: repeat(11, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 0.7rem;
+}
+
+.gk-key {
+  --dwell: 0;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 1.1rem;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-high);
+  color: var(--text);
+  font-size: 2.3rem;
+  font-weight: 600;
+  transition:
+    outline-color 180ms ease,
+    transform 220ms var(--ease-spring),
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.gk-key[data-tone="word"] {
+  font-size: 1.7rem;
+  background: color-mix(in srgb, var(--sig-gaze) 7%, var(--ink-high));
+}
+
+.gk-key[data-tone="action"] {
+  font-size: 1.25rem;
+  color: var(--muted);
+}
+
+.gk-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 100%;
+  padding: 0 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gk-label svg {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+}
+
+/* The wait: fills from the bottom as the eyes rest on the key. */
+.gk-fill {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--sig-gaze) 34%, transparent);
+  transform: scaleY(var(--dwell));
+  transform-origin: bottom;
+  pointer-events: none;
+}
+
+.gk-key[data-gazed="true"],
+.gk-key[data-hovered="true"] {
+  border-color: color-mix(in srgb, var(--sig-gaze) 70%, transparent);
+}
+
+/* The fill shows the gaze; the outline would only double it. */
+.gk-key[data-gazed="true"] {
+  outline-color: transparent;
+}
+
+.gk-key[data-focused="true"] {
+  border-color: color-mix(in srgb, var(--focus) 80%, white);
+  box-shadow: 0 0 0 0.12rem var(--focus);
+}
+
+.gk-key[data-active="true"] {
+  color: var(--ink);
+  background: var(--sig-gaze);
+}
+
+.gk-key[data-pressed] {
+  transform: scale(0.95);
+  background: color-mix(in srgb, var(--sig-gaze) 55%, var(--ink-high));
+  transition-duration: 60ms;
+}
+
+.gk-key[data-disabled="true"] {
+  opacity: 0.25;
+}
+
+/* Paused: the eyes type nothing until they rest on Resume. */
+.gaze-keyboard[data-paused] .gk-key:not([data-focus-id="keyboard.pause"]) {
+  opacity: 0.35;
+}
