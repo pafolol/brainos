@@ -68,3 +68,56 @@ export function parseLinks(json: string): PageLink[] {
   });
   return links;
 }
+
+type Box = PageLink["rect"];
+
+/** Links to one place this close together (px) are one thing: a thumbnail and its title. */
+const GROUP_GAP = 24;
+
+/** Edge-to-edge distance between two boxes; 0 when they touch or overlap. */
+function gap(a: Box, b: Box): number {
+  const dx = Math.max(0, a.left - (b.left + b.width), b.left - (a.left + a.width));
+  const dy = Math.max(0, a.top - (b.top + b.height), b.top - (a.top + a.height));
+  return Math.hypot(dx, dy);
+}
+
+/** The smallest box holding all of `boxes`. */
+function union(boxes: Box[]): Box {
+  const left = Math.min(...boxes.map((box) => box.left));
+  const top = Math.min(...boxes.map((box) => box.top));
+  const right = Math.max(...boxes.map((box) => box.left + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.top + box.height));
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+/** Sorts `items` into sets joined, directly or through others, by `joined`. Sets keep the order of their first member. */
+function join<T>(items: T[], joined: (a: T, b: T) => boolean): T[][] {
+  let sets: T[][] = [];
+  for (const item of items) {
+    const mine = sets.filter((set) => set.some((other) => joined(item, other)));
+    if (!mine.length) {
+      sets.push([item]);
+      continue;
+    }
+    const rest = mine.slice(1);
+    mine[0].push(...rest.flat(), item);
+    sets = sets.filter((set) => !rest.includes(set));
+  }
+  return sets;
+}
+
+const area = (box: Box) => box.width * box.height;
+
+/**
+ * Makes one link of links that lead to the same place and sit together (a
+ * video's thumbnail and its title). The largest is the one pressed. The
+ * address is compared whole: a table of contents is many places on one page.
+ */
+export function groupLinks(links: PageLink[]): PageLink[] {
+  return join(links, (a, b) => a.href !== "" && a.href === b.href && gap(a.rect, b.rect) <= GROUP_GAP).map((set) => {
+    if (set.length === 1) return set[0];
+    const pressed = set.reduce((best, link) => (area(link.rect) > area(best.rect) ? link : best));
+    const text = set.reduce((best, link) => (link.text.length > best.length ? link.text : best), "");
+    return { ...pressed, text, rect: union(set.map((link) => link.rect)) };
+  });
+}
