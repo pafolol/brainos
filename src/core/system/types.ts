@@ -146,7 +146,8 @@ export interface SystemBridge {
   appsList(): Promise<StoredApp[]>;
   /** The app's bundle, or `null` when it cannot be read. */
   appsRead(id: string): Promise<string | null>;
-  appsRemove(id: string): Promise<void>;
+  /** Resolves to whether the app was removed. */
+  appsRemove(id: string): Promise<boolean>;
 
   // ---- suggestions; the key stays in the OS keychain, never in the webview ----
   /** Resolves to an error message, or `null` once the key is stored. */

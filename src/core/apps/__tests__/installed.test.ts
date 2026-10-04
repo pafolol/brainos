@@ -20,7 +20,7 @@ function host() {
       appsSave: async (stored, bundle) => (disk.set(stored.manifest.id, { app: stored, bundle }), true),
       appsList: async () => [...disk.values()].map((entry) => entry.app),
       appsRead: async (id) => disk.get(id)?.bundle ?? null,
-      appsRemove: async (id) => void disk.delete(id),
+      appsRemove: async (id) => disk.delete(id),
     },
     sdkFor: (id) => ({ marker: `sdk for ${id}` }),
     report: (title, detail) => reports.push(`${title}: ${detail}`),
@@ -72,6 +72,18 @@ describe("installed apps", () => {
     expect(moduleRegistry.get("epsilon")).toBeUndefined();
     expect(disk.has("epsilon")).toBe(false);
     expect(installer.list()).toEqual([]);
+  });
+
+  it("keeps the app running and listed when its files cannot be removed", async () => {
+    const { value, disk } = host();
+    const installer = createInstaller(value);
+    await installer.install(app("omicron"), GOOD);
+    const before = installer.list();
+    value.store.appsRemove = async () => false;
+    await expect(installer.remove("omicron")).rejects.toThrow("could not be removed");
+    expect(moduleRegistry.get("omicron")).toBeDefined();
+    expect(installer.list()).toBe(before);
+    expect(disk.has("omicron")).toBe(true);
   });
 
   describe("built-in modules", () => {

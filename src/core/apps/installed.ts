@@ -31,8 +31,22 @@ export type Installer = ReturnType<typeof createInstaller>;
 /** Installed apps come after the built-in ones on the home screen. */
 const ORDER = 500;
 
-const importBundle = (code: string): Promise<{ default?: unknown }> =>
-  import(/* @vite-ignore */ `data:text/javascript;charset=utf-8,${encodeURIComponent(code)}`);
+/**
+ * A webview imports from a blob URL, which stays the size of the bundle; a
+ * `data:` URL is percent-encoded and can reach 15 MB. Node cannot import a
+ * `blob:` URL, so the tests and any DOM-less host use the `data:` one.
+ */
+async function importBundle(code: string): Promise<{ default?: unknown }> {
+  if (typeof document === "undefined") {
+    return import(/* @vite-ignore */ `data:text/javascript;charset=utf-8,${encodeURIComponent(code)}`);
+  }
+  const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+  try {
+    return await import(/* @vite-ignore */ url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -109,8 +123,9 @@ export function createInstaller(host: AppHost) {
     },
 
     async remove(id: string): Promise<void> {
+      // The files go first: an app that could not be deleted stays running and listed, as it will at next start.
+      if (!(await host.store.appsRemove(id))) throw new Error("The app could not be removed");
       if (mine.delete(id)) moduleRegistry.unregister(id);
-      await host.store.appsRemove(id);
       apps = apps.filter((item) => item.manifest.id !== id);
       for (const listener of listeners) listener();
     },

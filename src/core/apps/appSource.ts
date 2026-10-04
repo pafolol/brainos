@@ -132,6 +132,18 @@ export async function fetchBundle(repo: string, sha: string, entry: string): Pro
   return new TextDecoder().decode(bytes);
 }
 
+/** The body as an object; anything else is reported as `unreadable`, never as a raw parse error. */
+async function readObject(response: Response, unreadable: string): Promise<Record<string, unknown>> {
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error(unreadable);
+  }
+  if (typeof body !== "object" || body === null) throw new Error(unreadable);
+  return body as Record<string, unknown>;
+}
+
 /** The apps BrainOS backs. A missing index is an empty one, not an error. */
 export async function fetchBacked(): Promise<BackedApp[]> {
   let response: Response;
@@ -141,7 +153,7 @@ export async function fetchBacked(): Promise<BackedApp[]> {
     if (error instanceof Error && error.message.endsWith("was not found")) return [];
     throw error;
   }
-  const body = (await response.json()) as { apps?: unknown };
+  const body = await readObject(response, "The official app list is not valid JSON");
   return (Array.isArray(body.apps) ? body.apps : []).flatMap((entry) => {
     const e = (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>;
     const repo = typeof e.repo === "string" ? parseRepo(e.repo) : null;
@@ -164,7 +176,9 @@ export async function searchCommunity(refresh = false): Promise<CommunityRepo[]>
     `https://api.github.com/search/repositories?q=topic:${COMMUNITY_TOPIC}&sort=stars&per_page=50`,
     "The community app search",
   );
-  const body = (await response.json()) as { items?: { full_name: string; description: string | null; stargazers_count: number }[] };
+  const body = (await readObject(response, "GitHub's search answer could not be read")) as {
+    items?: { full_name: string; description: string | null; stargazers_count: number }[];
+  };
   community = (body.items ?? []).map((item) => ({
     repo: item.full_name,
     description: item.description ?? "",

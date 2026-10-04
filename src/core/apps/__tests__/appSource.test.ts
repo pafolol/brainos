@@ -96,3 +96,13 @@ describe("fetching", () => {
 it("an icon becomes an image address, not markup", () => {
   expect(iconSrc('<svg onload="x()"/>')).toBe("data:image/svg+xml;utf8,%3Csvg%20onload%3D%22x()%22%2F%3E");
 });
+
+describe("fetchBacked", () => {
+  it.each([
+    ["text that is not JSON", () => new Response("not json")],
+    ["a body that is not an object", () => Response.json(null)],
+  ])("says so for %s", async (_, body) => {
+    vi.stubGlobal("fetch", async () => body());
+    await expect(fetchBacked()).rejects.toThrow("The official app list is not valid JSON");
+  });
+});

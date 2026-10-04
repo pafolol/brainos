@@ -90,9 +90,7 @@ const tauriSystem: SystemBridge = {
   appsSave: (app, bundle) => succeeded("apps_save", { entry: app, bundle }),
   appsList: () => native<StoredApp[]>("apps_list", undefined, []),
   appsRead: (id) => native<string | null>("apps_read", { id }, null),
-  appsRemove: async (id) => {
-    await succeeded("apps_remove", { id });
-  },
+  appsRemove: (id) => succeeded("apps_remove", { id }),
   suggestKeySet: (key) =>
     invoke("suggest_key_set", { key }).then(
       () => null,
@@ -205,6 +203,7 @@ const webSystem: SystemBridge = {
   appsRead: async (id) => sessionApps.get(id)?.bundle ?? null,
   appsRemove: async (id) => {
     sessionApps.delete(id);
+    return true;
   },
   // The camera and the models live in the desktop shell only.
   suggestKeySet: async () => "Suggestions need the desktop app",

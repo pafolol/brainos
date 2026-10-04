@@ -1,5 +1,5 @@
 import { Download, RefreshCw, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FocusButton, SectionTitle, TextTarget } from "../../components/ui/controls";
 import { apps } from "../../core/apps";
 import {
@@ -88,6 +88,8 @@ export default function StoreApp() {
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
+  // State is stale inside a running lookup; the ref is what a second one checks.
+  const working = useRef(false);
 
   const load = useCallback((which: Tab, refresh = false) => {
     setError(null);
@@ -103,18 +105,22 @@ export default function StoreApp() {
   useEffect(() => {
     if (!pending) return;
     return pushBackHandler(() => {
-      setPending(null);
+      // An install under way cannot be called off, so Back waits for it.
+      if (!busy) setPending(null);
       return true;
     });
-  }, [pending]);
+  }, [pending, busy]);
 
   /** Fetches what would be installed and shows it; nothing is installed yet. */
   const review = async (input: string, pinnedSha?: string) => {
+    // A slower lookup must not swap the screen the user is already deciding on.
+    if (working.current) return;
     const repo = parseRepo(input);
     if (!repo) {
       setError("That is not a GitHub repository. Use owner/name, or its github.com address.");
       return;
     }
+    working.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -124,12 +130,14 @@ export default function StoreApp() {
     } catch (cause) {
       setError(reason(cause));
     } finally {
+      working.current = false;
       setBusy(false);
     }
   };
 
   const install = async () => {
-    if (!pending) return;
+    if (!pending || working.current) return;
+    working.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -142,6 +150,7 @@ export default function StoreApp() {
     } catch (cause) {
       setError(reason(cause));
     } finally {
+      working.current = false;
       setBusy(false);
     }
   };
@@ -208,6 +217,7 @@ export default function StoreApp() {
             label="Cancel"
             size="lg"
             priority={1}
+            disabled={busy}
             onSelect={() => setPending(null)}
           />
           <FocusButton
