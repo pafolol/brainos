@@ -76,11 +76,11 @@ export interface Settings {
 }
 
 /**
- * The model the assistant uses unless the user picks another: the balanced
- * tier, on its fast service. Small, well-described tasks do not need the
- * flagship, and waiting is the cost that matters most here.
+ * The model the assistant uses unless the user picks another: the light
+ * tier. Small, well-described tasks do not need the flagship, and waiting
+ * is the cost that matters most here.
  */
-export const DEFAULT_AGENT_MODEL = "openai/gpt-5.6-terra-fast";
+export const DEFAULT_AGENT_MODEL = "opencode-go/gpt-5.6-luna";
 
 /** How far a previewed page can be zoomed out and in. */
 export const MIN_ZOOM = 0.6;
@@ -131,13 +131,14 @@ export const useSettings = create<SettingsStore>()(
     }),
     {
       name: "brainos.settings",
-      version: 4,
-      // v3 made Terra the model everyone starts on. Existing installs move to
-      // it once, whatever they had; a choice made afterwards is kept.
+      version: 5,
+      // v3 and v5 changed the model everyone starts on (now Luna). Existing
+      // installs move to it once, whatever they had; a choice made afterwards
+      // is kept.
       // v4 replaced the P300 flash settings with SSVEP flicker frequencies.
       migrate: (persisted, version) => {
         const saved = (persisted ?? {}) as Partial<Settings>;
-        if (version < 3 && saved.agent) saved.agent = { ...saved.agent, model: DEFAULT_AGENT_MODEL };
+        if (version < 5 && saved.agent) saved.agent = { ...saved.agent, model: DEFAULT_AGENT_MODEL };
         if (version < 4) delete saved.stimulus;
         return saved;
       },
