@@ -125,6 +125,8 @@ export interface CodingAgent {
   connect(): Promise<AgentAvailability>;
   /** Projects the agent can work on, and the folder they were found in. */
   listProjects(): Promise<{ root: string; projects: AgentProject[] }>;
+  /** Makes an empty one-page project called `name` in `root`. */
+  createProject(root: string, name: string): Promise<AgentProject>;
   listSessions(project: AgentProject): Promise<AgentSessionInfo[]>;
 
   startSession(project: AgentProject, options?: { askBeforeCommands?: boolean }): Promise<AgentSessionInfo>;

@@ -58,6 +58,7 @@ const ops: CodeOps = {
   toggleDetails: () => useCodeUi.setState((ui) => ({ details: !ui.details })),
   pickModel: () => useCodeUi.setState({ sheet: "model" }),
   reconnect: () => void agentController.connect(),
+  newProject: () => void agentController.createProject(),
   useMockAgent: () => useSettings.getState().patch("agent", { backend: "mock" }),
   goHome: () => void inputEngine.dispatch({ type: "HOME" }, "system"),
   say: (title, detail) => notify(title, detail),
@@ -73,10 +74,16 @@ function ProjectList() {
 
   return (
     <div className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 p-1">
+      <FocusButton
+        id="code.project.new"
+        label="New project"
+        icon={<Plus />}
+        block
+        onSelect={() => void agentController.createProject().then((created) => created && closeSheet())}
+      />
       {projects.length === 0 && (
         <p className="px-2 text-[1rem] leading-relaxed text-muted">
-          No projects in <span className="font-mono text-text">{projectsRoot}</span> yet. Create one with{" "}
-          <span className="font-mono text-text">npm run sample</span>.
+          No projects in <span className="font-mono text-text">{projectsRoot}</span> yet.
         </p>
       )}
       {projects.map((item, index) => (
@@ -250,6 +257,7 @@ export default function CodeApp() {
     connecting: store.connecting || availability === null,
     agentAvailable: availability?.available ?? false,
     projectName: project?.name ?? null,
+    hasProjects: store.projects.length > 0,
     session,
     selectedLabel: selected ? labelElement(selected) : null,
   };
@@ -264,13 +272,19 @@ export default function CodeApp() {
           <div className="grid h-full place-items-center text-center">
             <div>
               <div className="font-display text-[2.2rem] font-semibold leading-tight">
-                {island.connecting ? "Getting the assistant ready" : availability?.available ? "Choose a project to begin" : "The assistant isn't running"}
+                {island.connecting ? "Getting the assistant ready" : availability?.available
+                    ? island.hasProjects
+                      ? "Choose a project to begin"
+                      : "Start your first project"
+                    : "The assistant isn't running"}
               </div>
               <p className="mx-auto mt-4 max-w-[36rem] text-[1.15rem] leading-relaxed text-muted">
                 {island.connecting
                   ? "This takes a few seconds the first time."
                   : availability?.available
-                    ? "Your page will appear here. Point at anything on it to change it."
+                    ? store.projects.length
+                      ? "Your page will appear here. Point at anything on it to change it."
+                      : "You have no projects yet. Choose New project below to start one."
                     : "Choose Try again below. If it keeps failing, the assistant may not be installed."}
               </p>
             </div>

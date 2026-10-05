@@ -35,6 +35,8 @@ export interface CodeOps {
   toggleDetails(): void;
   pickModel(): void;
   reconnect(): void;
+  /** Makes a starter project and opens it. */
+  newProject(): void;
   useMockAgent(): void;
   goHome(): void;
   say(title: string, detail?: string): void;
@@ -77,9 +79,12 @@ export function agentContext(view: CodeView, ops: CodeOps): ActionContext | null
   if (!view.projectName) {
     return {
       id: "code.agent.no-project",
-      label: view.hasProjects ? "Choose a project" : "No projects found",
+      label: view.hasProjects ? "Choose a project" : "No projects yet",
       actions: [
-        { id: "projects", label: "Projects", icon: "open", disabled: !view.hasProjects, execute: () => ops.show("projects") },
+        // With nothing to choose from, starting one is the only way on.
+        view.hasProjects
+          ? { id: "projects", label: "Projects", icon: "open", execute: () => ops.show("projects") }
+          : { id: "new-project", label: "New project", icon: "new", execute: ops.newProject },
         { id: "reconnect", label: "Look again", icon: "retry", execute: ops.reconnect },
         { id: "home", label: "Home", icon: "back", execute: ops.goHome },
       ],

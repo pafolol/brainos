@@ -79,6 +79,7 @@ pub fn run() {
             system::open_path,
             system::open_url,
             system::list_dir,
+            system::create_project,
             system::notes_dir,
             system::notes_read,
             system::notes_write,

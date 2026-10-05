@@ -282,6 +282,39 @@ pub fn notes_delete(app: AppHandle, name: String) -> Result<(), String> {
     std::fs::remove_file(note_path(&app, &name)?).map_err(|e| format!("Cannot delete {name}: {e}"))
 }
 
+/// Creates `root/name` for the Code module: one page to preview, in a git
+/// repository, because the agent's diff and undo rely on git. Returns its path.
+#[tauri::command]
+pub fn create_project(app: AppHandle, root: String, name: String) -> Result<String, String> {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Project names use letters, digits and dashes".into());
+    }
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|e| format!("No home directory: {e}"))?;
+    let root = PathBuf::from(root);
+    if !root.starts_with(&home) || root.components().any(|c| c == std::path::Component::ParentDir) {
+        return Err("Projects must live in your home folder".into());
+    }
+    std::fs::create_dir_all(&root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
+    let dir = root.join(&name);
+    // Fails if it already exists, so nothing is ever overwritten.
+    std::fs::create_dir(&dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
+    let page = format!(
+        "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>{name}</title>\n    <style>\n      body {{ margin: 0; padding: 72px 48px; font-family: system-ui, sans-serif; }}\n    </style>\n  </head>\n  <body>\n    <h1>{name}</h1>\n    <p>A new page. Say what it should become.</p>\n  </body>\n</html>\n"
+    );
+    std::fs::write(dir.join("index.html"), page).map_err(|e| e.to_string())?;
+
+    // Without git the project still opens; only diff and undo are lost.
+    let git = |args: &[&str]| std::process::Command::new("git").args(args).current_dir(&dir).output();
+    let _ = git(&["init", "-q"]);
+    let _ = git(&["add", "-A"]);
+    let _ = git(&["-c", "user.name=BrainOS", "-c", "user.email=brainos@localhost", "commit", "-q", "-m", "Initial page"]);
+
+    Ok(display_path(&dir))
+}
+
 /// Borderless fullscreen on, normal decorated window off.
 pub fn apply_fullscreen(window: &WebviewWindow, fullscreen: bool) -> tauri::Result<()> {
     if fullscreen {
