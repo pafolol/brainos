@@ -5,6 +5,7 @@ import { inputEngine } from "../../core/input/InputEngine";
 import type { NoteSummary } from "../../core/notes/NotesStore";
 import { connectNotesAgent, contextEngine, notesAgentController, notesStore } from "../../core/runtime";
 import { system } from "../../core/system";
+import { useNotesAgentStore } from "../../stores/agentStore";
 import { notify } from "../../stores/notificationStore";
 import { useSettings } from "../../stores/settingsStore";
 import {
@@ -65,7 +66,11 @@ export async function openNote(name: string): Promise<void> {
 }
 
 export async function closeNote(): Promise<void> {
-  if (ui.getState().taskBase) await notesAgentController.stop();
+  // A task in flight is ended and checked while the note is still open, so a half-written file is rolled back.
+  if (ui.getState().taskBase) {
+    await notesAgentController.stop();
+    await finishAgentTask();
+  }
   contextEngine.setEntity(null);
   ui.setState(CLOSED);
   await notesStore.flush();
@@ -208,19 +213,36 @@ export const listOps: ListOps = {
   goHome: () => void inputEngine.dispatch({ type: "HOME" }, "system"),
 };
 
+/** Set from the moment a task is claimed until the agent has taken it, so the watch below leaves it alone. */
+let starting = false;
+
 /** Gives the assistant a task about the open board, telling it what is selected. */
 export async function sendToAgent(task: string): Promise<void> {
   const { open, history, taskBase } = ui.getState();
   const text = task.trim();
-  if (!open || !history || taskBase || !text) return;
-  const context = `${taskContext(open, history.present, selectedNode())}\n\n${SUGGESTION_INSTRUCTIONS}`;
-  // From here on the task is the subject: show the agent's state, not the shape's actions.
-  contextEngine.setEntity(null);
-  ui.setState({ draft: "", menu: null, mode: IDLE, taskBase: history.present });
-  // The assistant reads the file, so it must hold what is on screen.
-  notesStore.save(open, history.present);
-  const saved = await notesStore.flush();
-  if (!saved || !(await notesAgentController.sendTask(text, "build", context))) ui.setState({ taskBase: null });
+  if (!open || !history || taskBase || starting || !text) return;
+  const base = history.present;
+  const context = `${taskContext(open, base, selectedNode())}\n\n${SUGGESTION_INSTRUCTIONS}`;
+  starting = true;
+  try {
+    // From here on the task is the subject: show the agent's state, not the shape's actions.
+    contextEngine.setEntity(null);
+    ui.setState({ draft: "", menu: null, mode: IDLE, taskBase: base });
+    // The assistant reads the file, so it must hold what is on screen.
+    notesStore.save(open, base);
+    const saved = await notesStore.flush();
+    // The note may have been closed while that was written; then there is no task.
+    const mine = () => ui.getState().open === open && ui.getState().taskBase === base;
+    if (!mine()) return;
+    if (!saved || !(await notesAgentController.sendTask(text, "build", context))) {
+      if (mine()) ui.setState({ taskBase: null });
+    } else if (!mine()) {
+      // Closed while the agent was taking the task: call it off.
+      void notesAgentController.stop();
+    }
+  } finally {
+    starting = false;
+  }
 }
 
 /**
@@ -228,7 +250,15 @@ export async function sendToAgent(task: string): Promise<void> {
  * valid board becomes one undo step; anything else is thrown away and the
  * board from before the task is written back.
  */
-export async function finishAgentTask(): Promise<void> {
+export function finishAgentTask(): Promise<void> {
+  // One at a time: the watch below and a closing note may both ask.
+  finishing ??= readBack().finally(() => (finishing = null));
+  return finishing;
+}
+
+let finishing: Promise<void> | null = null;
+
+async function readBack(): Promise<void> {
   const { open, history, taskBase } = ui.getState();
   if (!open || !history || !taskBase) return;
   const text = await system.readNote(open);
@@ -246,15 +276,36 @@ export async function finishAgentTask(): Promise<void> {
   ui.setState({ taskBase: null, history: changed ? commit(history, board) : history });
 }
 
+const isBusy = (status: string) => status === "working" || status === "waiting";
+
+// When the assistant's turn ends, however it ends, take in what it wrote. This lives
+// here, not in the view: the user may have left the board while the assistant worked.
+let wasBusy = false;
+useNotesAgentStore.subscribe((state) => {
+  const busy = isBusy(state.session.status);
+  // Also when a reconnect has swept the session away under a task.
+  if ((wasBusy && !busy) || (!busy && !starting && ui.getState().taskBase)) void finishAgentTask();
+  wasBusy = busy;
+});
+
+/** Connects the assistant on first use, and again when the settings switch to another agent. */
+let connectedFor: string | null = null;
+export function ensureNotesAgent(backend: string): void {
+  const { connecting, availability } = useNotesAgentStore.getState();
+  if (connecting || (availability !== null && connectedFor === backend)) return;
+  connectedFor = backend;
+  void connectNotesAgent();
+}
+
 export const agentOps: AgentOps = {
   ask: () => inputEngine.dispatch({ type: "FOCUS", target: PROMPT_ID }, "system"),
   tidy: () => void sendToAgent(TIDY_TASK),
   send: (task) => void sendToAgent(task),
   retry: () => {
-    // The retried task works on the board as it is now.
-    const present = ui.getState().history?.present ?? null;
-    ui.setState({ taskBase: present });
-    void notesAgentController.retry().then((sent) => !sent && ui.setState({ taskBase: null }));
+    const text = useNotesAgentStore.getState().session.lastTask?.text;
+    notesAgentController.dismissError();
+    // As a new task: the board is saved again and the assistant told what is on it.
+    if (text) void finishAgentTask().then(() => sendToAgent(text));
   },
   stop: () => void notesAgentController.stop(),
   respond: (reply, answer) => void notesAgentController.respond(reply, answer),

@@ -9,7 +9,7 @@ import { EMPTY_SESSION } from "../../core/agent/sessionState";
 import { Focusable, useFocusable } from "../../core/focus/Focusable";
 import { inputEngine } from "../../core/input/InputEngine";
 import { contextRegistry } from "../../core/context/ContextRegistry";
-import { connectNotesAgent, contextEngine } from "../../core/runtime";
+import { contextEngine } from "../../core/runtime";
 import { pushBackHandler } from "../../core/shell/shell";
 import { askMove } from "../../core/suggest/moves";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
@@ -19,7 +19,7 @@ import { useSettings } from "../../stores/settingsStore";
 import { COLS, DEFAULT_SIZE, PALETTE, ROWS, edgePoints, freeCells, moveNode, type BoardNode, type History } from "./board";
 import { CELL_PREFIX, EDGE_PREFIX, NODE_PREFIX, PROMPT_ID, agentContext, boardContext, edgeContext, nodeContext, type BoardViewState } from "./contexts";
 import { islandView } from "./islandView";
-import { agentOps, apply, boardOps, chooseCell, chooseNode, finishAgentTask, sendToAgent, useNotesUi } from "./notesUi";
+import { agentOps, apply, boardOps, chooseCell, chooseNode, ensureNotesAgent, sendToAgent, useNotesUi } from "./notesUi";
 import { boardSituation, labelMove, labelSituation } from "./situation";
 
 const percent = (cells: number, of: number) => `${(cells / of) * 100}%`;
@@ -161,18 +161,7 @@ export function BoardView({ history }: { history: History }) {
   );
   useEffect(() => contextRegistry.invalidate(), [history, mode, menu, agent, busy]);
 
-  // Connect on arrival, and again when the settings switch to another agent.
-  useEffect(() => {
-    if (useNotesAgentStore.getState().connecting) return;
-    void connectNotesAgent();
-  }, [backend]);
-
-  // When the assistant's turn ends, however it ends, take in what it wrote.
-  const wasBusy = useRef(false);
-  useEffect(() => {
-    if (wasBusy.current && !busy) void finishAgentTask();
-    wasBusy.current = busy;
-  }, [busy]);
+  useEffect(() => ensureNotesAgent(backend), [backend]);
 
   // What fits this board right now: labels while a shape is being named,
   // otherwise things to ask for. Until the model has answered, the
