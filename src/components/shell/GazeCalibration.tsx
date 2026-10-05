@@ -175,6 +175,8 @@ function CalibrationRun() {
         }),
     ).then((outcome) => {
       if (!cancelled && outcome) setPhase("error" in outcome ? outcome : { result: outcome });
+      // A calibration was made, whatever is done with the result screen: start-up waits for this.
+      if (outcome && !("error" in outcome)) useShell.setState({ calibratedAt: Date.now() });
       // This is the head pose the calibration holds for; the indicator in the
       // system bar measures against it from now on.
       if (outcome && !("error" in outcome) && head.current) saveHeadRest(head.current);

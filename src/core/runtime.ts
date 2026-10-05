@@ -20,6 +20,7 @@ import { AgentController } from "./agent/AgentController";
 import { MockCodingAgent } from "./agent/MockCodingAgent";
 import { OpenCodeAgent } from "./agent/opencode/OpenCodeAgent";
 import type { CodingAgent } from "./agent/types";
+import { bootCalibration } from "./boot";
 import { ContextEngine } from "./context/ContextEngine";
 import { contextRegistry } from "./context/ContextRegistry";
 import { isSlotId, slotPosition } from "./context/types";
@@ -47,7 +48,7 @@ import { StimulusController } from "./stimulus/StimulusController";
 import { Arming, RESUME_COOLDOWN_MS, isStimulusId, stimulusId } from "./stimulus/ssvep";
 import { GazeSelection } from "./focus/selection";
 import { cancelSelection, startSelection, useSelection } from "../stores/selectionStore";
-import { receiveCalibration } from "../stores/ssvepCalibrationStore";
+import { receiveCalibration, useSsvepCalibration } from "../stores/ssvepCalibrationStore";
 import type { BrainSignal } from "./intent/types";
 import { system } from "./system";
 import { noteChosen } from "./suggest";
@@ -459,7 +460,10 @@ export function startBrainOS(): void {
 
   inputEngine.attach(
     new KeyboardAdapter({
-      allowed: () => useShell.getState().debug,
+      // Calibrating is the one thing the eyes cannot do for themselves yet:
+      // each dot is confirmed with a key, and the result screens are left with one.
+      allowed: () =>
+        useShell.getState().debug || useShell.getState().calibrating || useSsvepCalibration.getState().open,
       isTextEntryActive: () => focusManager.focusedAcceptsText(),
     }),
     false,
@@ -705,6 +709,9 @@ export function startBrainOS(): void {
   applySettings();
 
   void system.isFullscreen().then((fullscreen) => useShell.setState({ fullscreen }));
+
+  // The desktop app starts with its eye tracker and decoder on, and calibrates both.
+  if (system.native) void bootCalibration();
   document.addEventListener("fullscreenchange", () => {
     if (!system.native) useShell.setState({ fullscreen: Boolean(document.fullscreenElement) });
   });

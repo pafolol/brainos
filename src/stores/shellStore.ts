@@ -18,6 +18,8 @@ interface ShellState {
   fullscreen: boolean;
   /** The gaze calibration overlay is showing. */
   calibrating: boolean;
+  /** When a gaze calibration last finished with a result (ms since the epoch); 0 if none has since start-up. */
+  calibratedAt: number;
   /** The one-dot touch-up of the calibration is on screen. */
   recentring: boolean;
 }
@@ -29,5 +31,6 @@ export const useShell = create<ShellState>(() => ({
   debug: false,
   fullscreen: false,
   calibrating: false,
+  calibratedAt: 0,
   recentring: false,
 }));

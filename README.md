@@ -68,9 +68,15 @@ kept in `~/BrainOS/notes`.
 Tests: `npm test` (unit), `npm run test:live` (the adapter against a real
 OpenCode server and model; edits and restores the sample project).
 
-Release build: `npm run tauri build`. Release builds start in borderless
-fullscreen; dev builds start windowed. `BRAINOS_FULLSCREEN=1` or
-`BRAINOS_WINDOWED=1` override either way.
+Release build: `npm run tauri build`. BrainOS opens in borderless fullscreen,
+in dev builds too; `BRAINOS_WINDOWED=1` starts it in a window instead.
+
+Every start of the desktop app switches on the webcam eye tracker and the
+SSVEP decoder and calibrates both before anything else: the eyes first, then
+the decoder (`src/core/boot.ts`). Neither can be skipped, short of debug mode
+(F8); a camera or a decoder that does not come up is passed over with a
+notice. While a calibration is on screen the keyboard works, since each dot is
+confirmed with a key.
 
 ### Keys
 

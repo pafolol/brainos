@@ -20,17 +20,12 @@ use tauri::Manager;
 
 const DEFAULT_SOCKET_PORT: u16 = 8765;
 
-/// Dev builds start windowed so fullscreen can never trap the developer.
-/// `BRAINOS_FULLSCREEN=1` / `BRAINOS_WINDOWED=1` override either way.
+/// BrainOS opens fullscreen: it is the whole screen of whoever uses it, and the
+/// eye tracker is calibrated against that screen. `BRAINOS_WINDOWED=1` starts
+/// it in a window instead, for development.
 fn should_start_fullscreen() -> bool {
     let flag = |name: &str| std::env::var(name).map(|v| v == "1" || v == "true").unwrap_or(false);
-    if flag("BRAINOS_WINDOWED") {
-        return false;
-    }
-    if flag("BRAINOS_FULLSCREEN") {
-        return true;
-    }
-    !cfg!(debug_assertions)
+    !flag("BRAINOS_WINDOWED")
 }
 
 pub(crate) fn socket_port() -> u16 {
