@@ -106,3 +106,31 @@ export function distanceToRect(rect: Rect, x: number, y: number): number {
   const dy = Math.max(rect.top - y, 0, y - (rect.top + rect.height));
   return Math.hypot(dx, dy);
 }
+
+/**
+ * The target under a point: the smallest one containing it (targets can
+ * overlap, and a small one in front of a large one is the one meant), or
+ * the nearest within `tolerance` px.
+ */
+export function pickTarget(candidates: readonly Candidate[], x: number, y: number, tolerance = 0): string | null {
+  let nearest: string | null = null;
+  let nearestDistance = Infinity;
+  let inside: string | null = null;
+  let insideArea = Infinity;
+  for (const { id, rect } of candidates) {
+    if (contains(rect, x, y)) {
+      const area = rect.width * rect.height;
+      if (area < insideArea) {
+        inside = id;
+        insideArea = area;
+      }
+      continue;
+    }
+    const distance = distanceToRect(rect, x, y);
+    if (distance <= tolerance && distance < nearestDistance) {
+      nearest = id;
+      nearestDistance = distance;
+    }
+  }
+  return inside ?? nearest;
+}

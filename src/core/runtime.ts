@@ -10,9 +10,10 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useAgentStore, useNotesAgentStore, useSceneAgentStore } from "../stores/agentStore";
+import { aim } from "../stores/aimStore";
 import { useSceneStore } from "../stores/sceneStore";
 import { notify } from "../stores/notificationStore";
-import { useSettings } from "../stores/settingsStore";
+import { useSettings, type GazeSteadiness } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useTelemetry } from "../stores/telemetryStore";
 import { AgentController } from "./agent/AgentController";
@@ -44,7 +45,7 @@ import { SceneController } from "./scene/SceneController";
 import { routeCommand } from "./shell/commandRouter";
 import { sound } from "./sound/SoundManager";
 import { StimulusController } from "./stimulus/StimulusController";
-import { Arming, isStimulusId, stimulusId, targetForFrequency } from "./stimulus/ssvep";
+import { Arming, isStimulusId, stimulusId } from "./stimulus/ssvep";
 import { GazeSelection } from "./focus/selection";
 import { cancelSelection, startSelection, useSelection } from "../stores/selectionStore";
 import type { BrainSignal } from "./intent/types";
@@ -60,12 +61,13 @@ import { DEFAULT_SOCKET_PORT } from "./websocket/transport";
  * sources keep the default.
  */
 /**
- * How much of the previous gaze point each new sample keeps: about 150 ms of
- * lag at camera rate, which takes out what shake the tracker's own fixation
- * filter leaves. Fixed, not a setting: the right value follows from the
- * tracker's noise, which the calibration measures, not from taste.
+ * How much of the previous gaze point each new sample keeps. Normal is about
+ * 150 ms of lag at camera rate, which takes out what shake the tracker's own
+ * fixation filter leaves after a good calibration. A rough calibration
+ * leaves more, and a user who finds the point jumpy can trade lag for calm:
+ * steady is about 250 ms, steadier about 450 ms.
  */
-const GAZE_SMOOTHING = 0.8;
+const GAZE_SMOOTHING: Record<GazeSteadiness, number> = { normal: 0.8, steady: 0.88, steadier: 0.93 };
 /**
  * Samples a tracker is less sure of than this are dropped. The webcam
  * tracker reports blinks and part-closed lids at 0.1 or less and everything
@@ -118,7 +120,7 @@ export const intentEngine = new IntentEngine({
       ssvepThreshold: bci.threshold,
       requireGazeAgreement: bci.requireGaze,
       gazeEnabled: eyeTracking.enabled,
-      gazeSmoothing: GAZE_SMOOTHING,
+      gazeSmoothing: GAZE_SMOOTHING[eyeTracking.steadiness],
       gazeMinConfidence: GAZE_MIN_CONFIDENCE,
     };
   },
@@ -127,6 +129,11 @@ export const intentEngine = new IntentEngine({
   targetExists: (id) => focusManager.has(id) && focusManager.get(id)?.scope === focusManager.scope,
   targetAt: (x, y) => focusManager.targetAt(x, y, gazeSnap()),
   setGaze: (point, targetId) => focusManager.setGaze(point, targetId),
+  // A pointer standing in for the eyes is never off: only real trackers are corrected.
+  adjust: (point) => {
+    const { keyboard, eyeTracking } = useSettings.getState();
+    return keyboard.learnAim && eyeTracking.source !== "pointer" ? aim.apply(point) : point;
+  },
   getInteraction: interactionFor,
 });
 
@@ -275,10 +282,10 @@ function selectableByGaze(id: string | null): id is string {
   return !focusManager.get(id)?.actions.includes(CONTROL_ACTION);
 }
 
-/** A detection that only names a frequency is about whichever slot flickers at it. */
+/** A detection that only names a frequency is about whatever flickers at it right now. */
 function resolveSsvep(signal: BrainSignal): BrainSignal {
   if (signal.kind !== "ssvep" || signal.target || signal.frequency === undefined) return signal;
-  const target = targetForFrequency(signal.frequency, useSettings.getState().stimulus.frequencies);
+  const target = stimulus.targetAt(signal.frequency);
   return target ? { ...signal, target } : signal;
 }
 
@@ -310,6 +317,8 @@ export const externalAdapter = new ExternalCommandAdapter({
       gazeTarget: focus.gazeTargetId,
       targets: focusManager.snapshot(),
       context: contextSnapshot(),
+      // What is flickering, for a decoder that connects mid-flicker.
+      stimulus: stimulus.status(),
       // The eye tracker's own account of itself: state, camera, frame rate.
       gaze: { ...useTelemetry.getState().gaze, features: latestGazeFeatures },
       modules: moduleRegistry.list().map((m) => m.id),
@@ -585,6 +594,13 @@ export function startBrainOS(): void {
     if (useAgentStore.getState().availability !== null) void agentController.connect();
     if (useSceneAgentStore.getState().availability !== null) void sceneAgentController.connect();
     if (useNotesAgentStore.getState().availability !== null) void connectNotesAgent();
+  });
+  // The aim was learned for one tracker and one calibration.
+  useSettings.subscribe((state, previous) => {
+    if (state.eyeTracking.source !== previous.eyeTracking.source) aim.reset();
+  });
+  useTelemetry.subscribe((state, previous) => {
+    if (state.gaze.accuracy !== previous.gaze.accuracy) aim.reset();
   });
   useShell.subscribe((state, previous) => {
     if (state.activeModuleId !== previous.activeModuleId) {

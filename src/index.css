@@ -1167,3 +1167,375 @@ body {
   min-height: 9rem;
   padding: 1.3rem 1.4rem;
 }
+
+/* ---------------------------------------------------------------------------
+   On-screen keyboard, typed with the eyes. A key fills from the bottom while
+   the eyes rest on it and flashes when the fill completes and it types.
+--------------------------------------------------------------------------- */
+.gaze-keyboard {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+/* Bands of keys, each an even grid. The sizes match BAND_REM in
+   core/keyboard/layout.ts, which the deviation simulation aims with. */
+.gk-band {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 0.7rem;
+}
+
+.gk-band[data-role="words"] {
+  flex: none;
+  height: 5.2rem;
+}
+
+.gk-band[data-role="keys"] {
+  flex: 1;
+  min-height: 0;
+}
+
+.gk-band[data-role="controls"] {
+  flex: none;
+  height: 6rem;
+}
+
+.gk-key {
+  --dwell: 0;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 1.1rem;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-high);
+  color: var(--text);
+  font-size: 2.3rem;
+  font-weight: 600;
+  transition:
+    outline-color 180ms ease,
+    transform 220ms var(--ease-spring),
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.gk-key[data-tone="word"] {
+  font-size: 1.7rem;
+  background: color-mix(in srgb, var(--sig-gaze) 7%, var(--ink-high));
+}
+
+/* Large keys: a group shows its five keys; open, each key is a tile. */
+.gk-key[data-tone="group"] {
+  font-size: 2.7rem;
+  background: color-mix(in srgb, var(--focus) 6%, var(--ink-high));
+}
+
+.gk-group {
+  display: flex;
+  gap: 1.1rem;
+}
+
+.gaze-keyboard[data-size="large"] .gk-key[data-tone="letter"] {
+  font-size: 4.4rem;
+}
+
+.gk-key[data-tone="action"] {
+  font-size: 1.25rem;
+  color: var(--muted);
+}
+
+.gk-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 100%;
+  padding: 0 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gk-label svg {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+}
+
+/* The wait: fills from the bottom as the eyes rest on the key. */
+.gk-fill {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--sig-gaze) 34%, transparent);
+  transform: scaleY(var(--dwell));
+  transform-origin: bottom;
+  pointer-events: none;
+}
+
+.gk-key[data-gazed="true"],
+.gk-key[data-hovered="true"] {
+  border-color: color-mix(in srgb, var(--sig-gaze) 70%, transparent);
+}
+
+/* The fill shows the gaze; the outline would only double it. */
+.gk-key[data-gazed="true"] {
+  outline-color: transparent;
+}
+
+.gk-key[data-focused="true"] {
+  border-color: color-mix(in srgb, var(--focus) 80%, white);
+  box-shadow: 0 0 0 0.12rem var(--focus);
+}
+
+.gk-key[data-active="true"] {
+  color: var(--ink);
+  background: var(--sig-gaze);
+}
+
+.gk-key[data-pressed] {
+  transform: scale(0.95);
+  background: color-mix(in srgb, var(--sig-gaze) 55%, var(--ink-high));
+  transition-duration: 60ms;
+}
+
+.gk-key[data-disabled="true"] {
+  opacity: 0.25;
+}
+
+/* SSVEP keys: a few large cells, well apart so one flicker stays out of the
+   corner of the eye while another is looked at. */
+.ssvep-keyboard {
+  position: relative;
+}
+
+/* Predicted words, still, in the middle: pressed by resting the eyes on one. */
+.ssvep-words {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  grid-template-columns: repeat(2, 14rem);
+  grid-auto-rows: 4.4rem;
+  gap: 1.2rem;
+  translate: -50% -50%;
+}
+
+.ssvep-words .gk-key {
+  font-size: 1.6rem;
+}
+
+.ssvep-status {
+  flex: none;
+  color: var(--muted);
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+.ssvep-cells {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-auto-rows: minmax(0, 1fr);
+  place-items: center;
+}
+
+/* Each cell is well under its share of the grid: the dark between them is
+   what lets the eyes hold one flicker without the others pulling at them. */
+.ssvep-cells .gk-key {
+  width: 30%;
+  height: 34%;
+  /* Its own colour, lit and unlit: softer on the eyes than white, and a
+     cell can be found again by colour after looking away. */
+  --stim: var(--cell-color);
+  border-color: color-mix(in srgb, var(--cell-color) 55%, transparent);
+  background: color-mix(in srgb, var(--cell-color) 10%, var(--ink-high));
+}
+
+/* Pushed out to the edges of the screen, as far from each other as it allows. */
+.ssvep-cells[data-targets="4"] .gk-key:nth-child(odd),
+.ssvep-cells[data-targets="6"] .gk-key:nth-child(3n + 1) {
+  justify-self: start;
+}
+.ssvep-cells[data-targets="4"] .gk-key:nth-child(even),
+.ssvep-cells[data-targets="6"] .gk-key:nth-child(3n) {
+  justify-self: end;
+}
+.ssvep-cells[data-targets="4"] .gk-key:nth-child(-n + 2),
+.ssvep-cells[data-targets="6"] .gk-key:nth-child(-n + 3) {
+  align-self: start;
+}
+.ssvep-cells[data-targets="4"] .gk-key:nth-child(n + 3),
+.ssvep-cells[data-targets="6"] .gk-key:nth-child(n + 4) {
+  align-self: end;
+}
+
+.ssvep-cells .gk-key[data-active="true"] {
+  background: color-mix(in srgb, var(--cell-color) 45%, var(--ink-high));
+}
+
+/* No glow: light spilling past a cell's edge reaches toward its neighbours. */
+.ssvep-cells .gk-key::after {
+  box-shadow: none;
+}
+
+/* Gentler than the action markers, which are glanced at; these are stared at
+   for as long as the text takes. */
+.ssvep-cells .gk-key[data-stimulated="true"]::after {
+  opacity: calc(var(--flicker, 0) * 0.75);
+}
+
+.ssvep-cells .gk-key:nth-child(1) {
+  --cell-color: #5aa9ff;
+}
+.ssvep-cells .gk-key:nth-child(2) {
+  --cell-color: #ffc46b;
+}
+.ssvep-cells .gk-key:nth-child(3) {
+  --cell-color: #5fe0a0;
+}
+.ssvep-cells .gk-key:nth-child(4) {
+  --cell-color: #ff7ab8;
+}
+.ssvep-cells .gk-key:nth-child(5) {
+  --cell-color: #b08cff;
+}
+.ssvep-cells .gk-key:nth-child(6) {
+  --cell-color: #ff8a65;
+}
+
+.ssvep-cells .gk-key[data-tone="letter"] {
+  font-size: 3.6rem;
+}
+
+.ssvep-cells .gk-key[data-tone="group"] {
+  font-size: 1.7rem;
+}
+
+.ssvep-cells .gk-key[data-tone="action"] {
+  font-size: 1.4rem;
+}
+
+.ssvep-cells .gk-group {
+  gap: 0.2rem 0.7rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* Nine letters to a cell with four cells: small enough to stay on one line. */
+.ssvep-cells[data-targets="4"] .gk-group {
+  gap: 0.2rem 0.45rem;
+  font-size: 1.45rem;
+}
+
+.ssvep-cells .gk-group > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* The label stays readable over the flicker, bright or dark. */
+.ssvep-cells .gk-label {
+  z-index: 6;
+  color: var(--text);
+  text-shadow:
+    0 0 0.25rem var(--ink),
+    0 0 0.7rem var(--ink);
+}
+
+.ssvep-cells .gk-label svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  filter: drop-shadow(0 0 0.3rem var(--ink));
+}
+
+/* Paused: the eyes type nothing until they rest on Resume. */
+.gaze-keyboard[data-paused] .gk-key:not([data-focus-id="keyboard.pause"]) {
+  opacity: 0.35;
+}
+
+/* The key at the end of a text field that opens the keyboard. Wide, and
+   nearly as tall as the field, because it is opened by looking at it and
+   a webcam tracker's error is mostly sideways. */
+.gk-key-inline {
+  flex: none;
+  align-self: stretch;
+  width: 5.6rem;
+  min-height: 2.8rem;
+  margin: 0.3rem -0.95rem 0.3rem 0;
+  border-radius: 0.9rem;
+}
+
+.gk-key-inline .gk-label svg {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+/* In a round prompt it follows the curve. */
+.scene-prompt .gk-key-inline {
+  margin-right: -1.3rem;
+  border-radius: 999px;
+}
+
+/* The keyboard opened over a module for one of its text fields. It leaves
+   room for the system bar and the action bar, as modules do. */
+.keyboard-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: calc(4.4rem + var(--action-top, 0rem)) calc(2rem + var(--action-side, 0rem))
+    calc(2rem + var(--dev-dock, 0rem) + var(--action-dock, 0rem));
+  background: color-mix(in srgb, var(--ink) 96%, transparent);
+}
+
+.gk-aim-amount {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Aim: a dot to stare at, over everything; nothing behind it answers. */
+.aim-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: color-mix(in srgb, var(--ink) 92%, transparent);
+}
+
+.aim-dot {
+  position: absolute;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: -0.7rem 0 0 -0.7rem;
+  border-radius: 50%;
+  background: var(--sig-gaze);
+  box-shadow: 0 0 0 0.5rem color-mix(in srgb, var(--sig-gaze) 25%, transparent);
+  animation: aim-pulse 1.2s ease-in-out infinite;
+}
+
+.aim-dot[data-done] {
+  animation: none;
+  background: var(--text);
+}
+
+@keyframes aim-pulse {
+  50% {
+    box-shadow: 0 0 0 1.4rem color-mix(in srgb, var(--sig-gaze) 0%, transparent);
+  }
+}
+
+.aim-text {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-size: 1.6rem;
+  color: var(--text);
+}

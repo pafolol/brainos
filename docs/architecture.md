@@ -76,7 +76,7 @@ A detection is classified by what its target is, and that picks the policy:
 | `navigation` | anything that is not an action slot | `NavigationPolicy` | `FOCUS` then `SELECT`; optional gaze agreement. BrainOS only flickers the slots, so this is reached by simulators and by decoders that name a target directly. A frequency that matches no slot is refused here |
 | `context-menu` | an action slot | `ContextMenuPolicy` | `ACTIVATE slot`, focus untouched |
 | `confirmation` | an action slot while confirming something destructive | `ConfirmationPolicy` | as above, but needs ≥ 80% confidence |
-| `keyboard` | a key target (`key:<text>`) | `KeyboardPolicy` | `TEXT`; for an on-screen keyboard, which does not exist yet |
+| `keyboard` | a key target (`key:<text>`) | `KeyboardPolicy` | `TEXT`, typed by the on-screen keyboard (below) |
 
 `intentEngine.setPolicy(policy, mode)` replaces any of them. The **hybrid
 gaze + SSVEP** model is not a separate policy: it is the combination of the
@@ -160,6 +160,99 @@ hovered when a pointer stands in for the eyes), never from a device.
 The Code preview uses four of them: scroll up, scroll down, zoom in, zoom
 out. BrainOS scrolls and zooms the page itself, and re-measures the element
 targets as it moves.
+
+### Typing with the eyes: the on-screen keyboard
+
+The Keyboard module (`src/modules/keyboard`) is a page of text above a
+keyboard made to be typed by looking (`src/components/keyboard/GazeKeyboard.tsx`).
+Each key is a dwell, like the controls above, with three differences
+(`src/core/keyboard/dwellKey.ts`):
+
+- **It presses once.** When the wait is complete the key types and is then
+  spent until attention leaves it. A long stare never types twice; a double
+  letter takes looking away and back.
+- **Its own timings.** 1 s on a key by default, adjustable from 0.4 to 2.5 s
+  on the page itself ("Time on a key"); a look away of up to 0.3 s (a blink,
+  a sample on the next key) keeps the wait.
+- **Pause.** While paused only the Pause key answers to a stare, so the user
+  can read what they wrote, or rest, without typing.
+
+The layout is 11 columns and four rows, so keys stay large enough for a
+webcam tracker's error, with Spanish letters (ñ, an accent key for the next
+vowel) and a row of four predicted words above it. Prediction
+(`src/core/keyboard/text.ts`) completes the word being typed without regard
+to accents or case, puts the words the user has typed before the built-in
+list, and remembers them across restarts (`src/stores/keyboardStore.ts`).
+A mark after an accepted word goes against it ("hola, "), and a sentence
+starts with a capital on its own.
+
+Keys are controls: looking at them never changes the entity. Keys that type
+text have the ids `key:<text>` (`key: ` for space, `key:` for delete), so
+an SSVEP decoder that names one goes through `KeyboardPolicy` and becomes a
+`TEXT` command; every key, and the page, accept `TEXT` while focused, so a
+physical keyboard and a paste type into the same text with the same rules.
+The page's contextual actions are Speak (read aloud, Spanish voice), Copy
+and Clear.
+
+**In every other module.** Every text field (`TextTarget`: the address in
+Browser, the prompts in Code and 3D, the command line in Terminal, the
+fields in Settings) ends in a keyboard key, pressed like any other key by
+resting the eyes on it. It opens the same keyboard over the module
+(`src/components/keyboard/KeyboardSheet.tsx`), typing into that field's own
+value, so the module sees ordinary edits and nothing in it changed but a
+label. While open the sheet owns focus in a scope of its own
+(`overlay:keyboard`, like calibration), so the eyes cannot press anything
+behind it; Done, Back, or the module closing hands focus back. The last
+key of the bottom row is the field's own submit, named for what it does
+(Go, Send, Run, Save), and closes the sheet; Submit, Done and Clear are
+also contextual actions, so a decoder reaches them through the markers.
+
+A field can be **plain** (`TextTarget plain`, the default for monospaced
+fields): typed exactly as pressed, with no capital at the start, no word
+suggestions, nothing learned, and marks left where they fall, for
+addresses, commands, paths and keys. Digits and the symbols those need
+(`@ # % & * - _ + = / :` and more) are on a second page, behind `123`.
+
+### When the eyes' aim is off
+
+An eye that turns (strabismus), a calibration made with the head somewhere
+else, or a tracker that has drifted all look the same to a keyboard: the
+gaze lands a fixed distance from where the user looks, on the key beside
+the one meant. Noise makes it worse at the edges. Three things deal with it:
+
+- **Aim** (a key in the keyboard's header). One stare at a dot for 2.5 s
+  measures the whole offset, however large, and every gaze sample is
+  corrected for it from then on (`src/core/gaze/aim.ts`, applied in the
+  Intent Engine through the runtime's `adjust`).
+- **Learning while typing.** A key pressed by the eyes and not followed by
+  Delete was meant, and the user was looking at its centre: where the gaze
+  rested while it filled, minus that centre, is the remaining error, and a
+  third of it is corrected. This keeps the aim tuned as the head settles,
+  but it only sees errors smaller than a key, so a large offset needs Aim
+  first. It is off for the pointer simulator, and forgotten when the gaze
+  source changes or a new calibration is made.
+- **Large keys** (`keyboard.size`, "Bigger keys" in the header): six big
+  groups of five, alphabetical; a letter is two looks, its group and then
+  the letter. On "auto" they are used for the webcam unless its calibration
+  is within 60 px.
+
+`src/core/keyboard/__tests__/deviation.test.ts` simulates typing a phrase
+with a constant offset and a slow wander through the same smoothing,
+hit-test and dwell as the app, on the keys where the page puts them
+(`placeKeys`, checked against the page to the pixel). Characters right, at
+1920x1080 with a 40 px wander:
+
+| Offset | Compact | Compact, learning | Large, learning | After Aim, compact | After Aim, large |
+|---|---|---|---|---|---|
+| 0 px | 100% | 100% | 100% | 99% | 100% |
+| 100 px | 67% | 96% | 100% | 99% | 100% |
+| 150 px | 23% | 90% | 100% | 99% | 100% |
+| 250 px | 4% | 39% | 91% | 99% | 100% |
+
+A letter takes about 1.4 s with compact keys and 2.1 s with large ones, at
+the default 1 s on a key. With a heavier wander (70 px) compact keys stay
+near 90% even after Aim, and large keys near 98%: the wander, unlike the
+offset, cannot be corrected, only outsized.
 
 ## 4. Context and contextual actions
 
@@ -527,13 +620,28 @@ absorbs it. The eye corners are the mesh's steadiest landmarks, so the crop
 does not jitter: on the same photo, readings started from eight different
 crops agree to 0.0002 eye widths.
 
+**Speed.** Per frame the mesh runs on three crops nudged a little apart
+(their average is steadier than any one), then the eye network and the face
+network. The three mesh crops go through as one batch, which gives exactly
+what three runs give at well under half the cost. Each network is timed at
+load on the accelerator and on the CPU and kept on the faster: small
+networks often run slower on a laptop GPU, which spends most of a run moving
+data there and back. On a laptop measured while writing this, the models
+went from about 60 ms a frame (all on DirectML, mesh run three times) to
+about 15 ms with a face in view (all on the CPU, mesh batched), so the loop
+now keeps up with its 30 fps camera. `BRAINOS_GAZE_TIMING=1` prints where a frame's time goes;
+`cargo test --release -- --ignored model_timings` times each network.
+
 **Steadiness.** The fixation filter is sized from the shake measured at
 calibration: a One Euro filter whose resting cutoff goes down to 0.15 Hz for
 a shaky point, and a jump to a new fixation only when the median of the last
 seven predictions is three shakes away. Frames with the lids part closed are not used. The Intent Engine
-then applies a fixed exponential smoothing (0.8) and drops samples under a
-fixed confidence (0.5); neither is a setting, because the right values follow
-from the tracker's measured noise, not from taste.
+then applies an exponential smoothing (0.8) and drops samples under a fixed
+confidence (0.5). The confidence is not a setting. The smoothing is, as
+"Pointer steadiness" (Settings → Eye tracking: 0.8, 0.88 or 0.93), because
+a rough calibration leaves more shake than the filter is sized for, and a
+user who finds the point jumpy can trade lag (about 150, 250 or 450 ms) for
+calm.
 
 **Confidence.** The face score, multiplied by how open the eyes are compared
 with this user's own open eye (a fixed threshold fails across lid shapes). A
@@ -597,9 +705,9 @@ fixation filter from it: a One Euro filter with a cutoff low enough to bring
 that shake down to a few pixels, plus a jump rule: when the median of the
 last seven predictions is more than three shakes from the smoothed point, the
 eyes have moved, and the filter restarts there instead of gliding over. The
-Intent Engine then applies a fixed exponential smoothing to every source
-alike, about 150 ms of lag at 30 fps; it never needs to fight jitter on its
-own.
+Intent Engine then applies an exponential smoothing to every source alike,
+about 150 ms of lag at 30 fps at the normal "Pointer steadiness"; it never
+needs to fight jitter on its own.
 
 **Screen → viewport** (`mapping.rs`). Calibration targets and predictions
 are physical screen pixels in desktop coordinates; the viewport is the

@@ -310,6 +310,7 @@ export default function CodeApp() {
               value={draft}
               onChange={(next) => useCodeUi.setState((ui) => ({ draft: typeof next === "function" ? next(ui.draft) : next }))}
               onSubmit={submit}
+              submitLabel="Send"
               placeholder={
                 mode === "plan"
                   ? "Say what to plan, and nothing will change yet"

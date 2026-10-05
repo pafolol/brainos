@@ -2,12 +2,15 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { reconcileEyeSource, type GazeSource } from "../core/gaze/types";
+import type { KeySize } from "../core/keyboard/layout";
+import type { SsvepTargets } from "../core/keyboard/ssvepKeys";
 import type { StimulusConfig } from "../core/stimulus/StimulusController";
 import { DEFAULT_FREQUENCIES } from "../core/stimulus/ssvep";
 
 export type ThemeName = "ion" | "aurora" | "ember";
 export type AnimationLevel = "full" | "reduced";
 export type AgentBackend = "opencode" | "mock";
+export type GazeSteadiness = "normal" | "steady" | "steadier";
 
 export interface Settings {
   theme: ThemeName;
@@ -35,6 +38,11 @@ export interface Settings {
     showPoint: boolean;
     /** Touch up the calibration with one dot when the user comes back to the camera. */
     recentreOnReturn: boolean;
+    /**
+     * How much the gaze point is smoothed: steadier shakes less and follows
+     * the eyes later. See GAZE_SMOOTHING in the runtime.
+     */
+    steadiness: GazeSteadiness;
   };
   stimulus: StimulusConfig;
   /** How the look-to-operate controls (scroll, zoom) feel. */
@@ -51,6 +59,29 @@ export interface Settings {
     selectStartMs: number;
     /** Zoom a page opens at, as a ratio (1 = 100%). */
     defaultZoom: number;
+  };
+  /** The on-screen keyboard, typed with the eyes. */
+  keyboard: {
+    /** How long the eyes must rest on a key to press it, in ms. */
+    dwellMs: number;
+    /** How long they may slip off it without losing the wait, in ms. */
+    toleranceMs: number;
+    /**
+     * Every key at once, or fewer, bigger keys for an aim that is often off.
+     * Auto: large keys for the webcam unless its calibration is accurate.
+     */
+    size: KeySize | "auto";
+    /**
+     * Learn how the eyes' aim is off from the keys they press and keep, and
+     * correct the gaze everywhere for it (`core/gaze/aim.ts`).
+     */
+    learnAim: boolean;
+    /** What presses the keys: resting the eyes on them, or an SSVEP at a flickering group. */
+    input: "eyes" | "ssvep";
+    /** SSVEP keys: how many flicker at once. Fewer are easier to tell apart; more type faster. */
+    ssvepTargets: SsvepTargets;
+    /** SSVEP keys: show the likeliest next letters first, one to a cell. */
+    ssvepPredict: boolean;
   };
   agent: {
     /** Which coding agent the Code module drives. */
@@ -99,9 +130,18 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: { muted: false, volume: 0.5 },
   inputs: { keyboard: true, mouse: true, controller: true, external: true },
   bci: { enabled: true, threshold: 0.6, requireGaze: false, readMs: 4000 },
-  eyeTracking: { enabled: true, source: "external", camera: "", followPointer: false, showPoint: false, recentreOnReturn: true },
+  eyeTracking: {
+    enabled: true,
+    source: "external",
+    camera: "",
+    followPointer: false,
+    showPoint: false,
+    recentreOnReturn: true,
+    steadiness: "normal",
+  },
   stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
   view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, defaultZoom: MIN_ZOOM },
+  keyboard: { dwellMs: 1000, toleranceMs: 300, size: "auto", learnAim: true, input: "eyes", ssvepTargets: 4, ssvepPredict: false },
   agent: {
     backend: "opencode",
     model: DEFAULT_AGENT_MODEL,
@@ -114,7 +154,17 @@ export const DEFAULT_SETTINGS: Settings = {
   developerMode: false,
 };
 
-type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view" | "suggestions" | "home";
+type Section =
+  | "sound"
+  | "inputs"
+  | "bci"
+  | "eyeTracking"
+  | "stimulus"
+  | "agent"
+  | "view"
+  | "keyboard"
+  | "suggestions"
+  | "home";
 
 interface SettingsStore extends Settings {
   set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode">>) => void;
@@ -175,6 +225,7 @@ export const useSettings = create<SettingsStore>()(
           agent: { ...current.agent, ...saved.agent },
           view: { ...current.view, ...saved.view },
           home: { ...current.home, ...saved.home },
+          keyboard: { ...current.keyboard, ...saved.keyboard },
           suggestions: { ...current.suggestions, ...saved.suggestions },
         };
       },

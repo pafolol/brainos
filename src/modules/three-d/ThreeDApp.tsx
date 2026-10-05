@@ -332,6 +332,7 @@ export default function ThreeDApp() {
               value={draft}
               onChange={(next) => useSceneUi.setState((ui) => ({ draft: typeof next === "function" ? next(ui.draft) : next }))}
               onSubmit={submit}
+              submitLabel="Send"
               placeholder={selectedName ? `Say what to do with ${selectedName}` : "Say what you would like to change"}
               className="scene-prompt flex-1"
             />

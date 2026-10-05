@@ -1,6 +1,6 @@
 import { SLOT_COUNT, slotId } from "../context/types";
 import type { FocusManager } from "../focus/FocusManager";
-import { COMPASS, DEFAULT_FREQUENCIES, flickerLevel, stimulusId, type Compass } from "./ssvep";
+import { COMPASS, DEFAULT_FREQUENCIES, FREQUENCY_TOLERANCE, flickerLevel, stimulusId } from "./ssvep";
 
 export interface StimulusConfig {
   enabled: boolean;
@@ -11,9 +11,10 @@ export interface StimulusConfig {
 }
 
 export interface StimulusTarget {
-  /** The action slot this stimulus stands for. */
+  /** What this stimulus stands for: an action slot, or a target a screen presents. */
   id: string;
-  position: Compass;
+  /** Where it is: a slot's compass point, or the number of a presented target. */
+  position: string;
   frequency: number;
 }
 
@@ -44,6 +45,10 @@ const REFRESH_SAMPLE = 40;
  * caller's decision (the eyes have chosen something to act on); until then
  * the screen is still.
  *
+ * A screen that is itself operated by SSVEP (the keyboard) presents its own
+ * targets instead: those flicker for as long as they are presented, whatever
+ * the setting, and the markers wait.
+ *
  * Brightness is recomputed on every animation frame from the time since
  * onset, so the frequencies hold on any display. The marker of a slot with
  * no action in it stays dark: there is nothing there to choose.
@@ -57,6 +62,7 @@ export class StimulusController {
   private frames = 0;
   private refreshHz = 0;
   private armed = false;
+  private presented: StimulusTarget[] | null = null;
 
   constructor(private focus: FocusManager) {}
 
@@ -75,8 +81,20 @@ export class StimulusController {
     this.apply(wasRunning, false);
   }
 
+  /**
+   * Flickers these focus targets, each at its frequency, in place of the
+   * action markers; null hands the flicker back to the markers. Presenting
+   * again restarts the flicker, with a new onset.
+   */
+  present(targets: StimulusTarget[] | null): void {
+    const wasRunning = this.running;
+    this.presented = targets;
+    if (this.running) this.start();
+    else if (wasRunning) this.halt();
+  }
+
   get running(): boolean {
-    return this.config.enabled && this.armed;
+    return this.presented !== null || (this.config.enabled && this.armed);
   }
 
   private apply(wasRunning: boolean, changed: boolean): void {
@@ -93,11 +111,34 @@ export class StimulusController {
 
   /** What flickers, and at what rate. */
   targets(): StimulusTarget[] {
+    if (this.presented) return this.presented;
     return COMPASS.slice(0, SLOT_COUNT).map((position, index) => ({
       id: slotId(index + 1),
       position,
       frequency: this.config.frequencies[index] ?? DEFAULT_FREQUENCIES[index],
     }));
+  }
+
+  /**
+   * The target flickering at (about) this frequency right now. The nearest
+   * wins, and only within the tolerance: a frequency between two means neither.
+   */
+  targetAt(frequency: number): string | null {
+    let best: string | null = null;
+    let distance = FREQUENCY_TOLERANCE;
+    for (const target of this.targets()) {
+      const gap = Math.abs(target.frequency - frequency);
+      if (gap <= distance && (best === null || gap < distance)) {
+        best = target.id;
+        distance = gap;
+      }
+    }
+    return best;
+  }
+
+  /** What a decoder that has just connected needs to know. */
+  status(): StimulusEvent {
+    return { active: this.running, onset: this.onset, targets: this.targets(), refreshHz: this.refreshHz };
   }
 
   stop(): void {
@@ -108,6 +149,8 @@ export class StimulusController {
 
   private start(): void {
     cancelAnimationFrame(this.frame);
+    // Whatever flickered before may not be among the targets now.
+    this.focus.clearStimulus();
     this.frames = 0;
     this.refreshHz = 0;
     this.frame = requestAnimationFrame((now) => {
@@ -129,10 +172,12 @@ export class StimulusController {
     this.frame = requestAnimationFrame(this.step);
     const elapsed = now - this.startedAt;
 
+    const own = this.presented !== null;
     this.targets().forEach((target, index) => {
       const lit = this.focus.has(target.id) && !this.focus.get(target.id)?.disabled;
       this.focus.setStimulus(
-        stimulusId(index + 1),
+        // An action flickers on its marker; a presented target flickers itself.
+        own ? target.id : stimulusId(index + 1),
         lit,
         lit ? this.config.depth * flickerLevel(target.frequency, elapsed) : 0,
       );
@@ -146,7 +191,7 @@ export class StimulusController {
   };
 
   private emit(active: boolean): void {
-    const event: StimulusEvent = { active, onset: this.onset, targets: this.targets(), refreshHz: this.refreshHz };
+    const event: StimulusEvent = { ...this.status(), active };
     for (const listener of [...this.listeners]) listener(event);
   }
 }

@@ -95,8 +95,9 @@ export class ConfirmationPolicy extends ContextMenuPolicy {
 }
 
 /**
- * Text entry: a detection on a key target becomes a TEXT command. Key targets are focus targets whose id is `key:<text>`; the
- * on-screen keyboard that registers them does not exist yet.
+ * Text entry: a detection on a key target becomes a TEXT command. Key
+ * targets are focus targets whose id is `key:<text>`, registered by the
+ * on-screen keyboard (`components/keyboard/GazeKeyboard.tsx`).
  */
 export class KeyboardPolicy implements IntentPolicy {
   static readonly PREFIX = "key:";

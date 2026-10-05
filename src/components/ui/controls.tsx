@@ -1,5 +1,8 @@
-import { useLayoutEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Keyboard } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Focusable } from "../../core/focus/Focusable";
+import { GazeKey } from "../keyboard/GazeKeyboard";
+import { KeyboardSheet } from "../keyboard/KeyboardSheet";
 
 interface FocusButtonProps {
   id: string;
@@ -155,9 +158,21 @@ interface TextTargetProps {
   /** A state setter: TEXT commands can arrive faster than React re-renders. */
   onChange: Dispatch<SetStateAction<string>>;
   onSubmit?: () => void;
+  /** What submitting does, on the on-screen keyboard's key: Send, Go, Run… */
+  submitLabel?: string;
   placeholder?: string;
+  /** What the field is for, shown above the text on the on-screen keyboard. Defaults to the placeholder. */
+  label?: string;
   prefix?: ReactNode;
   mono?: boolean;
+  /**
+   * Typed exactly as pressed on the on-screen keyboard: no automatic capital,
+   * no word suggestions. Defaults to `mono` (commands, paths, keys); set it
+   * for an address field.
+   */
+  plain?: boolean;
+  /** Offer the on-screen keyboard. Defaults to true. */
+  keyboard?: boolean;
   priority?: number;
   className?: string;
 }
@@ -165,44 +180,76 @@ interface TextTargetProps {
 /**
  * Text entry driven by TEXT commands rather than a DOM input, so typing
  * works identically from a keyboard, an on-screen keyboard or an external process.
+ *
+ * The keyboard button at its end opens the on-screen keyboard for it; like
+ * every key, it is pressed by resting the eyes on it.
  */
 export function TextTarget({
   id,
   value,
   onChange,
   onSubmit,
+  submitLabel,
   placeholder,
+  label,
   prefix,
   mono,
+  plain = mono,
+  keyboard = true,
   priority,
   className = "",
 }: TextTargetProps) {
+  const [typing, setTyping] = useState(false);
   return (
-    <Focusable
-      id={id}
-      priority={priority}
-      actions={["text", "submit"]}
-      onSelect={() => onSubmit?.()}
-      onText={(text) => onChange((current) => (text === "\b" ? current.slice(0, -1) : current + text))}
-      className={`fx-ring flex min-h-[3.6rem] items-center gap-3 rounded-2xl border border-line bg-panel px-5 text-[1.1rem] ${
-        mono ? "font-mono" : ""
-      } ${className}`}
-    >
-      {(state) => (
-        <>
-          {prefix && <span className="flex-none text-muted">{prefix}</span>}
-          <TextLine value={value}>
-            {value ? (
-              <span className="text-text">{value}</span>
-            ) : (
-              !state.focused && <span className="text-faint">{placeholder}</span>
+    <>
+      <Focusable
+        id={id}
+        priority={priority}
+        actions={["text", "submit"]}
+        onSelect={() => onSubmit?.()}
+        onText={(text) => onChange((current) => (text === "\b" ? current.slice(0, -1) : current + text))}
+        className={`fx-ring flex min-h-[3.6rem] items-center gap-3 rounded-2xl border border-line bg-panel px-5 text-[1.1rem] ${
+          mono ? "font-mono" : ""
+        } ${className}`}
+      >
+        {(state) => (
+          <>
+            {prefix && <span className="flex-none text-muted">{prefix}</span>}
+            <TextLine value={value}>
+              {value ? (
+                <span className="text-text">{value}</span>
+              ) : (
+                !state.focused && <span className="text-faint">{placeholder}</span>
+              )}
+              {state.focused && <span className="caret" />}
+              {state.focused && !value && <span className="ml-2 text-faint">{placeholder}</span>}
+            </TextLine>
+            {keyboard && (
+              <GazeKey
+                id={`${id}.keyboard`}
+                label={<Keyboard />}
+                title="Type with the eyes"
+                onPress={() => setTyping(true)}
+                tone="action"
+                className="gk-key-inline"
+              />
             )}
-            {state.focused && <span className="caret" />}
-            {state.focused && !value && <span className="ml-2 text-faint">{placeholder}</span>}
-          </TextLine>
-        </>
+          </>
+        )}
+      </Focusable>
+      {typing && (
+        <KeyboardSheet
+          label={label ?? placeholder ?? "Text"}
+          value={value}
+          onChange={onChange}
+          onClose={() => setTyping(false)}
+          onSubmit={onSubmit}
+          submitLabel={submitLabel}
+          plain={plain}
+          mono={mono}
+        />
       )}
-    </Focusable>
+    </>
   );
 }
 

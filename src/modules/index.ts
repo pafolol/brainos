@@ -5,6 +5,7 @@ import { browserModule } from "./browser";
 import { codeModule } from "./code";
 import { filesModule } from "./files";
 import { notesModule } from "./notes";
+import { keyboardModule } from "./keyboard";
 import { settingsModule } from "./settings";
 import { storeModule } from "./store";
 
@@ -17,6 +18,7 @@ export function registerBuiltinModules(): void {
   for (const module of [
     codeModule,
     threeDModule,
+    keyboardModule,
     browserModule,
     filesModule,
     storeModule,

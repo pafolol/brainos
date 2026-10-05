@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SSVEP stimulus</title>
+<style>
+  /* Same layout as the BrainOS contextual action surface: a named row at the
+     bottom for reading, and one coloured marker per action at each edge of the
+     screen for looking at. Only the markers flicker. */
+  :root {
+    --ink: #06070c;
+    --ink-high: #151826;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --panel-strong: rgba(255, 255, 255, 0.075);
+    --text: #eef0f8;
+    --muted: #9097ad;
+    --faint: #5b6178;
+  }
+  /* 1rem tracks the window: 16px at 1920x1080. */
+  html { font-size: clamp(9px, min(0.8334vw, 1.4815vh), 32px); background: var(--ink); }
+  html, body { height: 100%; overflow: hidden; }
+  body { margin: 0; position: relative; color: var(--text); background: var(--ink);
+         font: 1rem/1.45 "Figtree Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+         user-select: none; cursor: default; }
+
+  .marker { position: absolute; }
+  .marker[data-compass="N"] { top: 4rem; left: 50%; translate: -50% 0; }
+  .marker[data-compass="S"] { bottom: 0.8rem; left: 50%; translate: -50% 0; }
+  .marker[data-compass="W"] { left: 0.8rem; top: 50%; translate: 0 -50%; }
+  .marker[data-compass="E"] { right: 0.8rem; top: 50%; translate: 0 -50%; }
+
+  .pad { position: relative; width: 16rem; height: 2.6rem; border-radius: 1rem;
+         border: 0.14rem solid var(--slot-color);
+         background: color-mix(in srgb, var(--slot-color) 26%, var(--ink-high));
+         outline: 0.2rem solid transparent; outline-offset: 0.4rem; }
+  .marker[data-compass="W"] .pad, .marker[data-compass="E"] .pad { width: 2.6rem; height: 16rem; }
+  /* The light. No transition: easing would smear the frequency being decoded. */
+  .pad::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+                background: color-mix(in srgb, var(--slot-color) 55%, white);
+                box-shadow: 0 0 2.2rem 0.2rem color-mix(in srgb, var(--slot-color) 70%, transparent);
+                opacity: var(--flicker, 0); pointer-events: none; }
+  .marker.cued .pad, .marker.detected .pad { outline-color: var(--slot-color); }
+
+  .bar { position: absolute; left: 50%; bottom: 4.3rem; translate: -50% 0;
+         display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+  #status { display: flex; gap: 0.75rem; height: 1.4rem; align-items: center; font-size: 0.92rem; }
+  #status b { font-weight: 600; }
+  #status span { color: var(--muted); }
+  .row { display: flex; gap: 0.8rem; }
+  .slot { display: flex; align-items: center; gap: 0.8rem; width: 14.5rem; height: 4.1rem;
+          padding: 0 1rem; box-sizing: border-box; border-radius: 1.2rem;
+          border: 1px solid var(--line-strong);
+          background: color-mix(in srgb, var(--ink-high) 90%, transparent);
+          font-size: 1.1rem; font-weight: 650;
+          box-shadow: 0 1rem 2.4rem -1.2rem rgba(0, 0, 0, 0.9); }
+  .slot .key { display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem;
+               border-radius: 0.55rem; background: var(--slot-color); color: var(--ink);
+               font-size: 1.05rem; font-weight: 800; line-height: 1; }
+  .slot .score { margin-left: auto; color: var(--faint); font-size: 0.9rem; font-weight: 500;
+                 font-variant-numeric: tabular-nums; }
+  .slot.cued { border-color: var(--slot-color); }
+  .slot.detected { border-color: var(--slot-color);
+                   background: color-mix(in srgb, var(--slot-color) 30%, var(--ink-high)); }
+
+  #center { position: absolute; top: 42%; left: 50%; translate: -50% -50%; text-align: center;
+            white-space: pre-line; color: var(--muted); font-size: 1.3rem; line-height: 1.7; }
+</style>
+</head>
+<body>
+<div id="center">Loading…</div>
+<div class="bar">
+  <div id="status"></div>
+  <div class="row" id="row"></div>
+</div>
+<script>
+// Slot order and colours as in BrainOS: slot 1 is north, then west, south, east.
+const COMPASS = ["N", "W", "S", "E"];
+const NAMES = ["Up", "Left", "Down", "Right"];
+const ARROWS = ["↑", "←", "↓", "→"];
+const COLORS = ["#5aa9ff", "#ffc46b", "#5fe0a0", "#ff7ab8"];
+const DEPTH = 0.85;  // flicker contrast, 0 to 1
+
+const centerEl = document.getElementById("center");
+const statusEl = document.getElementById("status");
+const epoch = (ts) => (performance.timeOrigin + ts) / 1000;
+
+let cfg, markers = [], pads = [], slots = [], scoreEls = [], order = [], trial = 0;
+let phase = "idle", phaseStart = 0, flickerStart = 0, frames = 0;
+
+function post(event) {
+  fetch("event", { method: "POST", body: JSON.stringify(event), keepalive: true });
+}
+
+function setStatus(label, detail = "") {
+  statusEl.innerHTML = "";
+  statusEl.append(Object.assign(document.createElement("b"), { textContent: label }),
+                  Object.assign(document.createElement("span"), { textContent: detail }));
+}
+
+function mark(className, index) {
+  [markers, slots].forEach((group) =>
+    group.forEach((element, i) => element.classList.toggle(className, i === index)));
+}
+
+function darken() {
+  pads.forEach((pad) => pad.style.setProperty("--flicker", "0"));
+}
+
+function startCue(ts) {
+  phase = "cue";
+  phaseStart = ts;
+  const slot = order[trial];
+  mark("cued", slot);
+  setStatus(`Trial ${trial + 1} / ${order.length}`,
+            `Look at the ${ARROWS[slot]} ${NAMES[slot].toLowerCase()} marker`);
+}
+
+function advance(ts) {
+  if (phase === "measure" && ts - phaseStart >= 1000) {
+    const refreshHz = Math.round(frames / ((ts - phaseStart) / 1000));
+    post({ time: epoch(ts), event: "session_start", detail: `refresh_hz=${refreshHz}` });
+    if (cfg.mode === "live") {
+      phase = "free";
+      flickerStart = ts;
+      setStatus("Live", "Look at a marker to trigger its action");
+    } else {
+      startCue(ts);
+    }
+  } else if (phase === "cue" && ts - phaseStart >= cfg.cue_seconds * 1000) {
+    phase = "flicker";
+    flickerStart = ts;
+    post({ time: epoch(ts), event: "trial_start", trial,
+           frequency: cfg.frequencies[order[trial]] });
+  } else if (phase === "flicker" && ts - flickerStart >= cfg.trial_seconds * 1000) {
+    post({ time: epoch(ts), event: "trial_end", trial,
+           frequency: cfg.frequencies[order[trial]] });
+    darken();
+    mark("cued", -1);
+    trial += 1;
+    if (trial >= order.length) {
+      phase = "done";
+      post({ time: epoch(ts), event: "session_end" });
+      setStatus("Done", "You can close this tab");
+    } else {
+      phase = "rest";
+      phaseStart = ts;
+      setStatus(`Trial ${trial} / ${order.length}`, "Rest");
+    }
+  } else if (phase === "rest" && ts - phaseStart >= cfg.rest_seconds * 1000) {
+    startCue(ts);
+  }
+}
+
+function frame(ts) {
+  frames += 1;
+  advance(ts);
+  if (phase === "flicker" || phase === "free") {
+    // A sine sampled at draw time, as BrainOS does: any frequency renders on
+    // any display, and every marker's phase is zero (dark) at onset.
+    const elapsed = (ts - flickerStart) / 1000;
+    pads.forEach((pad, i) => {
+      const level = 0.5 * (1 - Math.cos(2 * Math.PI * cfg.frequencies[i] * elapsed));
+      pad.style.setProperty("--flicker", (DEPTH * level).toFixed(3));
+    });
+  }
+  requestAnimationFrame(frame);
+}
+
+async function pollDetection() {
+  try {
+    const state = await (await fetch("state")).json();
+    const slot = cfg.frequencies.indexOf(state.detected);
+    mark("detected", slot);
+    scoreEls.forEach((element, i) => {
+      element.textContent = state.scores[i] === undefined ? "" : state.scores[i].toFixed(2);
+    });
+    if (phase === "free") {
+      setStatus("Live", slot < 0 ? "Look at a marker to trigger its action"
+                                 : `Detected ${ARROWS[slot]} ${NAMES[slot]} (${state.detected} Hz)`);
+    }
+  } catch (error) { /* the session script was stopped */ }
+}
+
+async function init() {
+  cfg = await (await fetch("config")).json();
+  cfg.frequencies = cfg.frequencies.slice(0, COMPASS.length);
+  const row = document.getElementById("row");
+  cfg.frequencies.forEach((frequency, i) => {
+    const marker = document.createElement("div");
+    marker.className = "marker";
+    marker.dataset.compass = COMPASS[i];
+    marker.style.setProperty("--slot-color", COLORS[i]);
+    const pad = document.createElement("div");
+    pad.className = "pad";
+    marker.append(pad);
+    document.body.append(marker);
+
+    const slot = document.createElement("div");
+    slot.className = "slot";
+    slot.style.setProperty("--slot-color", COLORS[i]);
+    slot.innerHTML = `<span class="key">${ARROWS[i]}</span><span>${NAMES[i]} · ${frequency} Hz</span>`
+                   + `<span class="score"></span>`;
+    row.append(slot);
+
+    markers.push(marker); pads.push(pad); slots.push(slot);
+    scoreEls.push(slot.querySelector(".score"));
+  });
+  // Every block shows each frequency once, in random order.
+  for (let block = 0; block < cfg.repetitions; block++) {
+    const indices = cfg.frequencies.map((_, i) => i);
+    for (let i = indices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    order.push(...indices);
+  }
+  centerEl.textContent = cfg.mode === "live"
+    ? "Click to start.\nLook at a marker to trigger its action."
+    : "Click to start.\nLook at the outlined marker while it flickers.";
+  document.body.addEventListener("click", () => {
+    if (phase !== "idle") return;
+    document.documentElement.requestFullscreen?.().catch(() => {});
+    phase = "measure";
+    frames = 0;
+    phaseStart = performance.now();
+    centerEl.textContent = "";
+    if (cfg.mode === "live") setInterval(pollDetection, 150);
+  });
+  requestAnimationFrame(frame);
+}
+
+init();
+</script>
+</body>
+</html>

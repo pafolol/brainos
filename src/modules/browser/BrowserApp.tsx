@@ -103,8 +103,10 @@ export default function BrowserApp() {
             const target = normalise(address);
             if (target) open(target);
           }}
+          submitLabel="Go"
           prefix={<Globe className="size-[1.2rem]" />}
           placeholder="Search or enter an address"
+          plain
           className="flex-1"
         />
         {url && (
