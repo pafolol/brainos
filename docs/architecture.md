@@ -628,8 +628,8 @@ load on the accelerator and on the CPU and kept on the faster: small
 networks often run slower on a laptop GPU, which spends most of a run moving
 data there and back. On a laptop measured while writing this, the models
 went from about 60 ms a frame (all on DirectML, mesh run three times) to
-about 20 ms (all on the CPU, mesh batched), which lets the loop keep up with
-a 30 fps camera. `BRAINOS_GAZE_TIMING=1` prints where a frame's time goes;
+about 15 ms with a face in view (all on the CPU, mesh batched), so the loop
+now keeps up with its 30 fps camera. `BRAINOS_GAZE_TIMING=1` prints where a frame's time goes;
 `cargo test --release -- --ignored model_timings` times each network.
 
 **Steadiness.** The fixation filter is sized from the shake measured at
