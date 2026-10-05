@@ -137,14 +137,18 @@ export async function runGuidedDemo(): Promise<void> {
     await gazeAtTarget("brain", 1100);
     await step(useSettings.getState().view.dwellMs + 600);
 
-    // The tile is selected and its four actions are flickering.
-    await step(2000);
+    // The tile is selected: the island says the flashing is starting, then its actions flicker.
+    await step(useSettings.getState().bci.flashWaitMs + 1800);
     // Slot 1, at the top of the screen, is "Open" for the tile being looked at.
     detectSsvep(slotId(1), 0.93);
     await step(2800);
 
     settings.patch("stimulus", { enabled: false });
     await step(400);
+    // Out again by the eyes alone: a long look at Home, on the left edge.
+    await gazeAtTarget("shell.home", 900);
+    await step(useSettings.getState().view.selectStartMs + 700);
+    // In case the stare did not hold.
     send({ type: "HOME" });
     await step(1100);
 
