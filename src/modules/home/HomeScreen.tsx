@@ -167,6 +167,8 @@ export function HomeScreen() {
   useContextProvider(
     "home.module",
     ({ entityId }) => {
+      // The shelf is not on screen while searching, so none of its apps is offered.
+      if (searching) return null;
       const module = modules.find((m) => m.id === entityId);
       if (carried) {
         const target = module;
@@ -218,7 +220,7 @@ export function HomeScreen() {
         ],
       };
     },
-    [registered, home, ideas, moving],
+    [registered, home, ideas, moving, searching],
   );
   // A carried tile can be put anywhere, so moving shows every app too.
   const focusedId = useFocusStore((s) => (s.scope === HOME_SCOPE ? s.focusedId : null));
@@ -250,7 +252,7 @@ export function HomeScreen() {
         aria-hidden={active}
       >
         {!moving && (
-          <div className="mx-auto mt-[1.2rem] w-[52rem] flex-none">
+          <div className="mx-auto mt-[4.4rem] w-[52rem] flex-none">
             <TextTarget
               id="home.search"
               value={query}

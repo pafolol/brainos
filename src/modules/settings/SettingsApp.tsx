@@ -743,13 +743,13 @@ export default function SettingsApp() {
   const current = SECTIONS.find((s) => s.id === section);
 
   return (
-    <div className="mx-auto grid h-full w-[92rem] max-w-full grid-cols-[19rem_minmax(0,1fr)] gap-[1.4rem]">
+    <div className="mx-auto grid h-full w-[92rem] max-w-full grid-cols-[22rem_minmax(0,1fr)] gap-[1.4rem]">
       <nav className="panel flex flex-col gap-1.5 p-4">
         <TextTarget
           id="settings.search"
           value={query}
           onChange={setQuery}
-          placeholder="Search settings"
+          placeholder="Search"
           prefix={<Search className="size-5" />}
           className="mb-2"
         />

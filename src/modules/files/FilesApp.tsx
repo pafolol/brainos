@@ -87,7 +87,8 @@ export default function FilesApp() {
     const saved = editing.kind === "task" ? reminders.renameTask(editing.id, editText) : reminders.renameList(editing.id, editText);
     // The sheet closes either way, so a refusal is said out loud.
     if (!saved) {
-      notify("No se guardó el cambio", editText.trim() ? "Ya existe una lista con ese nombre." : "El nombre no puede quedar vacío.", "warning");
+      const why = !editText.trim() ? "El nombre no puede quedar vacío." : editing.kind === "list" ? "Ya existe una lista con ese nombre." : "La tarea ya no existe.";
+      notify("No se guardó el cambio", why, "warning");
     }
   };
   const suggestionsEnabled = useSettings((state) => state.suggestions.enabled);

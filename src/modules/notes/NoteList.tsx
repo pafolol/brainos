@@ -20,10 +20,10 @@ export function NoteList() {
   useContextProvider(
     "notes.note",
     ({ entityId: id }) => {
-      const note = id?.startsWith(NOTE_PREFIX) ? notes.find((item) => item.name === id.slice(NOTE_PREFIX.length)) : undefined;
+      const note = id?.startsWith(NOTE_PREFIX) ? shown.find((item) => item.name === id.slice(NOTE_PREFIX.length)) : undefined;
       return note ? noteContext(note, listOps) : null;
     },
-    [notes],
+    [notes, query],
     10,
   );
 
