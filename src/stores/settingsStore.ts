@@ -69,8 +69,15 @@ export interface Settings {
     /** Most requests in one day; a ceiling on what the key can be charged. */
     dailyCap: number;
   };
-  /** Module ids the user pinned; they come first on the home screen. */
-  pinned: string[];
+  /** How the home screen is laid out. */
+  home: {
+    /** Module ids in the order the user arranged them; apps not listed follow. */
+    order: string[];
+    /** Module ids kept off the home screen. */
+    hidden: string[];
+    /** Tiles in a row; 0 lets the screen decide. */
+    columns: number;
+  };
   /** Shows the developer overlay and the gaze indicator. */
   developerMode: boolean;
 }
@@ -103,14 +110,14 @@ export const DEFAULT_SETTINGS: Settings = {
     serverUrl: "http://127.0.0.1:4096",
   },
   suggestions: { enabled: false, dailyCap: 1000 },
-  pinned: [],
+  home: { order: [], hidden: [], columns: 0 },
   developerMode: false,
 };
 
-type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view" | "suggestions";
+type Section = "sound" | "inputs" | "bci" | "eyeTracking" | "stimulus" | "agent" | "view" | "suggestions" | "home";
 
 interface SettingsStore extends Settings {
-  set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode" | "pinned">>) => void;
+  set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode">>) => void;
   /** Shallow-merges into one nested section. */
   patch: <K extends Section>(section: K, patch: Partial<Settings[K]>) => void;
   reset: () => void;
@@ -131,13 +138,18 @@ export const useSettings = create<SettingsStore>()(
     }),
     {
       name: "brainos.settings",
-      version: 5,
+      version: 6,
       // v3 and v5 changed the model everyone starts on (now Luna). Existing
       // installs move to it once, whatever they had; a choice made afterwards
       // is kept.
       // v4 replaced the P300 flash settings with SSVEP flicker frequencies.
+      // v6 replaced pinning with an order for every tile; pinned apps stay in front.
       migrate: (persisted, version) => {
-        const saved = (persisted ?? {}) as Partial<Settings>;
+        const saved = (persisted ?? {}) as Partial<Settings> & { pinned?: string[] };
+        if (version < 6) {
+          saved.home = { order: saved.pinned ?? [], hidden: [], columns: 0 };
+          delete saved.pinned;
+        }
         if (version < 5 && saved.agent) saved.agent = { ...saved.agent, model: DEFAULT_AGENT_MODEL };
         if (version < 4) delete saved.stimulus;
         return saved;
@@ -162,6 +174,7 @@ export const useSettings = create<SettingsStore>()(
           stimulus: { ...current.stimulus, ...saved.stimulus, enabled: false },
           agent: { ...current.agent, ...saved.agent },
           view: { ...current.view, ...saved.view },
+          home: { ...current.home, ...saved.home },
           suggestions: { ...current.suggestions, ...saved.suggestions },
         };
       },
