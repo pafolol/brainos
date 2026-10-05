@@ -1276,29 +1276,3 @@ body {
   font-size: 1.6rem;
   color: var(--text);
 }
-
-/* Calibration with motion reduced: the ring around a dot fills clockwise
-   while frames are collected, instead of closing in. Nothing moves, so it
-   is exempt from the reduced-motion rule above: it is the only cue that
-   the dot is being recorded. */
-@property --fill {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
-.calibration-fill {
-  background: conic-gradient(var(--sig-gaze) var(--fill), color-mix(in srgb, var(--sig-gaze) 25%, transparent) 0);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 0.3rem), #000 calc(100% - 0.28rem));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 0.3rem), #000 calc(100% - 0.28rem));
-}
-
-:root .calibration-fill[data-collecting] {
-  animation: calibration-fill var(--collect-ms, 1000ms) linear forwards !important;
-}
-
-@keyframes calibration-fill {
-  to {
-    --fill: 360deg;
-  }
-}
