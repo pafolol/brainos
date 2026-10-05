@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Ellipsis } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { FocusScope } from "../../core/focus/Focusable";
+import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { HOME_SCOPE } from "../../core/focus/types";
 import { inputEngine } from "../../core/input/InputEngine";
@@ -27,20 +28,22 @@ const MAX_ROWS = 3;
 
 const span = (count: number, each: number) => count * each + (count - 1) * GAP_REM;
 
-/** Where apps are added from, and the one app that brings hidden ones back. */
-const STORE = "store";
+/** The one app that brings hidden ones back. */
 const SETTINGS = "settings";
 
-/** The last tile: not an app, but the way to more of them. */
+/** The most tiles on the shelf. The last is always `MORE`. */
+const SHELF = 8;
+
+/** The last tile of the shelf: not an app, but the way to the rest of them. */
 const MORE: BrainModule = {
   id: "home-more",
-  name: "Get more apps",
-  description: "Opens the Store",
+  name: "All apps",
+  description: "Shows every app",
   accent: "#9aa3b8",
-  icon: <Plus />,
+  icon: <Ellipsis />,
   artwork: (
     <div className="tile-logo">
-      <Plus strokeWidth={1.2} />
+      <Ellipsis strokeWidth={2} />
     </div>
   ),
   component: () => null,
@@ -65,7 +68,8 @@ export function HomeScreen() {
   /** The tile that has been picked up, until it is put down. */
   const [moving, setMoving] = useState<string | null>(null);
   const carried = modules.find((m) => m.id === moving);
-  const hasStore = modules.some((m) => m.id === STORE);
+  /** Every app is shown, not just the shelf. */
+  const [all, setAll] = useState(false);
 
   /** Puts the carried tile where `target` is; the tiles between shift over. */
   const place = (target: string) => {
@@ -89,6 +93,28 @@ export function HomeScreen() {
 
   const active = useShell((s) => s.activeModuleId !== null);
 
+  // Back, or opening an app, returns to the shelf.
+  useEffect(() => {
+    if (!all) return;
+    return pushBackHandler(() => {
+      setAll(false);
+      return true;
+    });
+  }, [all]);
+  useEffect(() => {
+    if (active) setAll(false);
+  }, [active]);
+
+  // Focus goes to the first app that was not on the shelf, and back to the
+  // tile that showed it.
+  const firstExtra = modules[SHELF - 1]?.id;
+  const wasAll = useRef(all);
+  useEffect(() => {
+    if (wasAll.current === all) return;
+    wasAll.current = all;
+    focusManager.focus(all && firstExtra ? firstExtra : MORE.id);
+  }, [all, firstExtra]);
+
   const ideas = useSuggestions({
     text: homeSituation(modules, recent, new Date().getHours()),
     moves: [
@@ -108,8 +134,7 @@ export function HomeScreen() {
     ({ entityId }) => {
       const module = modules.find((m) => m.id === entityId);
       if (carried) {
-        const last = modules[modules.length - 1];
-        const target = module ?? (entityId === MORE.id ? last : undefined);
+        const target = module;
         return {
           id: "home.module.moving",
           label: `Moving ${carried.name}`,
@@ -160,8 +185,9 @@ export function HomeScreen() {
     },
     [registered, home, ideas, moving],
   );
+  // A carried tile can be put anywhere, so moving shows every app too.
   const focusedId = useFocusStore((s) => (s.scope === HOME_SCOPE ? s.focusedId : null));
-  const tiles = hasStore ? [...modules, MORE] : modules;
+  const tiles = all || moving ? modules : [...modules.slice(0, SHELF - 1), MORE];
   const focused = tiles.find((m) => m.id === focusedId);
   const columns = columnsFor(tiles.length, home.columns);
   const rows = Math.ceil(tiles.length / columns);
@@ -201,10 +227,10 @@ export function HomeScreen() {
                   moving={module.id === moving}
                   onSelect={
                     moving
-                      ? // Onto itself puts it back; onto the last tile sends it to the end.
-                        () => (module.id === moving ? setMoving(null) : place(module === MORE ? modules[modules.length - 1].id : module.id))
+                      ? // Onto itself puts it back.
+                        () => (module.id === moving ? setMoving(null) : place(module.id))
                       : module === MORE
-                        ? () => void openModule(STORE)
+                        ? () => setAll(true)
                         : undefined
                   }
                 />
