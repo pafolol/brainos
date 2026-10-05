@@ -158,3 +158,35 @@ describe("AI ideas for lists", () => {
     expect(situation).toContain('"ideas"');
   });
 });
+
+describe("renaming", () => {
+  it("renames a task, trimmed, and refuses an empty name or an unknown task", () => {
+    const store = createRemindersStore(testStorage());
+    const id = store.getState().addTask({ title: "Comprar leche", date: "2026-10-04", listId: DEFAULT_LISTS[0].id, category: "Compras" });
+
+    expect(store.getState().renameTask(id, "  Comprar pan  ")).toBe(true);
+    expect(store.getState().tasks[0].title).toBe("Comprar pan");
+    expect(store.getState().renameTask(id, "   ")).toBe(false);
+    expect(store.getState().renameTask("nobody", "Algo")).toBe(false);
+    expect(store.getState().tasks[0].title).toBe("Comprar pan");
+  });
+
+  it("renames a list, and refuses an empty name or one another list has", () => {
+    const store = createRemindersStore(testStorage());
+    const [first, second] = store.getState().lists;
+
+    expect(store.getState().renameList(first.id, " Colegio ")).toBe(true);
+    expect(store.getState().lists[0]).toEqual({ id: first.id, name: "Colegio" });
+    expect(store.getState().renameList(first.id, "")).toBe(false);
+    expect(store.getState().renameList(first.id, second.name.toUpperCase())).toBe(false);
+    expect(store.getState().renameList("nobody", "Otra")).toBe(false);
+    expect(store.getState().lists[0].name).toBe("Colegio");
+  });
+
+  it("lets a list keep its own name with different capitals", () => {
+    const store = createRemindersStore(testStorage());
+    const [first] = store.getState().lists;
+    expect(store.getState().renameList(first.id, first.name.toUpperCase())).toBe(true);
+    expect(store.getState().lists[0].name).toBe(first.name.toUpperCase());
+  });
+});

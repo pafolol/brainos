@@ -24,6 +24,10 @@ interface ReminderState {
   selectTask: (id: string) => void;
   toggleTask: (id: string) => void;
   deleteTask: (id: string) => void;
+  /** False when the name is empty or the task is gone: nothing changed. */
+  renameTask: (id: string, title: string) => boolean;
+  /** False when the name is empty, taken by another list, or the list is gone. */
+  renameList: (id: string, name: string) => boolean;
 }
 
 type PersistedReminderState = Pick<ReminderState, "lists" | "tasks" | "selectedDate" | "selectedListId" | "selectedTaskId">;
@@ -45,6 +49,12 @@ const memoryStorage = (): StateStorage => {
     removeItem: (name) => void values.delete(name),
   };
 };
+
+/** Whether a list other than `exceptId` already has this name. */
+function nameTaken(lists: ReminderList[], name: string, exceptId?: string): boolean {
+  const wanted = name.toLocaleLowerCase("es");
+  return lists.some((list) => list.id !== exceptId && list.name.toLocaleLowerCase("es") === wanted);
+}
 
 export function createRemindersStore(storage?: StateStorage) {
   const localStorageStorage: StateStorage =
@@ -78,7 +88,7 @@ export function createRemindersStore(storage?: StateStorage) {
         },
         addList: (name) => {
           const cleanName = name.trim();
-          if (!cleanName || get().lists.some((list) => list.name.toLocaleLowerCase("es") === cleanName.toLocaleLowerCase("es"))) {
+          if (!cleanName || nameTaken(get().lists, cleanName)) {
             return null;
           }
           const id = makeReminderId();
@@ -98,6 +108,19 @@ export function createRemindersStore(storage?: StateStorage) {
             tasks: state.tasks.filter((task) => task.id !== id),
             selectedTaskId: state.selectedTaskId === id ? null : state.selectedTaskId,
           })),
+        renameTask: (id, title) => {
+          const clean = title.trim();
+          if (!clean || !get().tasks.some((task) => task.id === id)) return false;
+          set((state) => ({ tasks: state.tasks.map((task) => (task.id === id ? { ...task, title: clean } : task)) }));
+          return true;
+        },
+        renameList: (id, name) => {
+          const clean = name.trim();
+          const { lists } = get();
+          if (!clean || !lists.some((list) => list.id === id) || nameTaken(lists, clean, id)) return false;
+          set((state) => ({ lists: state.lists.map((list) => (list.id === id ? { ...list, name: clean } : list)) }));
+          return true;
+        },
       }),
       {
         name: REMINDERS_STORAGE_KEY,
