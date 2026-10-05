@@ -232,7 +232,9 @@ const SETUPS = {
 
 const pct = (value: number) => `${Math.round(value * 100)}%`.padStart(5);
 
-describe("typing with deviated eyes (simulation)", () => {
+// Hundreds of simulated seconds of typing: a busy machine needs more than
+// the default five.
+describe("typing with deviated eyes (simulation)", { timeout: 30_000 }, () => {
   it("prints accuracy and speed across offsets and wander", () => {
     const rows: string[] = [];
     for (const wanderPx of [15, 40, 70]) {
