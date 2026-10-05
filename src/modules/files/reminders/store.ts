@@ -7,7 +7,6 @@ export const REMINDERS_STORAGE_KEY = "brainos.reminders";
 export interface NewReminder {
   title: string;
   date: string;
-  time?: string | null;
   listId: string;
   category: ReminderCategory;
 }
@@ -28,6 +27,14 @@ interface ReminderState {
 }
 
 type PersistedReminderState = Pick<ReminderState, "lists" | "tasks" | "selectedDate" | "selectedListId" | "selectedTaskId">;
+
+const RETIRED_DEFAULT_LISTS: Record<string, string> = {
+  "list-mercado": "list-compras",
+  "list-ropa": "list-general",
+  "list-trabajo": "list-tareas",
+  "list-personal": "list-general",
+  "list-casa": "list-general",
+};
 
 const memoryStorage = (): StateStorage => {
   const values = new Map<string, string>();
@@ -63,7 +70,6 @@ export function createRemindersStore(storage?: StateStorage) {
             ...input,
             id,
             title: input.title.trim(),
-            time: input.time?.trim() || null,
             completed: false,
           };
           set((state) => ({ tasks: [...state.tasks, task], selectedTaskId: id }));
@@ -105,14 +111,32 @@ export function createRemindersStore(storage?: StateStorage) {
         }),
         merge: (persisted, current) => {
           const saved = (persisted ?? {}) as Partial<PersistedReminderState>;
-          const lists = Array.isArray(saved.lists) && saved.lists.length ? saved.lists : current.lists;
-          const tasks = Array.isArray(saved.tasks) ? saved.tasks : current.tasks;
+          const savedLists = Array.isArray(saved.lists) && saved.lists.length
+            ? saved.lists.filter((list) => !RETIRED_DEFAULT_LISTS[list.id])
+            : current.lists;
+          const defaultListIds = new Set(DEFAULT_LISTS.map((list) => list.id));
+          const lists = [
+            ...DEFAULT_LISTS.map((defaultList) => savedLists.find((list) => list.id === defaultList.id) ?? defaultList),
+            ...savedLists.filter((list) => !defaultListIds.has(list.id)),
+          ];
+          const availableLists = lists.length ? lists : current.lists;
+          const validCategories = new Set<string>(["Compras", "Trabajo", "Casa", "Personal", "Otro"]);
+          const tasks = (Array.isArray(saved.tasks) ? saved.tasks : current.tasks).map((task) => {
+            const { time: _legacyTime, ...withoutLegacyTime } = task as ReminderTask & { time?: unknown };
+            return {
+              ...withoutLegacyTime,
+              listId: RETIRED_DEFAULT_LISTS[task.listId] ?? task.listId,
+              category: validCategories.has(task.category) ? task.category : "Otro",
+            };
+          });
           return {
             ...current,
             ...saved,
-            lists,
+            lists: availableLists,
             tasks,
-            selectedListId: lists.some((list) => list.id === saved.selectedListId) ? saved.selectedListId! : lists[0].id,
+            selectedListId: availableLists.some((list) => list.id === saved.selectedListId)
+              ? saved.selectedListId!
+              : RETIRED_DEFAULT_LISTS[saved.selectedListId ?? ""] ?? availableLists[0].id,
             selectedTaskId: tasks.some((task) => task.id === saved.selectedTaskId) ? saved.selectedTaskId! : null,
           };
         },

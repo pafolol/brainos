@@ -1,4 +1,4 @@
-export const REMINDER_CATEGORIES = ["Compras", "Trabajo", "Casa", "Personal", "Estudio", "Ropa", "General"] as const;
+export const REMINDER_CATEGORIES = ["Compras", "Trabajo", "Casa", "Personal", "Otro"] as const;
 
 export type ReminderCategory = (typeof REMINDER_CATEGORIES)[number];
 
@@ -11,7 +11,6 @@ export interface ReminderTask {
   id: string;
   title: string;
   date: string;
-  time: string | null;
   listId: string;
   category: ReminderCategory;
   completed: boolean;
@@ -19,7 +18,7 @@ export interface ReminderTask {
 
 export type IdeasByList = Record<string, string[]>;
 
-export const DEFAULT_LISTS: ReminderList[] = ["Mercado", "Ropa", "Compras", "Trabajo", "Personal", "Casa", "General"].map(
+export const DEFAULT_LISTS: ReminderList[] = ["Compras", "Tareas", "General"].map(
   (name) => ({ id: `list-${name.toLocaleLowerCase("es")}`, name }),
 );
 
@@ -42,6 +41,10 @@ export function shiftDate(dateKey: string, days: number): string {
 
 export function tasksForDateAndList(tasks: ReminderTask[], date: string, listId: string): ReminderTask[] {
   return tasks.filter((task) => task.date === date && task.listId === listId);
+}
+
+export function tasksForDate(tasks: ReminderTask[], date: string): ReminderTask[] {
+  return tasks.filter((task) => task.date === date);
 }
 
 /** Accepts only a complete, bounded set of suggestions for the lists on screen. */

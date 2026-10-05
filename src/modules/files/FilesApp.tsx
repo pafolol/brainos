@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronUp, Circle, Clock3, List, Plus, Sparkles } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, Circle, List, Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { useFocusStore } from "../../core/focus/focusStore";
@@ -9,7 +9,7 @@ import type { Situation, Suggestion } from "../../core/suggest/types";
 import { useContextProvider } from "../../hooks/useContextActions";
 import { useSuggestions } from "../../hooks/useSuggestions";
 import { useSettings } from "../../stores/settingsStore";
-import { DEFAULT_LISTS, REMINDER_CATEGORIES, listIdeasSituation, parseListIdeas, tasksForDateAndList, todayKey, type IdeasByList, type ReminderCategory } from "./reminders/model";
+import { DEFAULT_LISTS, REMINDER_CATEGORIES, listIdeasSituation, parseListIdeas, tasksForDate, todayKey, type IdeasByList, type ReminderCategory } from "./reminders/model";
 import { ReminderCalendar } from "./reminders/ReminderCalendar";
 import { useReminders } from "./reminders/store";
 
@@ -18,7 +18,6 @@ type Screen = "tasks" | "date" | "lists" | "add";
 interface TaskDraft {
   title: string;
   date: string;
-  time: string;
   category: ReminderCategory;
 }
 
@@ -42,52 +41,12 @@ function formatHeading(dateKey: string): string {
 }
 
 function initialDraft(date: string): TaskDraft {
-  return { title: "", date, time: "", category: "General" };
+  return { title: "", date, category: "Otro" };
 }
 
 function categoryForList(name: string): ReminderCategory {
   const normalized = name.toLocaleLowerCase("es");
-  return REMINDER_CATEGORIES.find((category) => category.toLocaleLowerCase("es") === normalized) ?? (normalized === "mercado" ? "Compras" : "General");
-}
-
-function TimeWheel({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const [storedHour, storedMinute] = value ? value.split(":").map(Number) : [9, 0];
-  const minuteStep = 5;
-  const changeHour = (delta: number) => onChange(`${String((storedHour + delta + 24) % 24).padStart(2, "0")}:${String(storedMinute).padStart(2, "0")}`);
-  const changeMinute = (delta: number) => {
-    const totalMinutes = (storedHour * 60 + storedMinute + delta * minuteStep + 1440) % 1440;
-    onChange(`${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`);
-  };
-
-  return (
-    <div className="rounded-2xl border border-line bg-panel p-4" aria-label="Selector de hora">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2 text-[0.95rem] font-semibold text-muted"><Clock3 className="size-5" /> Hora opcional</span>
-        <FocusButton
-          id="reminders.task.time.clear"
-          label={value ? "Quitar hora" : "Sin hora"}
-          onSelect={() => onChange("")}
-          active={!value}
-          className="!min-h-[2.7rem] !px-3 !text-[0.9rem]"
-        />
-      </div>
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <div className="grid justify-items-center gap-1 rounded-xl bg-panel-strong p-2">
-          <FocusButton id="reminders.task.time.hour.up" label={<ChevronUp />} onSelect={() => changeHour(-1)} className="!min-h-[2.6rem] !w-full !justify-center !px-2" />
-          <FocusButton id="reminders.task.time.hour.value" label={String(storedHour).padStart(2, "0")} onSelect={() => onChange(`${String(storedHour).padStart(2, "0")}:${String(storedMinute).padStart(2, "0")}`)} active={Boolean(value)} className="!min-h-[3.2rem] !w-full !justify-center !px-3 !font-mono !text-[1.5rem]" />
-          <FocusButton id="reminders.task.time.hour.down" label={<ChevronDown />} onSelect={() => changeHour(1)} className="!min-h-[2.6rem] !w-full !justify-center !px-2" />
-          <span className="text-[0.8rem] text-muted">Hora</span>
-        </div>
-        <span className="font-mono text-[1.5rem] text-muted">:</span>
-        <div className="grid justify-items-center gap-1 rounded-xl bg-panel-strong p-2">
-          <FocusButton id="reminders.task.time.minute.up" label={<ChevronUp />} onSelect={() => changeMinute(-1)} className="!min-h-[2.6rem] !w-full !justify-center !px-2" />
-          <FocusButton id="reminders.task.time.minute.value" label={String(storedMinute).padStart(2, "0")} onSelect={() => onChange(`${String(storedHour).padStart(2, "0")}:${String(storedMinute).padStart(2, "0")}`)} active={Boolean(value)} className="!min-h-[3.2rem] !w-full !justify-center !px-3 !font-mono !text-[1.5rem]" />
-          <FocusButton id="reminders.task.time.minute.down" label={<ChevronDown />} onSelect={() => changeMinute(1)} className="!min-h-[2.6rem] !w-full !justify-center !px-2" />
-          <span className="text-[0.8rem] text-muted">Minuto · 5 min</span>
-        </div>
-      </div>
-    </div>
-  );
+  return REMINDER_CATEGORIES.find((category) => category.toLocaleLowerCase("es") === normalized) ?? (normalized === "mercado" ? "Compras" : "Otro");
 }
 
 export default function FilesApp() {
@@ -110,8 +69,8 @@ export default function FilesApp() {
 
   const currentList = lists.find((list) => list.id === selectedListId) ?? lists[0] ?? DEFAULT_LISTS[0];
   const visibleTasks = useMemo(
-    () => tasksForDateAndList(tasks, selectedDate, currentList.id),
-    [tasks, selectedDate, currentList.id],
+    () => tasksForDate(tasks, selectedDate),
+    [tasks, selectedDate],
   );
   const currentTask = visibleTasks.find((task) => task.id === selectedTaskId) ?? visibleTasks[0] ?? null;
   const listSignature = lists.map((list) => `${list.id}:${list.name}`).join("|");
@@ -217,12 +176,7 @@ export default function FilesApp() {
       setFormError("Escribe un nombre para la tarea.");
       return;
     }
-    const cleanTime = draft.time.trim();
-    if (cleanTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(cleanTime)) {
-      setFormError("La hora debe escribirse como 18:00.");
-      return;
-    }
-    useReminders.getState().addTask({ ...draft, title: cleanTitle, time: cleanTime || null, listId: useReminders.getState().selectedListId });
+    useReminders.getState().addTask({ ...draft, title: cleanTitle, listId: useReminders.getState().selectedListId });
     setFormError("");
     setScreen("tasks");
   }, [draft]);
@@ -256,7 +210,7 @@ export default function FilesApp() {
     () => ({
       id: "reminders.zones",
       label: currentTask ? "Recordatorios" : "Recordatorios del día",
-      detail: currentTask ? currentTask.title : `${currentList.name} · ${formatDay(selectedDate)}`,
+      detail: currentTask ? currentTask.title : `Todas las listas · ${formatDay(selectedDate)}`,
       actions: [
         { id: "changeDate", label: "Fecha", icon: "history", description: "Elegir otro día", execute: changeDate },
         { id: "openLists", label: "Listas", icon: "plan", description: "Cambiar o crear una lista", execute: openLists },
@@ -343,7 +297,7 @@ export default function FilesApp() {
         </div>
         <div className="hidden items-center gap-3 rounded-full border border-line bg-panel px-5 py-3 text-[1rem] text-muted sm:flex">
           <CalendarDays className="size-5 text-[var(--accent)]" />
-          <span>{currentList.name}</span>
+          <span>{screen === "tasks" ? "Todas las listas" : currentList.name}</span>
         </div>
       </header>
 
@@ -491,7 +445,7 @@ export default function FilesApp() {
                     )}
                   </div>
 
-                  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                  <div className="mt-5 grid gap-3">
                     <FocusButton
                       id="reminders.task.date"
                       label={formatDay(draft.date)}
@@ -499,9 +453,6 @@ export default function FilesApp() {
                       onSelect={() => setDraftDateOpen(true)}
                       className="!min-h-[4rem] !justify-start !whitespace-normal !text-left"
                     />
-                  </div>
-                  <div className="mt-4 max-w-[22rem]">
-                    <TimeWheel value={draft.time} onChange={(time) => setDraft((current) => ({ ...current, time }))} />
                   </div>
 
                 </div>
@@ -557,8 +508,8 @@ export default function FilesApp() {
             })()}
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-[0.88rem] font-semibold uppercase tracking-[0.18em] text-muted">Lista seleccionada</p>
-                <h2 className="mt-1 font-display text-[1.9rem] font-light text-text">{currentList.name}</h2>
+                <p className="text-[0.88rem] font-semibold uppercase tracking-[0.18em] text-muted">Vista general</p>
+                <h2 className="mt-1 font-display text-[1.9rem] font-light text-text">Tareas de todas las listas</h2>
               </div>
               <p className="rounded-full border border-line bg-panel px-4 py-2 text-[0.95rem] text-muted">
                 {visibleTasks.length} {visibleTasks.length === 1 ? "tarea" : "tareas"}
@@ -570,7 +521,7 @@ export default function FilesApp() {
                 <div>
                   <CalendarDays className="mx-auto mb-4 size-10 text-[var(--accent)]" />
                   <p className="font-display text-[1.35rem] font-light text-text">No hay tareas para este día</p>
-                  <p className="mt-2 text-[1rem] text-muted">Usa «Agregar» para crear un recordatorio en {currentList.name}.</p>
+                  <p className="mt-2 text-[1rem] text-muted">No hay tareas para este día en ninguna lista. Usa «Agregar» para crear un recordatorio.</p>
                 </div>
               </div>
             ) : (
@@ -591,9 +542,9 @@ export default function FilesApp() {
                       >
                         <span className="min-w-0 flex-1">
                           <span className={`block truncate text-[1.17rem] font-semibold ${task.completed ? "text-muted line-through" : "text-text"}`}>{task.title}</span>
-                          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.92rem] text-muted">
-                            <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-3 py-1 text-[var(--accent)]">{task.category}</span>
-                            {task.time && <span>{task.time}</span>}
+                           <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.92rem] text-muted">
+                             <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-3 py-1 text-[var(--accent)]">{task.category}</span>
+                             <span className="rounded-full border border-line px-3 py-1">{lists.find((list) => list.id === task.listId)?.name ?? "Lista eliminada"}</span>
                           </span>
                         </span>
                         {selected && <span className="hidden flex-none text-[0.88rem] font-semibold text-[var(--accent)] sm:block">SELECCIONADA</span>}
