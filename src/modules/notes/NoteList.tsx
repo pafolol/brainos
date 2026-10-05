@@ -49,7 +49,7 @@ export function NoteList() {
       </div>
 
       {notes.length > 0 && shown.length === 0 && (
-        <p className="px-1 py-6 text-[1.2rem] text-muted">Nothing matches "{query.trim()}"</p>
+        <p className="px-1 py-6 text-[1.2rem] text-muted">Nothing matches “{query.trim()}”</p>
       )}
 
       <div className="grid grid-cols-4 gap-[1.2rem]">
