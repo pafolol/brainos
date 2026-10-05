@@ -75,20 +75,20 @@ export function HomeScreen() {
   /** What is typed into the search; while there is any, results take the shelf's place. */
   const [query, setQuery] = useState("");
   const words = query.trim();
-  const [found, setFound] = useState<ResultGroup[]>([]);
+  const [found, setFound] = useState<{ words: string; groups: ResultGroup[] }>({ words: "", groups: [] });
   const searching = words !== "" && !moving;
 
   // ponytail: asks every module on each keystroke, and Notes reads its files to answer.
   // Typing by eye is slow enough; debounce here if a physical keyboard makes it stutter.
   useEffect(() => {
     if (!words) {
-      setFound([]);
+      setFound({ words: "", groups: [] });
       return;
     }
     let current = true;
     void searchModules(registered, words).then((groups) => {
       // An answer to words that have since changed is dropped.
-      if (current) setFound(groups);
+      if (current) setFound({ words, groups });
     });
     return () => {
       current = false;
@@ -99,6 +99,8 @@ export function HomeScreen() {
   useEffect(() => {
     if (!words) return;
     return pushBackHandler(() => {
+      // The keyboard sheet owns Back while it is open.
+      if (focusManager.scope !== HOME_SCOPE) return false;
       setQuery("");
       return true;
     });
@@ -238,7 +240,7 @@ export function HomeScreen() {
 
   const apps = searching ? appResults(registered, words, (id) => void openModule(id)) : [];
   const groups: ResultGroup[] = searching
-    ? [...(apps.length ? [{ id: "apps", label: "Apps", results: apps }] : []), ...found]
+    ? [...(apps.length ? [{ id: "apps", label: "Apps", results: apps }] : []), ...(found.words === words ? found.groups : [])]
     : [];
 
   return (
@@ -265,7 +267,7 @@ export function HomeScreen() {
 
         {searching ? (
           <div className="scroll-y mx-auto flex min-h-0 w-[52rem] flex-1 flex-col gap-2 py-[1.4rem]">
-            {groups.length === 0 && <p className="px-2 py-6 text-[1.2rem] text-muted">Nothing here matches “{words}”</p>}
+            {groups.length === 0 && found.words === words && <p className="px-2 py-6 text-[1.2rem] text-muted">Nothing here matches “{words}”</p>}
             {groups.map((group) => (
               <Fragment key={group.id}>
                 <SectionTitle>{group.label}</SectionTitle>

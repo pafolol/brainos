@@ -4,6 +4,7 @@ import { LogoArt, LogoIcon } from "../../components/ui/LogoArt";
 import { defineModule } from "../../core/modules/registry";
 import { notesStore } from "../../core/runtime";
 import { openModule } from "../../core/shell/shell";
+import { notify } from "../../stores/notificationStore";
 import { searchNotes } from "./search";
 
 export const notesModule = defineModule({
@@ -22,6 +23,8 @@ export const notesModule = defineModule({
       openModule("notes");
       // Loaded on demand: the board editor stays out of the shell's bundle.
       // Closing first ends an assistant task on whatever note was open.
-      void import("./notesUi").then((ui) => ui.closeNote().then(() => ui.openNote(name)));
+      void import("./notesUi")
+        .then((ui) => ui.closeNote().then(() => ui.openNote(name)))
+        .catch(() => notify("This note can't be opened", undefined, "warning"));
     }),
 });

@@ -293,13 +293,20 @@ export default function StoreApp() {
     else notify(`${app.manifest.name} cannot start`, "Update it, or remove it, from its actions", "warning");
   };
 
+  const fits = <T,>(items: T[] | null | undefined, text: (item: T) => (string | undefined)[]) =>
+    (items ?? []).map((item, index) => ({ item, index })).filter(({ item }) => matches(query, ...text(item)));
+  const backedShown = fits(backed, (app) => [app.name, app.description, app.repo]);
+  const communityShown = fits(community, (repo) => [repo.repo, repo.description]);
+  const installedShown = fits(installed, (app) => [app.manifest.name, app.manifest.description, app.source.repo]);
+  const noMatch = <Empty>Nothing matches “{query.trim()}”</Empty>;
+
   // An installed app is one thing to look at; what can be done with it is in
   // the action slots, where Remove is asked about before it runs.
   useContextProvider(
     "store.installed",
     ({ entityId }) => {
       if (tab !== "installed" || pending || !entityId?.startsWith(INSTALLED)) return null;
-      const app = installed.find((item) => INSTALLED + item.manifest.id === entityId);
+      const app = installedShown.find(({ item }) => INSTALLED + item.manifest.id === entityId)?.item;
       if (!app) return null;
       return {
         id: `store.installed.${app.error ? "broken" : "ready"}`,
@@ -317,7 +324,7 @@ export default function StoreApp() {
         ],
       };
     },
-    [installed, tab, pending, backed],
+    [installed, query, tab, pending, backed],
     1,
   );
 
@@ -463,13 +470,6 @@ export default function StoreApp() {
       </div>
     );
   }
-
-  const fits = <T,>(items: T[] | null | undefined, text: (item: T) => (string | undefined)[]) =>
-    (items ?? []).map((item, index) => ({ item, index })).filter(({ item }) => matches(query, ...text(item)));
-  const backedShown = fits(backed, (app) => [app.name, app.description, app.repo]);
-  const communityShown = fits(community, (repo) => [repo.repo, repo.description]);
-  const installedShown = fits(installed, (app) => [app.manifest.name, app.manifest.description, app.source.repo]);
-  const noMatch = <Empty>Nothing matches “{query.trim()}”</Empty>;
 
   const failedToLoad = problem?.at === "list";
 

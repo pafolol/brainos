@@ -2,8 +2,10 @@ import { ArrowLeft, CalendarDays, Check, Circle, List, Pencil, Plus, Search, Spa
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardSheet } from "../../components/keyboard/KeyboardSheet";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
+import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { Focusable } from "../../core/focus/Focusable";
+import { moduleScope } from "../../core/focus/types";
 import { matches } from "../../core/search/match";
 import { pushBackHandler } from "../../core/shell/shell";
 import { refreshSuggestionKey } from "../../core/suggest";
@@ -70,6 +72,10 @@ export default function FilesApp() {
   /** Words typed into the task search; while there are any, tasks of every day are listed. */
   const [search, setSearch] = useState("");
   const searchWords = search.trim();
+  // The search belongs to the tasks screen; leaving it ends the search.
+  useEffect(() => {
+    if (screen !== "tasks") setSearch("");
+  }, [screen]);
   // Typing can hide the task a delete confirmation names, so the confirmation is dropped.
   useEffect(() => setPendingDeleteId(null), [searchWords]);
   /** The task or list whose name is being rewritten in the keyboard sheet. */
@@ -262,6 +268,8 @@ export default function FilesApp() {
   useEffect(
     () =>
       pushBackHandler(() => {
+        // The keyboard sheet owns Back while it is open.
+        if (focusManager.scope !== moduleScope("files")) return false;
         if (searchWords && screen === "tasks") {
           setSearch("");
           return true;
