@@ -1084,6 +1084,11 @@ body {
   background: var(--sig-websocket);
 }
 
+/* Typing moves the head out of the box to reach the letters: no box while a keyboard is up. */
+body:has(.ssvep-keyboard) .head-indicator {
+  display: none;
+}
+
 /* No face in view: nothing to show. */
 .head-indicator[data-lost] .head-indicator-dot {
   opacity: 0;
