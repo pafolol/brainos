@@ -810,7 +810,7 @@ body {
 --------------------------------------------------------------------------- */
 .dwell-rail {
   position: absolute;
-  right: 1.1rem;
+  right: 4.2rem;
   top: 50%;
   z-index: 10;
   display: flex;

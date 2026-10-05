@@ -1,8 +1,11 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DwellControl } from "../ui/DwellControl";
 import { useFocusStore } from "../../core/focus/focusStore";
-import { useSettings } from "../../stores/settingsStore";
+import { MAX_ZOOM, MIN_ZOOM, useSettings } from "../../stores/settingsStore";
+
+const ZOOM_STEP = 1.2;
+const ZOOM_RATE = 1.6;
 
 function isScrollable(element: HTMLElement): boolean {
   const overflow = getComputedStyle(element).overflowY;
@@ -26,7 +29,10 @@ export function ModuleScrollRail({ moduleId }: { moduleId: string }) {
   const focusedId = useFocusStore((state) => state.focusedId);
   const { scrollSpeed, scrollStep, dwellMs, toleranceMs } = useSettings((state) => state.view);
   const target = useRef<HTMLElement | null>(null);
+  const zoomTarget = useRef<HTMLElement | null>(null);
+  const zoomFactor = useRef(1);
   const [edges, setEdges] = useState({ top: true, bottom: true });
+  const [zoomEdges, setZoomEdges] = useState({ in: false, out: false });
 
   const updateEdges = useCallback((element: HTMLElement | null) => {
     const next = {
@@ -39,6 +45,13 @@ export function ModuleScrollRail({ moduleId }: { moduleId: string }) {
   const measure = useCallback(() => {
     const root = document.querySelector<HTMLElement>(`[data-module-surface="${moduleId}"]`);
     target.current = root ? findScrollable(root, focusedId) : null;
+    const content = target.current?.firstElementChild instanceof HTMLElement ? target.current.firstElementChild : target.current;
+    if (content !== zoomTarget.current) {
+      if (zoomTarget.current) zoomTarget.current.style.zoom = "";
+      zoomTarget.current = content;
+      zoomFactor.current = 1;
+      setZoomEdges({ in: false, out: false });
+    }
     updateEdges(target.current);
   }, [focusedId, moduleId, updateEdges]);
 
@@ -65,6 +78,21 @@ export function ModuleScrollRail({ moduleId }: { moduleId: string }) {
     updateEdges(target.current);
   };
 
+  const zoomBy = (ratio: number) => {
+    if (!target.current) measure();
+    const content = target.current?.firstElementChild instanceof HTMLElement ? target.current.firstElementChild : target.current;
+    if (!content) return;
+    if (content !== zoomTarget.current) {
+      zoomTarget.current = content;
+      zoomFactor.current = 1;
+    }
+    zoomFactor.current = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomFactor.current * ratio));
+    content.style.zoom = String(zoomFactor.current);
+    const next = { in: zoomFactor.current >= MAX_ZOOM, out: zoomFactor.current <= MIN_ZOOM };
+    setZoomEdges((current) => current.in === next.in && current.out === next.out ? current : next);
+    updateEdges(target.current);
+  };
+
   return (
     <div className="dwell-rail" aria-label="Controles de desplazamiento">
       <DwellControl
@@ -86,6 +114,27 @@ export function ModuleScrollRail({ moduleId }: { moduleId: string }) {
         toleranceMs={toleranceMs}
         onHold={(seconds) => scroll(scrollSpeed * seconds)}
         onStep={() => scroll(scrollStep)}
+      />
+      <span className="dwell-rail-gap" />
+      <DwellControl
+        id={`${moduleId}.zoom.in`}
+        label="Acercar"
+        icon={<ZoomIn />}
+        disabled={zoomEdges.in}
+        dwellMs={dwellMs}
+        toleranceMs={toleranceMs}
+        onHold={(seconds) => zoomBy(Math.pow(ZOOM_RATE, seconds))}
+        onStep={() => zoomBy(ZOOM_STEP)}
+      />
+      <DwellControl
+        id={`${moduleId}.zoom.out`}
+        label="Alejar"
+        icon={<ZoomOut />}
+        disabled={zoomEdges.out}
+        dwellMs={dwellMs}
+        toleranceMs={toleranceMs}
+        onHold={(seconds) => zoomBy(Math.pow(1 / ZOOM_RATE, seconds))}
+        onStep={() => zoomBy(1 / ZOOM_STEP)}
       />
     </div>
   );
