@@ -23,7 +23,7 @@ import {
   type ThemeName,
 } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
-import { useSsvepCalibration, type CalibrationOutcome } from "../../stores/ssvepCalibrationStore";
+import { signalNow, useSsvepCalibration, type CalibrationOutcome } from "../../stores/ssvepCalibrationStore";
 import { useTelemetry } from "../../stores/telemetryStore";
 import { GazeLiveView } from "./GazeLiveView";
 import { SECTION_LIST, sectionsMatching, type SectionId } from "./sections";
@@ -192,6 +192,9 @@ function Bci() {
   const bci = useSettings((s) => s.bci);
   const outcomes = useSsvepCalibration((s) => s.outcomes);
   const decoders = useTelemetry((s) => s.socket.clients);
+  // Reported about once a second, so this row follows the headset as it comes and goes.
+  const signal = useSsvepCalibration((s) => s.signal);
+  const arriving = signalNow(signal);
   const stimulus = useSettings((s) => s.stimulus);
   const { patch } = useSettings.getState();
   const problems = frequencyProblems(stimulus.frequencies);
@@ -218,7 +221,11 @@ function Bci() {
             ? "Runs with the desktop app. Here, start it yourself: python tools/eeg/ssvep_decoder.py"
             : bci.decoder
               ? decoders > 0
-                ? "Running: reading the headset's stream and watching what flickers"
+                ? arriving === false
+                  ? "Running, but no signal from the headset: check it is on and streaming"
+                  : arriving
+                    ? `Running: receiving the headset's signal, ${signal?.samplesPerSecond ?? 0} samples a second`
+                    : "Running: reading the headset's stream and watching what flickers"
                 : "Starting…"
               : "Reads the headset's stream and detects what you look at. Needs Python with websockets, numpy and scipy."
         }

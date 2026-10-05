@@ -10,6 +10,8 @@ import { pushBackHandler } from "../../core/shell/shell";
 import { useCountdown } from "../../hooks/useCountdown";
 import { useSettings } from "../../stores/settingsStore";
 import {
+  NO_LOOKS,
+  signalNow,
   useSsvepCalibration,
   type CalibrationOutcome,
   type CalibrationResult,
@@ -27,6 +29,10 @@ const PAUSE_MS = 400;
 /** How long a decoder has to say it is there, and to send its verdict. */
 const ANSWER_MS = 3000;
 const VERDICT_MS = 8000;
+/** How long a set waits for the headset's signal before giving up on it. */
+const SIGNAL_WAIT_MS = 20_000;
+/** This many looks lost one after another, and the run stops: the signal has gone. */
+const LOST_IN_A_ROW = 3;
 /** The result is left by itself after this long, unless Calibrate again is chosen first. */
 const DONE_SECONDS = 3;
 
@@ -53,10 +59,48 @@ function answer<T>(read: () => T | null, timeoutMs: number): Promise<T | null> {
 }
 
 type Phase =
-  /** Waiting for the decoder to answer about a set. */
-  | { set: number; look: null }
+  /** Waiting, before a set's first look or after its last: for the decoder, or for the headset's signal. */
+  | { set: number; look: null; waiting?: "signal" }
   | { set: number; look: { number: number; total: number; cue: number | null; flickering: boolean } }
   | { outcomes: CalibrationOutcome[] };
+
+/**
+ * Whether the run is working, as it goes: is the headset's signal reaching
+ * the decoder, how many looks it has scored, and in how many of them the key
+ * that was looked at scored highest. A run where that last number stays low
+ * is not going to give a usable threshold, and it is better seen now than
+ * read in the result.
+ */
+function CalibrationStatus() {
+  const signal = useSsvepCalibration((s) => s.signal);
+  const looks = useSsvepCalibration((s) => s.looks);
+  // A report grows stale by the clock, with nothing arriving to say so.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const arriving = signalNow(signal);
+  const headset =
+    arriving === null
+      ? "Headset: the decoder is not reporting"
+      : arriving
+        ? `Headset: receiving signal, ${signal?.samplesPerSecond ?? 0} samples a second`
+        : "Headset: no signal";
+  const scored = looks.recorded + looks.lost;
+  return (
+    <span className="ssvep-calibration-status" data-state={arriving === null ? "unknown" : arriving ? "good" : "bad"}>
+      <span>{headset}</span>
+      {scored > 0 && (
+        <span>
+          Looks recorded: {looks.recorded} of {scored}
+          {looks.cued > 0 && ` · right key on top: ${looks.right} of ${looks.cued}`}
+        </span>
+      )}
+    </span>
+  );
+}
 
 function CalibrationRun() {
   const slotFrequencies = useSettings((s) => s.stimulus.frequencies);
@@ -68,6 +112,14 @@ function CalibrationRun() {
     let cancelled = false;
     /** A set the decoder has been told about and has not finished. */
     let underway = false;
+    /** The run cannot go on (no decoder, no signal): the sets after this one are not tried. */
+    let halted = false;
+    const halt = (message: string): CalibrationResult => {
+      if (underway) say("cancel");
+      underway = false;
+      halted = true;
+      return { ok: false, message };
+    };
     const say = (
       state: "start" | "trial" | "rest" | "end" | "cancel",
       extra: { frequencies?: number[]; cue?: number | null } = {},
@@ -77,15 +129,24 @@ function CalibrationRun() {
     const run = async (index: number): Promise<CalibrationResult | null> => {
       const { targets, frequencies, rounds } = sets[index];
       const cells = frequencies.map((frequency, at) => ({ id: ssvepCellId(at), position: String(at + 1), frequency }));
-      useSsvepCalibration.setState({ trialSeconds: null, result: null });
+      useSsvepCalibration.setState({ trialSeconds: null, result: null, looks: NO_LOOKS });
       setPhase({ set: index, look: null });
       underway = true;
       say("start", { frequencies: [...frequencies] });
       const seconds = await answer(() => useSsvepCalibration.getState().trialSeconds, ANSWER_MS);
       if (cancelled) return null;
-      if (seconds === null) {
-        underway = false;
-        return { ok: false, message: "No decoder answered: run python tools/eeg/ssvep_decoder.py" };
+      if (seconds === null) return halt("No decoder answered: switch the SSVEP decoder on in Settings, under BCI");
+      // Nothing can be learnt from looks the headset is not there for. A
+      // decoder that says it has no signal is waited for; one that does not
+      // say (an older one) is taken at its word, as before.
+      if (signalNow(useSsvepCalibration.getState().signal) === false) {
+        setPhase({ set: index, look: null, waiting: "signal" });
+        const arrived = await answer(
+          () => (signalNow(useSsvepCalibration.getState().signal) === true ? true : null),
+          SIGNAL_WAIT_MS,
+        );
+        if (cancelled) return null;
+        if (!arrived) return halt("No signal from the headset: check it is on and streaming, then calibrate again");
       }
       const plan = calibrationPlan(targets, rounds);
       for (const [at, cue] of plan.entries()) {
@@ -102,6 +163,9 @@ function CalibrationRun() {
         say("rest");
         await sleep(PAUSE_MS);
         if (cancelled) return null;
+        if (useSsvepCalibration.getState().looks.lostInARow >= LOST_IN_A_ROW) {
+          return halt("The headset's signal stopped during calibration: check it, then calibrate again");
+        }
       }
       setPhase({ set: index, look: null });
       say("end");
@@ -117,8 +181,8 @@ function CalibrationRun() {
         const result = await run(index);
         if (result === null) return;
         outcomes.push({ label: set.label, result });
-        // With no decoder there is nothing to ask about the next set either.
-        if (result.message.startsWith("No decoder")) break;
+        // With no decoder or no signal there is nothing to learn from the next set either.
+        if (halted) break;
       }
       useSsvepCalibration.setState({ outcomes });
       setPhase({ outcomes });
@@ -170,7 +234,9 @@ function CalibrationRun() {
   const look = phase.look;
   const middle =
     look === null
-      ? "Waiting for the decoder…"
+      ? phase.waiting === "signal"
+        ? "Waiting for the headset's signal…"
+        : "Waiting for the decoder…"
       : look.cue === null
         ? "Look here, at no key"
         : look.flickering
@@ -206,6 +272,7 @@ function CalibrationRun() {
             {set.label}, set {phase.set + 1} of {sets.length}
             {look && `: look ${look.number} of ${look.total}`}. Back cancels.
           </small>
+          <CalibrationStatus />
         </div>
       </div>
     </div>

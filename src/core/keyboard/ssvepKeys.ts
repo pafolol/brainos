@@ -92,26 +92,6 @@ export function cellsAt(tree: KeyNode[], path: readonly number[], targets: Ssvep
   return cells;
 }
 
-/** Focus-target-style id of the cell that opens every key, when the top shows predicted letters. */
-export const ALL_KEYS_ID = "keyboard.ssvep.all";
-const ALL_KEYS: KeySpec = { id: ALL_KEYS_ID, kind: "group" };
-
-/**
- * The top of the keyboard when it predicts: the likeliest next letters, one
- * to a cell and likeliest first, so the expected letter takes one look
- * instead of two or three. The last cell opens the whole tree for any other
- * key, and with six cells Delete has one too. `letters` uses " " for a space.
- */
-export function predictiveCells(letters: readonly string[], targets: SsvepTargets): (KeyNode | null)[] {
-  const fixed: KeySpec[] = targets === 6 ? [BACKSPACE, ALL_KEYS] : [ALL_KEYS];
-  const room = targets - fixed.length;
-  const likely: (KeyNode | null)[] = letters
-    .slice(0, room)
-    .map((letter) => (letter === " " ? SPACE : texts(letter)[0]));
-  while (likely.length < room) likely.push(null);
-  return [...likely, ...fixed];
-}
-
 /**
  * The looks of a calibration run, in order: the index of the cell to look
  * at, or null for a look at no cell (the middle of the screen), which tells

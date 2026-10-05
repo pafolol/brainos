@@ -348,20 +348,16 @@ in this mode the action row is hidden. The tree (letters, space, delete, a few
 marks, accent, shift) is data in `src/core/keyboard/ssvepKeys.ts`.
 
 Four predicted words sit still in the middle of the screen, and resting the
-eyes on one types it (the keyboard's "time on a key"). With Suggestions on and
-a key saved in Settings, the words come from the model, which reads the
-sentence and so can offer the next word before any of it is typed
-(`src/core/keyboard/aiWords.ts`, one request per change of the text, counted
-against the daily allowance); the built-in word list shows at once and fills
-in whenever the model has not answered. Both keyboards use them.
+eyes on one types it (the keyboard's "time on a key"). Whenever an OpenAI key
+is saved in Settings and there is a connection, the words come from the model,
+which reads the sentence and so can offer the next word before any of it is
+typed (`src/core/keyboard/aiWords.ts`, one request per change of the text,
+whatever the Suggestions switch says and outside the daily allowance); the
+built-in word list shows at once and stands in whenever the model has not
+answered or cannot be asked.
 
-**Predict** changes what the cells hold at the top: the likeliest next
-letters, one to a cell and likeliest first, in place of the groups; a last
-cell ("abc") opens the groups for any other key, and with six cells Delete
-has a cell too. The expected letter then takes one look. The letters come
-from the same request as the words, and from the word lists without a model.
-A cell never changes while it flickers, so the rest after a choice lasts
-until the model has answered, 2.5 s at most.
+The groups are always the same letters in the same cells, in alphabetical
+order, so where a letter is can be learnt once.
 
 **Settings → BCI → SSVEP calibration** finds the decoder's threshold, the way
 the eye tracker is calibrated: a screen of its own, with the keyboard's cells
@@ -375,6 +371,14 @@ one, `rest`, `end`); the decoder scores every look, takes the threshold
 half-way between what a looked-at cell scores and what the others reach,
 keeps it per set in `tools/eeg/ssvep_calibration.json` for the next start, and
 answers with how many looks it told apart. A run takes about four minutes.
+The decoder also says, about once a second, whether EEG is reaching it
+(`{ "decoder": { "streaming", "samplesPerSecond" } }`), and during a run how
+each look went (`{ "calibration": "look", "recorded", "right" }`). The
+calibration screen shows both: whether the headset's signal is arriving, how
+many looks were recorded, and in how many the key looked at scored highest. A
+set does not start without a signal (it waits twenty seconds, then says so),
+and a run stops when three looks in a row are lost. Settings and the keyboard
+say when the decoder is running but the headset is not.
 BrainOS can also ask what is kept for a set (`state: "query"` with the
 frequencies; the answer is `{ "calibration": "saved", "found", "today",
 "threshold", … }`), which is how a calibration made earlier in the day is

@@ -1,7 +1,7 @@
 import { Volume2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AimKey, GazeKey } from "../../components/keyboard/GazeKey";
-import { SsvepKeyboard, SsvepPredictKey, SsvepTargetsKey } from "../../components/keyboard/SsvepKeyboard";
+import { SsvepKeyboard, SsvepTargetsKey } from "../../components/keyboard/SsvepKeyboard";
 import { Focusable } from "../../core/focus/Focusable";
 import { useGazeTyping } from "../../hooks/useGazeTyping";
 import { usePredictions } from "../../hooks/usePredictions";
@@ -50,7 +50,6 @@ export default function KeyboardApp() {
           </div>
         </Focusable>
 
-        <SsvepPredictKey className="w-[10rem]" />
         <SsvepTargetsKey className="w-[9rem]" />
         <AimKey className="w-[9rem]" />
         <GazeKey
@@ -67,7 +66,7 @@ export default function KeyboardApp() {
         />
       </div>
 
-      <SsvepKeyboard typing={typing} letters={predicted.letters} lettersReady={predicted.ready} />
+      <SsvepKeyboard typing={typing} />
     </div>
   );
 }

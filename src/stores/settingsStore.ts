@@ -81,8 +81,6 @@ export interface Settings {
     learnAim: boolean;
     /** SSVEP keys: how many flicker at once. Fewer are easier to tell apart; more type faster. */
     ssvepTargets: SsvepTargets;
-    /** SSVEP keys: show the likeliest next letters first, one to a cell. */
-    ssvepPredict: boolean;
   };
   agent: {
     /** Which coding agent the Code module drives. */
@@ -144,7 +142,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
   view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, stareSelectMs: 5000, defaultZoom: MIN_ZOOM },
-  keyboard: { dwellMs: 1000, toleranceMs: 300, learnAim: true, ssvepTargets: 4, ssvepPredict: false },
+  keyboard: { dwellMs: 1000, toleranceMs: 300, learnAim: true, ssvepTargets: 4 },
   agent: {
     backend: "opencode",
     model: DEFAULT_AGENT_MODEL,
@@ -226,7 +224,12 @@ export const useSettings = create<SettingsStore>()(
             followPointer: false,
           },
           stimulus: { ...current.stimulus, ...saved.stimulus, enabled: false },
-          agent: { ...current.agent, ...saved.agent },
+          // Every start is on the default model, whatever was saved: a model
+          // that stopped answering (a subscription that lapsed, a provider
+          // that changed) must not leave the assistant unavailable with no
+          // hands-free way to pick another. A model picked in the picker
+          // lasts until the app is closed.
+          agent: { ...current.agent, ...saved.agent, model: DEFAULT_AGENT_MODEL },
           view: { ...current.view, ...saved.view },
           home: { ...current.home, ...saved.home },
           keyboard: { ...current.keyboard, ...saved.keyboard },

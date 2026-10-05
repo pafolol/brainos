@@ -1,12 +1,11 @@
 import { ArrowBigUp, ArrowBigUpDash, ArrowLeft, Delete } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   cellsAt,
   isGroup,
   keyboardFrequencies,
   keysOf,
   pathAfter,
-  predictiveCells,
   ssvepCellId,
   ssvepTree,
   type KeyNode,
@@ -16,6 +15,7 @@ import { stimulus } from "../../core/runtime";
 import { system } from "../../core/system";
 import type { GazeTyping } from "../../hooks/useGazeTyping";
 import { useSettings } from "../../stores/settingsStore";
+import { signalNow, useSsvepCalibration } from "../../stores/ssvepCalibrationStore";
 import { useTelemetry } from "../../stores/telemetryStore";
 import { GazeKey } from "./GazeKey";
 
@@ -25,13 +25,6 @@ import { GazeKey } from "./GazeKey";
  * old one: it starts over at every onset.
  */
 const REST_MS = 750;
-/**
- * Predicting letters: the longest the cells wait for the model before they
- * flicker with the built-in guess. What a cell holds never changes while it
- * flickers, so the model has to answer during the rest or sit this one out.
- */
-const PREDICTION_WAIT_MS = 2500;
-
 /** Predicted words on offer: a 2 x 2 block in the middle of the screen. */
 const WORDS_SHOWN = 4;
 
@@ -39,10 +32,6 @@ const LETTER = /^\p{L}$/u;
 
 interface SsvepKeyboardProps {
   typing: GazeTyping;
-  /** The likeliest next letters, likeliest first; a space is " ". */
-  letters: string[];
-  /** Whether `letters` already has the model's say about the text as it is. */
-  lettersReady: boolean;
 }
 
 /** How a cell reads and what it is called. */
@@ -68,15 +57,15 @@ interface Face {
  * screen, as far from every cell as it gets, and resting the eyes on one
  * types it: a whole word for one look, with nothing more flickering.
  *
- * Predicting letters ("Predict") changes the top: instead of the groups, the
- * cells hold the likeliest next letters, one each, and a last cell opens the
- * groups for anything else. The expected letter then takes one look.
+ * The groups are always the same letters in the same cells, in alphabetical
+ * order, so where a letter is can be learnt once and found without reading.
  */
-export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardProps) {
+export function SsvepKeyboard({ typing }: SsvepKeyboardProps) {
   const targets = useSettings((s) => s.keyboard.ssvepTargets);
   const slotFrequencies = useSettings((s) => s.stimulus.frequencies);
   const controllers = useTelemetry((s) => s.socket.clients);
   const decoderOn = useSettings((s) => s.bci.decoder);
+  const noSignal = useSsvepCalibration((s) => signalNow(s.signal) === false);
 
   // These keys are no use without a decoder, so opening them starts BrainOS's
   // own, once, unless one is already connected (the user's, from a terminal).
@@ -86,41 +75,21 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
   }, []);
 
   const tree = useMemo(() => ssvepTree(targets), [targets]);
-  const predict = useSettings((s) => s.keyboard.ssvepPredict);
   const [path, setPath] = useState<number[]>([]);
-  /** Predicting: the groups were opened for a key that was not among the letters. */
-  const [browsing, setBrowsing] = useState(false);
-  /**
-   * Choices made, and the choice the cells last started flickering after.
-   * It opens on a rest, so the first letters can be the model's too.
-   */
+  /** Choices made, and the choice the cells last started flickering after. It opens on a rest. */
   const [choices, setChoices] = useState(1);
   const [settled, setSettled] = useState(0);
   const resting = choices !== settled;
-  const restedSince = useRef(performance.now());
-  const choose = () => {
-    restedSince.current = performance.now();
-    setChoices((n) => n + 1);
-  };
+  const choose = () => setChoices((n) => n + 1);
 
-  // A path belongs to its tree and its mode.
-  useEffect(() => {
-    setPath([]);
-    setBrowsing(false);
-  }, [tree, predict]);
+  // A path belongs to its tree.
+  useEffect(() => setPath([]), [tree]);
 
-  const predicting = predict && !browsing && path.length === 0;
   useEffect(() => {
     if (!resting) return;
-    const wait = predicting && !lettersReady ? PREDICTION_WAIT_MS : REST_MS;
-    const left = wait - (performance.now() - restedSince.current);
-    const timer = setTimeout(() => setSettled(choices), Math.max(0, left));
+    const timer = setTimeout(() => setSettled(choices), REST_MS);
     return () => clearTimeout(timer);
-  }, [resting, choices, predicting, lettersReady]);
-
-  // The letters on the cells are settled while still, and stay put while they flicker.
-  const shownLetters = useRef(letters);
-  if (resting) shownLetters.current = letters;
+  }, [resting, choices]);
 
   const frequencies = keyboardFrequencies(targets, slotFrequencies).join();
   useEffect(() => {
@@ -135,7 +104,7 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
     return () => stimulus.present(null);
   }, [resting, frequencies]);
 
-  const cells = predicting ? predictiveCells(shownLetters.current, targets) : cellsAt(tree, path, targets);
+  const cells = cellsAt(tree, path, targets);
   const letter = (value: string) => (LETTER.test(value) ? typing.letterLabel(value) : value);
 
   const act = (key: KeySpec) => {
@@ -157,12 +126,9 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
     const cell = cells[index];
     if (!cell) return;
     if (isGroup(cell)) setPath([...path, index]);
-    else if (cell.kind === "group") setBrowsing(true);
     else {
       act(cell);
       setPath(pathAfter(path, cell));
-      // After a key the letters come back; Back and Delete keep the place.
-      if (cell.kind !== "back" && cell.kind !== "backspace") setBrowsing(false);
     }
     choose();
   };
@@ -205,8 +171,6 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
         return { label: "Space", title: "Space", tone: "action" };
       case "backspace":
         return { label: <Delete />, title: "Delete", tone: "action" };
-      case "group":
-        return { label: "abc ⋯", title: "Every key, in groups", tone: "action" };
       case "back":
         return {
           label: (
@@ -233,7 +197,7 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
 
   return (
     <div className="gaze-keyboard ssvep-keyboard" data-resting={resting || undefined}>
-      {controllers === 0 && (
+      {controllers === 0 ? (
         <div className="ssvep-status">
           {!system.native
             ? "No decoder connected: run python tools/eeg/ssvep_decoder.py"
@@ -241,6 +205,9 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
               ? "Starting the decoder…"
               : "The decoder is off: switch it on in Settings, under BCI"}
         </div>
+      ) : (
+        // The decoder is there but deaf: nothing looked at will be detected.
+        noSignal && <div className="ssvep-status">No signal from the headset: check it is on and streaming</div>
       )}
       <div
         className="ssvep-cells"
@@ -273,30 +240,12 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
               typing.chooseWord(word);
               // A new word starts from the groups, and the decoder starts over with it.
               setPath([]);
-              setBrowsing(false);
               choose();
             }}
           />
         ))}
       </div>
     </div>
-  );
-}
-
-/** Switches the likeliest next letters, one to a cell, on and off. */
-export function SsvepPredictKey({ className = "" }: { className?: string }) {
-  const predict = useSettings((s) => s.keyboard.ssvepPredict);
-  const patch = useSettings((s) => s.patch);
-  return (
-    <GazeKey
-      id="keyboard.ssvep.predict"
-      label="Predict"
-      title={predict ? "Show the groups of keys first" : "Show the likeliest next letters first, one to a cell"}
-      onPress={() => patch("keyboard", { ssvepPredict: !predict })}
-      tone="action"
-      active={predict}
-      className={className}
-    />
   );
 }
 

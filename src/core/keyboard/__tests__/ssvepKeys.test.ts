@@ -8,7 +8,6 @@ import {
   keyboardFrequencies,
   keysOf,
   pathAfter,
-  predictiveCells,
   ssvepTree,
   type KeyNode,
   type SsvepTargets,
@@ -70,16 +69,6 @@ describe("the SSVEP key tree", () => {
     expect(keyboardFrequencies(4, DEFAULT_FREQUENCIES)).toEqual(DEFAULT_FREQUENCIES);
     expect(keyboardFrequencies(6, DEFAULT_FREQUENCIES)).toBe(SIX_FREQUENCIES);
     expect(frequencyProblems(SIX_FREQUENCIES)).toEqual([]);
-  });
-
-  it("puts the likeliest letters one to a cell when predicting, and keeps a way to every key", () => {
-    const ids = (cells: (KeyNode | null)[]) => cells.map((cell) => (cell && !isGroup(cell) ? cell.id : null));
-    expect(ids(predictiveCells(["e", " ", "a", "o", "s"], 6))).toEqual([
-      "key:e", "key: ", "key:a", "key:o", "key:\b", "keyboard.ssvep.all",
-    ]);
-    expect(ids(predictiveCells(["e", " ", "a", "o"], 4))).toEqual(["key:e", "key: ", "key:a", "keyboard.ssvep.all"]);
-    // Too few guesses leave cells empty; the fixed ones stay where they are.
-    expect(ids(predictiveCells(["e"], 4))).toEqual(["key:e", null, null, "keyboard.ssvep.all"]);
   });
 
   it("calibrates on every cell once a round, and on a look at none", () => {

@@ -57,6 +57,8 @@ BRAINOS_CONFIDENCE_BAR = 0.6
 # The signal sent to BrainOS to draw: how often, every how many samples, and
 # how far behind the newest one (the filter's edge wobbles).
 WAVE_INTERVAL_SECONDS = 0.1
+# How often BrainOS is told whether the signal is arriving.
+STATUS_INTERVAL_SECONDS = 1.0
 WAVE_EVERY = 5
 WAVE_EDGE_SECONDS = 0.2
 # Used until a calibration says otherwise.
@@ -109,6 +111,8 @@ class Decoder:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         self.threshold = args.threshold if args.threshold is not None else DEFAULT_THRESHOLD
+        # Samples a second that have been arriving lately; 0 with no stream.
+        self.arriving = 0.0
         # A calibration in progress: the looks scored so far, and the one being made.
         self.calibration: dict | None = None
         self.sample_rate = 250.0
@@ -219,6 +223,7 @@ class Decoder:
             seconds = self.args.settle + self.args.window + CALIBRATION_SLACK_SECONDS
             print(f"Calibration: {frequency_key(frequencies)} Hz")
             await self.brainos.send(json.dumps({"calibration": "ready", "trialSeconds": seconds}))
+            await self.brainos.send(json.dumps(self.status()))
         elif self.calibration is None:
             return
         elif state == "trial":
@@ -231,12 +236,17 @@ class Decoder:
             enough = self.received - start >= int(self.args.window * self.sample_rate)
             if self.buffer is None or len(self.buffer) < self.buffer.maxlen or not enough:
                 self.calibration["lost"] += 1  # the stream stalled or runs too far behind
+                await self.brainos.send(json.dumps({"calibration": "look", "recorded": False}))
                 return
             scores = self.window_scores(self.calibration["frequencies"])
             cue = self.calibration["cue"]
             shown = "no key" if cue is None else f"{self.calibration['frequencies'][cue]:g} Hz"
             print(f"  look at {shown:8} scores={[round(float(score), 3) for score in scores]}")
             self.calibration["trials"].append((cue, scores))
+            # How it is going, look by look: whether the key looked at was the
+            # one that scored highest. A look at no key has nothing to be right about.
+            right = None if cue is None else bool(int(np.argmax(scores)) == cue)
+            await self.brainos.send(json.dumps({"calibration": "look", "recorded": True, "right": right}))
         elif state == "cancel":
             self.calibration = None
             print("Calibration: cancelled")
@@ -348,6 +358,28 @@ class Decoder:
                 )
 
 
+    # ---- whether there is a signal at all -------------------------------------
+
+    def status(self) -> dict:
+        """Whether EEG is arriving, and how fast: the first thing to know when
+        nothing is detected, and before a calibration is worth starting."""
+        return {"decoder": {"streaming": self.arriving > 0.5 * self.sample_rate,
+                            "samplesPerSecond": round(self.arriving)}}
+
+    async def report_status(self) -> None:
+        seen, at = self.received, time.monotonic()
+        while True:
+            await asyncio.sleep(STATUS_INTERVAL_SECONDS)
+            now = time.monotonic()
+            self.arriving = (self.received - seen) / (now - at)
+            seen, at = self.received, now
+            if self.brainos is None:
+                continue
+            try:
+                await self.brainos.send(json.dumps(self.status()))
+            except (OSError, WebSocketException):
+                pass  # the connection is being re-made
+
     # ---- the signal, for BrainOS to draw --------------------------------------
 
     async def show_waves(self) -> None:
@@ -379,7 +411,9 @@ class Decoder:
 
 async def run(args: argparse.Namespace) -> None:
     decoder = Decoder(args)
-    await asyncio.gather(decoder.read_eeg(), decoder.talk_to_brainos(), decoder.detect(), decoder.show_waves())
+    await asyncio.gather(
+        decoder.read_eeg(), decoder.talk_to_brainos(), decoder.detect(), decoder.show_waves(), decoder.report_status()
+    )
 
 
 def main() -> None:

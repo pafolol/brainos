@@ -13,7 +13,7 @@ import { useAgentStore, useNotesAgentStore, useSceneAgentStore } from "../stores
 import { aim } from "../stores/aimStore";
 import { useSceneStore } from "../stores/sceneStore";
 import { notify } from "../stores/notificationStore";
-import { useSettings, type GazeSteadiness } from "../stores/settingsStore";
+import { DEFAULT_AGENT_MODEL, useSettings, type GazeSteadiness } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useTelemetry } from "../stores/telemetryStore";
 import { AgentController } from "./agent/AgentController";
@@ -47,7 +47,7 @@ import { StimulusController } from "./stimulus/StimulusController";
 import { Arming, RESUME_COOLDOWN_MS, isStimulusId, stimulusId } from "./stimulus/ssvep";
 import { GazeSelection } from "./focus/selection";
 import { cancelSelection, startSelection, useSelection } from "../stores/selectionStore";
-import { receiveCalibration, useSsvepCalibration } from "../stores/ssvepCalibrationStore";
+import { receiveCalibration, receiveDecoderStatus, useSsvepCalibration } from "../stores/ssvepCalibrationStore";
 import type { BrainSignal } from "./intent/types";
 import { system } from "./system";
 import { noteChosen } from "./suggest";
@@ -153,6 +153,16 @@ function agentPort(serverUrl: string): string {
   }
 }
 
+/**
+ * What the assistants are run with. The model is never left to the agent's
+ * own default: on a machine where that one is not set up, every task would
+ * fail as "model not available".
+ */
+const agentPreferences = () => {
+  const { agent } = useSettings.getState();
+  return { ...agent, model: agent.model || DEFAULT_AGENT_MODEL };
+};
+
 /** Builds the agent the settings ask for. Each module gets its own instance. */
 function createAgent(): CodingAgent {
   const { agent } = useSettings.getState();
@@ -172,7 +182,7 @@ export const agentController = new AgentController({
   createAgent,
   getView: () => useAgentStore.getState(),
   setView: (patch) => useAgentStore.setState(patch),
-  getPreferences: () => useSettings.getState().agent,
+  getPreferences: agentPreferences,
   report: reportProblem,
 });
 
@@ -185,7 +195,7 @@ export const sceneAgentController = new AgentController({
   createAgent,
   getView: () => useSceneAgentStore.getState(),
   setView: (patch) => useSceneAgentStore.setState(patch),
-  getPreferences: () => useSettings.getState().agent,
+  getPreferences: agentPreferences,
   report: reportProblem,
   workspace: (projectsRoot) => ({ name: "Blender", path: projectsRoot }),
   toolServers: [{ name: "blender", command: ["uvx", "blender-mcp"] }],
@@ -219,7 +229,7 @@ export const notesAgentController = new AgentController({
   createAgent,
   getView: () => useNotesAgentStore.getState(),
   setView: (patch) => useNotesAgentStore.setState(patch),
-  getPreferences: () => useSettings.getState().agent,
+  getPreferences: agentPreferences,
   report: reportProblem,
   // A browser has no notes folder; there only the mock agent can reach the notes.
   workspace: (projectsRoot) => ({ name: "Notes", path: notesFolder || projectsRoot }),
@@ -303,6 +313,7 @@ export const externalAdapter = new ExternalCommandAdapter({
   onSignal: (signal) => intentEngine.signal(resolveSsvep(signal)),
   onCalibration: receiveCalibration,
   onEeg: receiveEeg,
+  onDecoderStatus: receiveDecoderStatus,
   measurePerformance,
   // Simulated hardware: resolve a target to coordinates, then feed ordinary
   // gaze samples through the Intent Engine like a real tracker would.

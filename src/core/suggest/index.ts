@@ -52,12 +52,16 @@ function mayAsk(): boolean {
 
 /**
  * Asks the suggestions' model something else of the same shape, with the
- * same key and counted against the same allowance: the keyboard's words.
- * Resolves to its JSON answer, or null when it may not or could not be asked.
+ * same key: the keyboard's words. Resolves to its JSON answer, or null when
+ * it could not be asked.
+ *
+ * Words are asked for whenever there is a key and a connection. The
+ * Suggestions switch is about what to do next, not about typing, and the
+ * day's allowance is not spent on them: running out of it would take the
+ * words away in the middle of a sentence.
  */
 export async function askSuggestionModel(instructions: string, input: string): Promise<string | null> {
-  if (!mayAsk()) return null;
-  countOne();
+  if (!keyPresent || !system.isOnline()) return null;
   return system.suggest(instructions, input);
 }
 

@@ -40,6 +40,8 @@ export interface ExternalAdapterOptions {
   onStatus: (status: TransportStatus) => void;
   /** A decoder's side of a calibration run: `{ "calibration": "ready" | "result", ... }`. */
   onCalibration?: (message: Record<string, unknown>) => void;
+  /** A decoder's word on whether EEG is arriving: `{ "decoder": { streaming, samplesPerSecond } }`. */
+  onDecoderStatus?: (message: Record<string, unknown>) => void;
   /** A stretch of EEG a decoder passes on to be drawn: `{ "eeg": { rate, channels, samples } }`. */
   onEeg?: (message: Record<string, unknown>) => void;
   /** Answers `{ "request": "state" }`. */
@@ -126,6 +128,10 @@ export class ExternalCommandAdapter implements InputAdapter {
     if (typeof message === "object" && message !== null && "simulate" in message) {
       const { simulate, target } = message as { simulate: unknown; target: unknown };
       if (simulate === "gaze" && typeof target === "string") this.options.onSimulateGaze?.(target);
+      return;
+    }
+    if (typeof message === "object" && message !== null && "decoder" in message) {
+      this.options.onDecoderStatus?.(message as Record<string, unknown>);
       return;
     }
     if (typeof message === "object" && message !== null && "eeg" in message) {

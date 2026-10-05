@@ -132,7 +132,7 @@ export function KeyboardSheet({
           />
         </div>
 
-        <SsvepKeyboard typing={typing} letters={predicted.letters} lettersReady={predicted.ready} />
+        <SsvepKeyboard typing={typing} />
       </div>
     </FocusScope>,
     document.body,
