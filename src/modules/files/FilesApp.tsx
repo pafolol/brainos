@@ -1,5 +1,6 @@
-import { ArrowLeft, CalendarDays, Check, Circle, List, Plus, Search, Sparkles } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, Circle, List, Pencil, Plus, Search, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { KeyboardSheet } from "../../components/keyboard/KeyboardSheet";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { Focusable } from "../../core/focus/Focusable";
@@ -9,6 +10,7 @@ import { refreshSuggestionKey } from "../../core/suggest";
 import type { Situation, Suggestion } from "../../core/suggest/types";
 import { useContextProvider } from "../../hooks/useContextActions";
 import { useSuggestions } from "../../hooks/useSuggestions";
+import { notify } from "../../stores/notificationStore";
 import { useSettings } from "../../stores/settingsStore";
 import { DEFAULT_LISTS, REMINDER_CATEGORIES, listIdeasSituation, parseListIdeas, tasksForDate, todayKey, type IdeasByList, type ReminderCategory } from "./reminders/model";
 import { ReminderCalendar } from "./reminders/ReminderCalendar";
@@ -70,6 +72,24 @@ export default function FilesApp() {
   const searchWords = search.trim();
   // Typing can hide the task a delete confirmation names, so the confirmation is dropped.
   useEffect(() => setPendingDeleteId(null), [searchWords]);
+  /** The task or list whose name is being rewritten in the keyboard sheet. */
+  const [editing, setEditing] = useState<{ kind: "task" | "list"; id: string } | null>(null);
+  const [editText, setEditText] = useState("");
+
+  const startEdit = (kind: "task" | "list", id: string, current: string) => {
+    setEditText(current);
+    setEditing({ kind, id });
+  };
+
+  const saveEdit = () => {
+    if (!editing) return;
+    const reminders = useReminders.getState();
+    const saved = editing.kind === "task" ? reminders.renameTask(editing.id, editText) : reminders.renameList(editing.id, editText);
+    // The sheet closes either way, so a refusal is said out loud.
+    if (!saved) {
+      notify("No se guardó el cambio", editText.trim() ? "Ya existe una lista con ese nombre." : "El nombre no puede quedar vacío.", "warning");
+    }
+  };
   const suggestionsEnabled = useSettings((state) => state.suggestions.enabled);
   const deliveredIdeas = useRef<Suggestion[] | null>(null);
 
@@ -158,7 +178,7 @@ export default function FilesApp() {
     () =>
       useFocusStore.subscribe((state, previous) => {
         if (state.focusedId === previous.focusedId || !state.focusedId) return;
-        const match = /^(?:reminders\.task|reminders\.complete)\.(.+)$/.exec(state.focusedId);
+        const match = /^(?:reminders\.task|reminders\.complete|reminders\.edit)\.(.+)$/.exec(state.focusedId);
         if (match && useReminders.getState().tasks.some((task) => task.id === match[1])) {
           useReminders.getState().selectTask(match[1]);
         }
@@ -350,6 +370,13 @@ export default function FilesApp() {
                         <List className="size-5" />
                       </span>
                       <span className="text-[0.82rem] font-semibold uppercase tracking-[0.14em] text-muted">Lista</span>
+                      <FocusButton
+                        id={`reminders.list.rename.${list.id}`}
+                        label="Renombrar"
+                        icon={<Pencil />}
+                        onSelect={() => startEdit("list", list.id, list.name)}
+                        className="ml-auto !min-h-[2.8rem]"
+                      />
                     </div>
                     <FocusButton
                       id={`reminders.list.${list.id}`}
@@ -569,6 +596,14 @@ export default function FilesApp() {
                         {selected && <span className="hidden flex-none text-[0.88rem] font-semibold text-[var(--accent)] sm:block">SELECCIONADA</span>}
                       </Focusable>
                       <Focusable
+                        id={`reminders.edit.${task.id}`}
+                        onSelect={() => startEdit("task", task.id, task.title)}
+                        className="fx-ring grid size-[3.8rem] flex-none place-items-center rounded-2xl border border-line bg-panel-strong text-muted"
+                      >
+                        <Pencil className="size-6" />
+                        <span className="sr-only">Editar «{task.title}»</span>
+                      </Focusable>
+                      <Focusable
                         id={`reminders.complete.${task.id}`}
                         active={task.completed}
                         onSelect={() => useReminders.getState().toggleTask(task.id)}
@@ -587,6 +622,16 @@ export default function FilesApp() {
 
       {screen === "tasks" && currentTask && (
         <p className="sr-only">Tarea seleccionada: {currentTask.title}. Eliminar requiere confirmación.</p>
+      )}
+      {editing && (
+        <KeyboardSheet
+          label={editing.kind === "task" ? "Nombre de la tarea" : "Nombre de la lista"}
+          value={editText}
+          onChange={setEditText}
+          onClose={() => setEditing(null)}
+          onSubmit={saveEdit}
+          submitLabel="Guardar"
+        />
       )}
     </div>
   );
