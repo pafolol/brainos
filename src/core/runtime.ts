@@ -51,6 +51,7 @@ import { cancelSelection, startSelection, useSelection } from "../stores/selecti
 import { receiveCalibration } from "../stores/ssvepCalibrationStore";
 import type { BrainSignal } from "./intent/types";
 import { system } from "./system";
+import { noteChosen } from "./suggest";
 import { ExternalCommandAdapter } from "./websocket/ExternalCommandAdapter";
 import { RelaySocketTransport } from "./websocket/RelaySocketTransport";
 import { TauriSocketTransport } from "./websocket/TauriSocketTransport";
@@ -89,7 +90,8 @@ const GAZE_PUBLISH_MS = 100;
 export const contextEngine = new ContextEngine({
   registry: contextRegistry,
   // The first thing chosen ends the home screen's explanation of how to choose.
-  onExecuted: () => {
+  onExecuted: (action) => {
+    noteChosen(action.label);
     if (!useSettings.getState().introduced) useSettings.getState().set({ introduced: true });
   },
   onError: (action, error) =>

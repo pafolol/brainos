@@ -1,4 +1,4 @@
-import { Bot, Brain, Eye, Gamepad2, LayoutGrid, Palette, Search, Volume2, Wrench } from "lucide-react";
+import { Bot, Brain, Eye, Gamepad2, LayoutGrid, Palette, Search, Sparkles, Volume2, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChoiceRow, FocusButton, SectionTitle, StepperRow, TextTarget, ToggleRow } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
@@ -11,6 +11,7 @@ import { useModules } from "../../core/modules/registry";
 import { refreshSuggestionKey } from "../../core/suggest";
 import { COMPASS, MAX_FREQUENCY, MIN_FREQUENCY, frequencyProblems } from "../../core/stimulus/ssvep";
 import { system, type GazeCamera, type SystemInfo } from "../../core/system";
+import { useSuggestions } from "../../hooks/useSuggestions";
 import { useAgentStore } from "../../stores/agentStore";
 import {
   MAX_ZOOM,
@@ -26,6 +27,7 @@ import { useSsvepCalibration, type CalibrationOutcome } from "../../stores/ssvep
 import { useTelemetry } from "../../stores/telemetryStore";
 import { GazeLiveView } from "./GazeLiveView";
 import { SECTION_LIST, sectionsMatching, type SectionId } from "./sections";
+import { settingsMoves, settingsSituation } from "./situation";
 
 const ICONS: Record<SectionId, ReactNode> = {
   appearance: <Palette />,
@@ -742,6 +744,26 @@ export default function SettingsApp() {
   const Panel = PANELS[section];
   const current = SECTIONS.find((s) => s.id === section);
 
+  // What stands out about the set-up, so a suggestion can point at what needs attention.
+  const eyeTracking = useSettings((s) => s.eyeTracking);
+  const gaze = useTelemetry((s) => describeGaze(s.gaze).label);
+  const bci = useSettings((s) => s.bci);
+  const decoders = useTelemetry((s) => s.socket.clients);
+  const muted = useSettings((s) => s.sound.muted);
+  const agentReady = useAgentStore((s) => s.availability?.available);
+  const hiddenApps = useSettings((s) => s.home.hidden.length);
+  const ideas = useSuggestions({
+    text: settingsSituation({
+      section,
+      eyeTracking: !eyeTracking.enabled ? "off" : eyeTracking.source === "webcam" ? `webcam, ${gaze}` : `${eyeTracking.source} tracker`,
+      bci: !bci.enabled ? "off" : decoders > 0 ? "on, a decoder is connected" : bci.decoder ? "on, the decoder is starting" : "on, but no decoder is connected",
+      sound: muted ? "muted" : "on",
+      agent: agentReady === undefined ? "not checked yet" : agentReady ? "available" : "not available",
+      hiddenApps,
+    }),
+    moves: settingsMoves(section, setSection),
+  });
+
   return (
     <div className="mx-auto grid h-full w-[92rem] max-w-full grid-cols-[22rem_minmax(0,1fr)] gap-[1.4rem]">
       <nav className="panel flex flex-col gap-1.5 p-4">
@@ -753,6 +775,16 @@ export default function SettingsApp() {
           prefix={<Search className="size-5" />}
           className="mb-2"
         />
+        {ideas.map((idea, index) => (
+          <FocusButton
+            key={`${idea.label}-${index}`}
+            id={`settings.suggest.${index}`}
+            label={idea.label}
+            icon={<Sparkles />}
+            onSelect={idea.run}
+            className="!justify-start !whitespace-normal !text-left !text-[0.95rem]"
+          />
+        ))}
         {query.trim() && !found.length && <p className="px-3 pb-2 text-[0.95rem] text-muted">Nothing matches “{query.trim()}”</p>}
         {tabs.map((item, index) => (
           <SectionTab

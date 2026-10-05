@@ -19,7 +19,10 @@ import {
 import { browserMoves, browserSituation } from "../../../modules/browser/situation";
 import type { CodeView } from "../../../modules/code/contexts";
 import { codeSituation } from "../../../modules/code/situation";
+import { tasksMoves, tasksSituation } from "../../../modules/files/reminders/situation";
 import { filesMoves, filesSituation } from "../../../modules/files/situation";
+import { listMoves, listSituation } from "../../../modules/notes/situation";
+import { settingsMoves, settingsSituation } from "../../../modules/settings/situation";
 import { homeSituation } from "../../../modules/home/situation";
 import { storeMoves, storeSituation } from "../../../modules/store/situation";
 
@@ -245,5 +248,74 @@ describe("what each module tells the model, and what it lets it do", () => {
     expect(codeSituation(view, [heading], heading)).toContain('pointing at the <h1> element with the text "Welcome"');
     expect(codeSituation({ ...view, session: { ...view.session, status: "working" } }, [], null)).toBeNull();
     expect(codeSituation({ ...view, projectName: null }, [], null)).toBeNull();
+  });
+
+  it("Reminders tells the day's tasks, and adds, ticks and changes day only", () => {
+    const lists = [{ id: "l1", name: "Escuela" }];
+    const tasks = [
+      { id: "t1", title: "Comprar leche", date: "2026-10-05", listId: "l1", category: "Compras" as const, completed: false },
+      { id: "t2", title: "Otro día", date: "2026-10-06", listId: "l1", category: "Otro" as const, completed: true },
+    ];
+    const told = tasksSituation("2026-10-05", lists, tasks, "l1");
+    expect(told).toContain('t1 "Comprar leche" (Escuela, not done)');
+    expect(told).not.toContain("Otro día");
+    expect(tasksSituation("2026-10-07", lists, tasks, "l1")).toContain("No tasks that day yet.");
+
+    const done: string[] = [];
+    const moves = tasksMoves(tasks, {
+      add: (title) => done.push(`add ${title}`),
+      toggle: (id) => done.push(`toggle ${id}`),
+      goTo: (date) => done.push(`go ${date}`),
+    });
+    expect(moves.map((move) => move.id)).toEqual(["add_task", "toggle_task", "go_to_day"]);
+    expect(accepts(moves, "add_task", "ab")).toBe(false);
+    expect(accepts(moves, "add_task", "x".repeat(81))).toBe(false);
+    expect(accepts(moves, "toggle_task", "nobody")).toBe(false);
+    expect(accepts(moves, "go_to_day", "2026-02-30")).toBe(false);
+    expect(accepts(moves, "go_to_day", "tomorrow")).toBe(false);
+    moves[0].run("  Estudiar   biología ");
+    moves[1].run("t1");
+    moves[2].run("2026-10-06");
+    expect(done).toEqual(["add Estudiar biología", "toggle t1", "go 2026-10-06"]);
+  });
+
+  it("Notes opens only notes that are listed and can be read", () => {
+    const notes = [
+      { name: "a.board.json", title: "Trip plan", nodes: 3 },
+      { name: "b.board.json", title: "b", nodes: 0, error: "The note has no title" },
+    ];
+    expect(listSituation(notes)).toContain('a.board.json "Trip plan" (3 shapes)');
+    expect(listSituation(notes)).not.toContain("b.board.json");
+    expect(listSituation([])).toContain("There are no notes yet.");
+
+    const done: string[] = [];
+    const moves = listMoves(notes, { open: (name) => done.push(name), create: () => done.push("new") });
+    expect(accepts(moves, "open_note", "a.board.json")).toBe(true);
+    expect(accepts(moves, "open_note", "b.board.json")).toBe(false);
+    expect(accepts(moves, "open_note", "../etc/passwd")).toBe(false);
+    moves.find((move) => move.id === "new_note")!.run("");
+    expect(done).toEqual(["new"]);
+  });
+
+  it("Settings says what is not set up, and opens only another section", () => {
+    const told = settingsSituation({
+      section: "appearance",
+      eyeTracking: "off",
+      bci: "on, but no decoder is connected",
+      sound: "muted",
+      agent: "not available",
+      hiddenApps: 2,
+    });
+    expect(told).toContain("Open section: Appearance.");
+    expect(told).toContain("Eye tracking: off. BCI: on, but no decoder is connected.");
+    expect(told).toContain("2 apps are hidden");
+
+    const opened: string[] = [];
+    const moves = settingsMoves("appearance", (id) => opened.push(id));
+    expect(accepts(moves, "open_section", "eye")).toBe(true);
+    expect(accepts(moves, "open_section", "appearance")).toBe(false);
+    expect(accepts(moves, "open_section", "nowhere")).toBe(false);
+    moves[0].run("bci");
+    expect(opened).toEqual(["bci"]);
   });
 });

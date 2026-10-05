@@ -1,12 +1,14 @@
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { matches } from "../../core/search/match";
 import { Focusable } from "../../core/focus/Focusable";
 import { contextEngine } from "../../core/runtime";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
+import { useSuggestions } from "../../hooks/useSuggestions";
 import { NOTE_PREFIX, listContext, noteContext } from "./contexts";
 import { listOps, useNotesUi } from "./notesUi";
+import { listMoves, listSituation } from "./situation";
 
 /** Every note as a tile. Looking at one selects it; its actions open, rename, copy or delete it. */
 export function NoteList() {
@@ -15,6 +17,8 @@ export function NoteList() {
 
   const [query, setQuery] = useState("");
   const shown = notes.filter((note) => matches(query, note.title));
+  // Which note to pick up again, going by what the user has been doing.
+  const ideas = useSuggestions(notes.length ? { text: listSituation(notes), moves: listMoves(notes, listOps) } : null);
 
   useContextProvider("notes.list", () => listContext(listOps), []);
   useContextProvider(
@@ -47,6 +51,14 @@ export function NoteList() {
           <FocusButton id="notes.new" label="New note" icon={<Plus />} size="lg" priority={notes.length ? 0 : 2} onSelect={listOps.create} />
         </span>
       </div>
+
+      {ideas.length > 0 && (
+        <div className="mb-5 flex flex-wrap gap-2">
+          {ideas.map((idea, index) => (
+            <FocusButton key={`${idea.label}-${index}`} id={`notes.suggest.${index}`} label={idea.label} icon={<Sparkles />} onSelect={idea.run} />
+          ))}
+        </div>
+      )}
 
       {notes.length > 0 && shown.length === 0 && (
         <p className="px-1 py-6 text-[1.2rem] text-muted">Nothing matches “{query.trim()}”</p>

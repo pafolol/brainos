@@ -72,3 +72,35 @@ export function labelMove(run: (text: string) => void): Move {
     run,
   };
 }
+
+/** How many notes the suggestions are told about. */
+const NOTES_LISTED = 40;
+
+/** The list of notes, for the suggestion model. */
+export function listSituation(notes: { name: string; title: string; nodes: number; error?: string }[]): string {
+  const readable = notes.filter((note) => !note.error).slice(0, NOTES_LISTED);
+  return [
+    "Module: Notes, the list of the user's notes. A note is a board of text, shapes and arrows.",
+    readable.length
+      ? `Notes: ${readable.map((note) => `${note.name} "${note.title}" (${note.nodes} shapes)`).join("; ")}`
+      : "There are no notes yet.",
+    "Suggest which note to open, or starting a new one, going by what the user has been doing.",
+  ].join("\n");
+}
+
+export function listMoves(notes: { name: string; error?: string }[], ops: { open(name: string): void; create(): void }): Move[] {
+  return [
+    {
+      id: "open_note",
+      describe: "opens a note; arg is its file name exactly as listed",
+      accepts: (arg) => notes.some((note) => note.name === arg && !note.error),
+      run: ops.open,
+    },
+    {
+      id: "new_note",
+      describe: "starts an empty note; arg is ignored, pass an empty string",
+      accepts: () => true,
+      run: () => ops.create(),
+    },
+  ];
+}

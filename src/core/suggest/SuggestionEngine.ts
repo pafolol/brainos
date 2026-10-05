@@ -3,7 +3,8 @@ import type { Move, Situation, Suggestion } from "./types";
 
 export const INSTRUCTIONS = [
   "You suggest what the user of a hands-free desktop might want to do next.",
-  "You are told what is on screen and which moves are allowed there.",
+  "You are told when it is, what the user has been doing, what is on screen and which moves are allowed there.",
+  "Use all of it: prefer what follows on from what the user just did and fits the time of day.",
   `Reply with up to ${MAX_SUGGESTIONS} suggestions, the most likely first. Each has:`,
   "move: the id of one allowed move; arg: that move's argument;",
   `label: a short command of at most four words and ${MAX_LENGTH} characters, shown on a button.`,

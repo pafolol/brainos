@@ -1,8 +1,12 @@
 import { useSettings } from "../../stores/settingsStore";
+import { useShell } from "../../stores/shellStore";
 import { contextRegistry } from "../context/ContextRegistry";
 import { isSlotId } from "../context/types";
+import { focusManager } from "../focus/FocusManager";
 import { useFocusStore, type FocusState } from "../focus/focusStore";
+import { moduleRegistry } from "../modules/registry";
 import { system } from "../system";
+import { describeContext } from "./context";
 import { SuggestionEngine } from "./SuggestionEngine";
 
 export type * from "./types";
@@ -57,10 +61,55 @@ export async function askSuggestionModel(instructions: string, input: string): P
   return system.suggest(instructions, input);
 }
 
+/** How many apps and choices back the model is told about. */
+const REMEMBERED = 6;
+const nameOf = (moduleId: string) => moduleRegistry.get(moduleId)?.name ?? moduleId;
+
+/** Apps used in this sitting, newest first. */
+const opened: string[] = [];
+useShell.subscribe((state, previous) => {
+  const id = state.activeModuleId;
+  if (!id || id === previous.activeModuleId) return;
+  opened.splice(0, opened.length, id, ...opened.filter((other) => other !== id).slice(0, REMEMBERED - 1));
+});
+
+/** Actions chosen in this sitting, newest first. */
+const chosen: string[] = [];
+
+/** Told by the shell each time an action is chosen, so suggestions can follow on from it. */
+export function noteChosen(label: string): void {
+  chosen.unshift(label);
+  chosen.length = Math.min(chosen.length, REMEMBERED);
+}
+
+/**
+ * Things on screen the model is not told about: the action slots and the
+ * shell's own buttons (not content), a key being typed, and what a web page
+ * shows, which is a stranger's text.
+ */
+const UNTOLD = ["context-", "shell.", "settings.suggest.key", "browser.link.", "browser.cluster."];
+const told = (id: string) => !isSlotId(id) && !UNTOLD.some((prefix) => id.startsWith(prefix));
+const textOf = (element: HTMLElement) => element.getAttribute("aria-label") ?? element.innerText;
+
+/** When it is, what the user has been doing and what they can see, for the model. */
+function sessionContext(): string {
+  const { activeModuleId } = useShell.getState();
+  const targets = focusManager.targetsInScope().filter((target) => told(target.id));
+  const focused = targets.find((target) => target.id === focusManager.focusedId);
+  return describeContext({
+    now: new Date(),
+    app: activeModuleId ? nameOf(activeModuleId) : null,
+    opened: opened.map(nameOf),
+    chosen,
+    focused: focused ? textOf(focused.element) : null,
+    onScreen: targets.map((target) => textOf(target.element)),
+  });
+}
+
 export const suggestionEngine = new SuggestionEngine({
   ask: (instructions, situation) => {
     countOne();
-    return system.suggest(instructions, situation);
+    return system.suggest(instructions, `${sessionContext()}\n\n${situation}`);
   },
   enabled: mayAsk,
   held: () => choosing(useFocusStore.getState()),

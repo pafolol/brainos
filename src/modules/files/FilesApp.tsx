@@ -16,6 +16,7 @@ import { notify } from "../../stores/notificationStore";
 import { useSettings } from "../../stores/settingsStore";
 import { DEFAULT_LISTS, REMINDER_CATEGORIES, listIdeasSituation, parseListIdeas, tasksForDate, todayKey, type IdeasByList, type ReminderCategory } from "./reminders/model";
 import { ReminderCalendar } from "./reminders/ReminderCalendar";
+import { tasksMoves, tasksSituation } from "./reminders/situation";
 import { useReminders } from "./reminders/store";
 
 type Screen = "tasks" | "date" | "lists" | "add";
@@ -132,7 +133,18 @@ export default function FilesApp() {
   // One existing BrainOS suggestion request returns a small set of ideas for
   // every list. It sends only list ids/names, never the user's task contents.
   const ideasSituation = useMemo<Situation | null>(() => {
-    if ((screen !== "lists" && screen !== "add") || !suggestionsEnabled || aiKeySaved !== true) return null;
+    if (screen === "date" || !suggestionsEnabled || aiKeySaved !== true) return null;
+    if (screen === "tasks") {
+      return {
+        text: tasksSituation(selectedDate, lists, tasks, currentList.id),
+        moves: tasksMoves(tasks, {
+          add: (title) =>
+            useReminders.getState().addTask({ title, date: selectedDate, listId: currentList.id, category: categoryForList(currentList.name) }),
+          toggle: (id) => useReminders.getState().toggleTask(id),
+          goTo: (date) => useReminders.getState().selectDate(date),
+        }),
+      };
+    }
     if (screen === "add") {
       const taskIdeaMove = {
         id: "choose_task_title_idea",
@@ -160,7 +172,7 @@ export default function FilesApp() {
         },
       ],
     };
-  }, [screen, suggestionsEnabled, aiKeySaved, lists, listSignature, acceptListIdeas, currentList.name, draft.category, draft.date]);
+  }, [screen, suggestionsEnabled, aiKeySaved, lists, listSignature, acceptListIdeas, currentList.id, currentList.name, draft.category, draft.date, tasks, selectedDate]);
   const generatedIdeas = useSuggestions(ideasSituation);
 
   useEffect(() => {
@@ -178,6 +190,7 @@ export default function FilesApp() {
   }, [generatedIdeas, screen]);
 
   const taskTitleIdeas = screen === "add" ? generatedIdeas : [];
+  const dayIdeas = screen === "tasks" ? generatedIdeas : [];
 
   // Keep the action bar's selected task in step with focus navigation, not just
   // mouse clicks. This is the boundary future external selection events can use.
@@ -560,6 +573,20 @@ export default function FilesApp() {
               prefix={<Search className="size-5" />}
               className="mb-5"
             />
+            {dayIdeas.length > 0 && (
+              <div className="mb-5 flex flex-wrap gap-2">
+                {dayIdeas.map((idea, index) => (
+                  <FocusButton
+                    key={`${idea.label}-${index}`}
+                    id={`reminders.suggest.${index}`}
+                    label={idea.label}
+                    icon={<Sparkles />}
+                    onSelect={idea.run}
+                    className="!min-h-[3rem] !whitespace-normal !text-left !text-[0.95rem]"
+                  />
+                ))}
+              </div>
+            )}
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-[0.88rem] font-semibold uppercase tracking-[0.18em] text-muted">{searchWords ? "Búsqueda" : "Vista general"}</p>
