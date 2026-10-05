@@ -1,7 +1,7 @@
 """Stream every Unicorn channel to the relay server over a WebSocket.
 
-    python stream_to_server.py --token TOKEN   # deployed server, real headset
-    python stream_to_server.py --simulate --token TOKEN   # synthetic data, no headset needed
+    python stream_to_server.py                 # deployed server, real headset
+    python stream_to_server.py --simulate      # synthetic data, no headset needed
     python stream_to_server.py --url ws://127.0.0.1:8000/ws/ingest --token SECRET
 
 Requires `pip install websockets` (version 13 or newer).
@@ -31,6 +31,7 @@ CHANNEL_NAMES = (
     + ["Battery Level", "Counter", "Validation Indicator"]
 )
 DEFAULT_URL = "wss://api.canilarpit.com/eeg/ws/ingest"
+DEFAULT_TOKEN = "uS8iU7Lfems5ZMNvEUOONW2ZU8bbRIhv8HbAnH4CP80"
 SCANS_PER_FRAME = 10 # 40 ms of data per WebSocket message at 250 Hz
 # Frames kept while the server is unreachable (~10 s); older ones are dropped.
 MAX_QUEUED_FRAMES = 250
@@ -179,7 +180,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--token",
-        default=os.environ.get("UNICORN_INGEST_TOKEN"),
+        default=os.environ.get("UNICORN_INGEST_TOKEN", DEFAULT_TOKEN),
         help="the server's INGEST_TOKEN (or set UNICORN_INGEST_TOKEN)",
     )
     parser.add_argument(
@@ -189,9 +190,6 @@ def main() -> None:
         "--test-signal", action="store_true", help="use the amplifier's test signal"
     )
     args = parser.parse_args()
-    # The token is a secret of whoever runs the server; it is not kept in the repository.
-    if not args.token:
-        parser.error("give the server's ingest token with --token or UNICORN_INGEST_TOKEN")
 
     try:
         asyncio.run(run(args))

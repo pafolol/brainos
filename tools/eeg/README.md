@@ -46,11 +46,11 @@ from the Python standard library, so Matplotlib is not required.
 script needs one package: `pip install websockets`.
 
 ```powershell
-python stream_to_server.py --token <the server's ingest token>
+python stream_to_server.py
 ```
 
-The deployed server URL is the default (`--url` overrides it). The token is
-not in the repository: pass `--token` or set `UNICORN_INGEST_TOKEN`. Watch the stream at <https://api.canilarpit.com/eeg/>.
+The deployed server URL and its token are the defaults; override them with
+`--url` and `--token`. Watch the stream at <https://api.canilarpit.com/eeg/>.
 
 It reconnects automatically if the server drops. Add `--simulate` to send
 synthetic data without a headset.
