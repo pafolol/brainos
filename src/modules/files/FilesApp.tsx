@@ -483,7 +483,6 @@ export default function FilesApp() {
                     onSubmit={saveTask}
                     placeholder="Escribe el nombre de la tarea"
                     prefix={<Plus className="size-5" />}
-                    className="!min-h-[4.2rem] !text-[1.15rem]"
                   />
                   <div className="mt-4 rounded-xl border border-dashed border-[color-mix(in_srgb,var(--accent)_55%,var(--line))] bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] p-3">
                     <p className="mb-2 flex items-center gap-2 text-[0.82rem] font-semibold uppercase tracking-[0.1em] text-[var(--accent)]"><Sparkles className="size-4" /> Ideas de tareas con IA</p>

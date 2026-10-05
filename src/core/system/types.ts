@@ -173,6 +173,11 @@ export interface SystemBridge {
   /** Null while the decoder runs; otherwise why it does not, in its own words. */
   decoderStatus(): Promise<string | null>;
   setFullscreen(fullscreen: boolean): Promise<void>;
+  /**
+   * Holds the BrainOS window above every other while another program opens
+   * its own; letting go takes the keyboard back too.
+   */
+  keepOnTop(on: boolean): Promise<void>;
   isFullscreen(): Promise<boolean>;
   quit(): Promise<void>;
 

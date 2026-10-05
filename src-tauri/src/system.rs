@@ -331,6 +331,18 @@ pub fn set_fullscreen(window: WebviewWindow, fullscreen: bool) -> Result<(), Str
     apply_fullscreen(&window, fullscreen).map_err(|e| e.to_string())
 }
 
+/// Holds the window above every other, for as long as another program is
+/// opening its own (so that one is never seen coming up), or lets go again
+/// and takes the keyboard back from whatever opened.
+#[tauri::command]
+pub fn keep_on_top(window: WebviewWindow, on: bool) -> Result<(), String> {
+    window.set_always_on_top(on).map_err(|e| e.to_string())?;
+    if !on {
+        window.set_focus().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn is_fullscreen(window: WebviewWindow) -> bool {
     window.is_fullscreen().unwrap_or(false)

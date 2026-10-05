@@ -131,6 +131,28 @@ export function calibrationPlan(targets: SsvepTargets, rounds: number, random: (
   return plan;
 }
 
+/** One set of frequencies that flicker together, calibrated as a whole. */
+export interface FrequencySet {
+  label: string;
+  targets: SsvepTargets;
+  frequencies: readonly number[];
+  /** Times each key is looked at. */
+  rounds: number;
+}
+
+/**
+ * Every frequency BrainOS flickers: the four of the action markers, which
+ * the four-key keyboard shares, and the six of the six-key keyboard. A
+ * decoder tells a frequency from the others shown with it, so each set is
+ * calibrated on its own and gets its own threshold.
+ */
+export function calibrationSets(slotFrequencies: readonly number[]): FrequencySet[] {
+  return [
+    { label: "The four actions and four keys", targets: 4, frequencies: slotFrequencies.slice(0, 4), rounds: 3 },
+    { label: "The six keys", targets: 6, frequencies: SIX_FREQUENCIES, rounds: 2 },
+  ];
+}
+
 /** Every key under a node, in order: what a group's cell shows. */
 export function keysOf(node: KeyNode): KeySpec[] {
   return isGroup(node) ? node.cells.flatMap(keysOf) : [node];

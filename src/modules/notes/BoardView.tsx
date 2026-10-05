@@ -304,7 +304,7 @@ export function BoardView({ history }: { history: History }) {
               ))}
             </div>
           )}
-          <div className="flex w-[44rem] max-w-[90%] gap-2">
+          <div className="flex w-[56rem] max-w-[90%] gap-3">
             <TextTarget
               id={PROMPT_ID}
               value={draft}
@@ -328,7 +328,7 @@ export function BoardView({ history }: { history: History }) {
                 icon={<ArrowUp />}
                 disabled={!draft.trim()}
                 onSelect={() => void sendToAgent(draft)}
-                className="scene-chip !min-h-[3.6rem]"
+                className="scene-chip !min-h-[4.8rem] !px-7 !text-[1.25rem]"
               />
             )}
           </div>

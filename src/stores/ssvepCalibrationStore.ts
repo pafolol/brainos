@@ -26,7 +26,21 @@ interface SsvepCalibration {
   result: CalibrationResult | null;
   /** How the last run went, set by set. */
   outcomes: CalibrationOutcome[];
+  /** What the decoder says it has kept for a set of frequencies, by `frequencyKey`. */
+  saved: Record<string, SavedCalibration>;
 }
+
+/** A calibration the decoder has kept from an earlier run. */
+export interface SavedCalibration {
+  /** Made today, with the window the decoder is running with: good to use as it is. */
+  today: boolean;
+  threshold: number;
+  correct?: number;
+  total?: number;
+}
+
+/** How a set of frequencies is named in `saved`. */
+export const frequencyKey = (frequencies: readonly number[]): string => frequencies.join(" ");
 
 /**
  * Calibration of the SSVEP decoder, as the app sees it. The EEG is the
@@ -38,14 +52,33 @@ export const useSsvepCalibration = create<SsvepCalibration>()(() => ({
   trialSeconds: null,
   result: null,
   outcomes: [],
+  saved: {},
 }));
 
 /**
  * A message from the decoder about a calibration:
  *   { "calibration": "ready", "trialSeconds": 5.5 }
  *   { "calibration": "result", "ok": true, "threshold": 0.31, "correct": 14, "total": 15, "message": "…" }
+ *   { "calibration": "saved", "frequencies": [8, 10, 12, 15], "found": true, "today": true, "threshold": 0.31, … }
  */
 export function receiveCalibration(message: Record<string, unknown>): void {
+  if (message.calibration === "saved" && Array.isArray(message.frequencies)) {
+    const key = frequencyKey(message.frequencies.filter((f): f is number => typeof f === "number"));
+    const found = message.found === true && typeof message.threshold === "number";
+    useSsvepCalibration.setState((state) => ({
+      saved: {
+        ...state.saved,
+        // Asked and nothing kept is an answer too: `today` false, so it is calibrated.
+        [key]: {
+          today: found && message.today === true,
+          threshold: found ? (message.threshold as number) : 0,
+          correct: typeof message.correct === "number" ? message.correct : undefined,
+          total: typeof message.total === "number" ? message.total : undefined,
+        },
+      },
+    }));
+    return;
+  }
   if (!useSsvepCalibration.getState().open) return;
   if (message.calibration === "ready" && typeof message.trialSeconds === "number" && message.trialSeconds > 0) {
     // Bounded: a look is seconds long whatever a decoder claims.

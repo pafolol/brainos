@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { FocusScope } from "../../core/focus/Focusable";
 import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
-import { SIX_FREQUENCIES, calibrationPlan, ssvepCellId, type SsvepTargets } from "../../core/keyboard/ssvepKeys";
+import { calibrationPlan, calibrationSets, ssvepCellId } from "../../core/keyboard/ssvepKeys";
 import { externalAdapter, stimulus } from "../../core/runtime";
 import { pushBackHandler } from "../../core/shell/shell";
+import { useCountdown } from "../../hooks/useCountdown";
 import { useSettings } from "../../stores/settingsStore";
 import {
   useSsvepCalibration,
@@ -26,6 +27,8 @@ const PAUSE_MS = 400;
 /** How long a decoder has to say it is there, and to send its verdict. */
 const ANSWER_MS = 3000;
 const VERDICT_MS = 8000;
+/** The result is left by itself after this long, unless Calibrate again is chosen first. */
+const DONE_SECONDS = 3;
 
 const close = () => useSsvepCalibration.setState({ open: false });
 
@@ -47,28 +50,6 @@ function answer<T>(read: () => T | null, timeoutMs: number): Promise<T | null> {
     const unsubscribe = useSsvepCalibration.subscribe(check);
     check();
   });
-}
-
-/** One set of frequencies that flicker together, calibrated as a whole. */
-interface FrequencySet {
-  label: string;
-  targets: SsvepTargets;
-  frequencies: readonly number[];
-  /** Times each key is looked at. */
-  rounds: number;
-}
-
-/**
- * Every frequency BrainOS flickers: the four of the action markers, which
- * the four-key keyboard shares, and the six of the six-key keyboard. A
- * decoder tells a frequency from the others shown with it, so each set is
- * calibrated on its own and gets its own threshold.
- */
-export function calibrationSets(slotFrequencies: readonly number[]): FrequencySet[] {
-  return [
-    { label: "The four actions and four keys", targets: 4, frequencies: slotFrequencies.slice(0, 4), rounds: 3 },
-    { label: "The six keys", targets: 6, frequencies: SIX_FREQUENCIES, rounds: 2 },
-  ];
 }
 
 type Phase =
@@ -152,6 +133,8 @@ function CalibrationRun() {
   }, [attempt, sets]);
 
   const finished = "outcomes" in phase;
+  // Nothing to press to carry on: only calibrating again takes a choice.
+  const left = useCountdown(finished, DONE_SECONDS, close);
   useEffect(() => {
     if (finished) focusManager.focus("ssvep-calibration.done");
   }, [finished]);
@@ -170,7 +153,7 @@ function CalibrationRun() {
             </div>
           ))}
           <div className="flex gap-3">
-            <FocusButton id="ssvep-calibration.done" label="Done" icon={<Check />} onSelect={close} />
+            <FocusButton id="ssvep-calibration.done" label={`Done · ${left}`} icon={<Check />} onSelect={close} />
             <FocusButton
               id="ssvep-calibration.redo"
               label="Calibrate again"

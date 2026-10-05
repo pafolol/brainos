@@ -12,6 +12,7 @@ import {
 } from "../../core/gaze/calibrationPlan";
 import { saveHeadRest, type HeadPose } from "../../core/gaze/headRest";
 import { pushBackHandler } from "../../core/shell/shell";
+import { useCountdown } from "../../hooks/useCountdown";
 import { system, type GazeCalibrationResult } from "../../core/system";
 import { useShell } from "../../stores/shellStore";
 import { FocusButton } from "../ui/controls";
@@ -20,6 +21,9 @@ import { FocusButton } from "../ui/controls";
 const SCOPE = "overlay:calibration";
 
 type Phase = { dot: number; collecting: boolean } | { result: GazeCalibrationResult } | { error: string };
+
+/** A finished calibration is accepted by itself after this long, unless Redo is chosen first. */
+const ACCEPT_SECONDS = 3;
 
 /** A confirmation this soon after a dot appears is the previous one's key still held. */
 const MIN_LOOK_MS = 350;
@@ -104,6 +108,8 @@ function Outcome({ phase, onRedo }: { phase: Exclude<Phase, { dot: number }>; on
   }, [phase]);
 
   const rating = "result" in phase ? rateCalibration(phase.result, window.innerHeight * window.devicePixelRatio) : null;
+  // Nothing to press to carry on: only redoing it takes a choice.
+  const left = useCountdown(rating !== null, ACCEPT_SECONDS, close);
   return (
     <div className="absolute inset-0 grid place-items-center">
       <div className="panel w-[40rem] max-w-[90%] p-8">
@@ -128,7 +134,14 @@ function Outcome({ phase, onRedo }: { phase: Exclude<Phase, { dot: number }>; on
         )}
         <div className="mt-6 flex gap-3">
           {rating && (
-            <FocusButton id="calibration.accept" label="Accept" icon={<Check />} size="lg" priority={1} onSelect={close} />
+            <FocusButton
+              id="calibration.accept"
+              label={`Accept · ${left}`}
+              icon={<Check />}
+              size="lg"
+              priority={1}
+              onSelect={close}
+            />
           )}
           <FocusButton id="calibration.redo" label="Redo" icon={<RotateCcw />} size="lg" onSelect={onRedo} />
           {!rating && <FocusButton id="calibration.close" label="Close" size="lg" onSelect={close} />}

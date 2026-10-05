@@ -186,7 +186,7 @@ export function AimKey({ className = "" }: { className?: string }) {
   );
 }
 
-function AimScreen({ onDone }: { onDone: () => void }) {
+export function AimScreen({ onDone }: { onDone: () => void }) {
   const [result, setResult] = useState<{ moved: number } | "no-gaze" | null>(null);
   const done = useRef(onDone);
   done.current = onDone;

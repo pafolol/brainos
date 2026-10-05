@@ -318,7 +318,7 @@ export default function CodeApp() {
               ))}
             </div>
           )}
-          <div className="flex w-[44rem] max-w-[90%] gap-2">
+          <div className="flex w-[56rem] max-w-[90%] gap-3">
             <TextTarget
               id={PROMPT_ID}
               value={draft}
@@ -340,7 +340,7 @@ export default function CodeApp() {
               icon={<ArrowUp />}
               disabled={busy || !draft.trim()}
               onSelect={submit}
-              className="scene-chip !min-h-[3.6rem]"
+              className="scene-chip !min-h-[4.8rem] !px-7 !text-[1.25rem]"
             />
           </div>
         </div>

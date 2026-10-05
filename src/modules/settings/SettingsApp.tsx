@@ -417,6 +417,14 @@ function EyeTracking() {
         onIncrease={() => patch("view", { selectStartMs: clamp(view.selectStartMs + 250, 500, 6000) })}
       />
       <StepperRow
+        id="settings.view.stare-select"
+        label="Select by staring"
+        description="Look at one thing this long and it is selected, without Start selection first. Off leaves Start selection as the only way."
+        value={view.stareSelectMs > 0 ? `${(view.stareSelectMs / 1000).toFixed(1)} s` : "Off"}
+        onDecrease={() => patch("view", { stareSelectMs: clamp(view.stareSelectMs - 500, 0, 15000) })}
+        onIncrease={() => patch("view", { stareSelectMs: clamp(view.stareSelectMs + 500, 0, 15000) })}
+      />
+      <StepperRow
         id="settings.view.dwell"
         label="Wait before something is selected or starts"
         description="How long you must look at a thing to select it, or at scroll or zoom before it moves. Longer is safer."

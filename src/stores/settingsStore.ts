@@ -59,6 +59,12 @@ export interface Settings {
     toleranceMs: number;
     /** How long "Start selection" must be stared at before selecting switches on, in ms. */
     selectStartMs: number;
+    /**
+     * How long the eyes must rest on one thing for it to be selected with
+     * nothing switched on first, in ms. 0 turns that off, leaving Start
+     * selection as the only way.
+     */
+    stareSelectMs: number;
     /** Zoom a page opens at, as a ratio (1 = 100%). */
     defaultZoom: number;
   };
@@ -111,11 +117,12 @@ export interface Settings {
 }
 
 /**
- * The model the assistant uses unless the user picks another: the light
- * tier. Small, well-described tasks do not need the flagship, and waiting
- * is the cost that matters most here.
+ * The model the assistant uses unless the user picks another: the balanced
+ * tier, on its fast service, through the ChatGPT-account provider. Small,
+ * well-described tasks do not need the flagship, waiting is the cost that
+ * matters most here, and OpenCode Go models need a subscription of their own.
  */
-export const DEFAULT_AGENT_MODEL = "opencode-go/gpt-5.6-luna";
+export const DEFAULT_AGENT_MODEL = "openai/gpt-5.6-terra-fast";
 
 /** How far a previewed page can be zoomed out and in. */
 export const MIN_ZOOM = 0.6;
@@ -136,7 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
     steadiness: "normal",
   },
   stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
-  view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, defaultZoom: MIN_ZOOM },
+  view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, stareSelectMs: 5000, defaultZoom: MIN_ZOOM },
   keyboard: { dwellMs: 1000, toleranceMs: 300, learnAim: true, ssvepTargets: 4, ssvepPredict: false },
   agent: {
     backend: "opencode",
@@ -185,10 +192,10 @@ export const useSettings = create<SettingsStore>()(
     }),
     {
       name: "brainos.settings",
-      version: 6,
-      // v3 and v5 changed the model everyone starts on (now Luna). Existing
-      // installs move to it once, whatever they had; a choice made afterwards
-      // is kept.
+      version: 7,
+      // v3, v5 and v7 changed the model everyone starts on (now Terra, fast).
+      // Existing installs move to it once, whatever they had; a choice made
+      // afterwards is kept.
       // v4 replaced the P300 flash settings with SSVEP flicker frequencies.
       // v6 replaced pinning with an order for every tile; pinned apps stay in front.
       migrate: (persisted, version) => {
@@ -197,7 +204,7 @@ export const useSettings = create<SettingsStore>()(
           saved.home = { order: saved.pinned ?? [], hidden: [], columns: 0 };
           delete saved.pinned;
         }
-        if (version < 5 && saved.agent) saved.agent = { ...saved.agent, model: DEFAULT_AGENT_MODEL };
+        if (version < 7 && saved.agent) saved.agent = { ...saved.agent, model: DEFAULT_AGENT_MODEL };
         if (version < 4) delete saved.stimulus;
         return saved;
       },

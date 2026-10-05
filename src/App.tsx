@@ -6,6 +6,7 @@ import { DevOverlay } from "./components/shell/DevOverlay";
 import { FlashIsland } from "./components/shell/FlashIsland";
 import { GazeCalibration } from "./components/shell/GazeCalibration";
 import { GazeRecentre } from "./components/shell/GazeRecentre";
+import { SignalStrips } from "./components/shell/SignalStrips";
 import { SsvepCalibration } from "./components/shell/SsvepCalibration";
 import { GazeIndicator } from "./components/shell/GazeIndicator";
 import { ModuleHost } from "./components/shell/ModuleHost";
@@ -32,6 +33,7 @@ export default function App() {
         <DevOverlay />
         <GazeCalibration />
         <GazeRecentre />
+        <SignalStrips />
         <SsvepCalibration />
         <GazeIndicator />
       </div>

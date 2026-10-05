@@ -104,6 +104,9 @@ const tauriSystem: SystemBridge = {
   stopService: async (id) => {
     await succeeded("service_stop", { id });
   },
+  keepOnTop: async (on) => {
+    await succeeded("keep_on_top", { on });
+  },
   setFullscreen: async (fullscreen) => {
     await succeeded("set_fullscreen", { fullscreen });
   },
@@ -261,6 +264,7 @@ const webSystem: SystemBridge = {
   decoderStart: async () => "Running the decoder needs the desktop app",
   decoderStop: async () => undefined,
   decoderStatus: async () => "Running the decoder needs the desktop app",
+  keepOnTop: async () => undefined,
   setFullscreen: async (fullscreen) => {
     try {
       if (fullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen();

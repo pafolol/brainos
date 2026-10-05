@@ -181,7 +181,8 @@ interface TextTargetProps {
  * works identically from a keyboard, an on-screen keyboard or an external process.
  *
  * Selecting the field (resting the eyes on it, a click, Enter) opens the
- * on-screen keyboard for it; the keyboard's own key submits.
+ * on-screen keyboard for it; the keyboard's own key submits. Fields are tall
+ * and wide on purpose: they are picked out by looking at them.
  */
 export function TextTarget({
   id,
@@ -207,7 +208,7 @@ export function TextTarget({
         actions={["text", "submit"]}
         onSelect={() => (keyboard ? setTyping(true) : onSubmit?.())}
         onText={(text) => onChange((current) => (text === "\b" ? current.slice(0, -1) : current + text))}
-        className={`fx-ring flex min-h-[3.6rem] items-center gap-3 rounded-[0.9rem] border border-transparent bg-panel-strong px-5 text-[1.1rem] ${
+        className={`fx-ring flex min-h-[4.8rem] items-center gap-4 rounded-[1.1rem] border border-transparent bg-panel-strong px-6 text-[1.4rem] ${
           mono ? "font-mono" : ""
         } ${className}`}
       >
@@ -223,7 +224,7 @@ export function TextTarget({
               {state.focused && <span className="caret" />}
               {state.focused && !value && <span className="ml-2 text-faint">{placeholder}</span>}
             </TextLine>
-            {keyboard && <Keyboard className="size-[1.4rem] flex-none text-faint" aria-hidden="true" />}
+            {keyboard && <Keyboard className="size-[1.8rem] flex-none text-faint" aria-hidden="true" />}
           </>
         )}
       </Focusable>

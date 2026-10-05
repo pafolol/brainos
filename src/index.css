@@ -825,9 +825,9 @@ body {
 }
 
 .scene-prompt {
-  min-height: 3.6rem !important;
+  min-height: 4.8rem !important;
   border-radius: 999px !important;
-  padding: 0 1.6rem !important;
+  padding: 0 2rem !important;
 }
 
 .scene-chip {
@@ -928,6 +928,74 @@ body {
 --------------------------------------------------------------------------- */
 /* Start selection and Home: on the left edge under its action marker, in
    the gutter modules leave there, and clear of the keyboard's corner cells. */
+/* The live signals, in the bottom corners of an app: glanced at, never used. */
+.signal-strip {
+  position: fixed;
+  bottom: 0.9rem;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 15rem;
+  height: 7rem;
+  padding: 0.45rem 0.7rem 0.5rem;
+  border-radius: 1rem;
+  border: 1px solid var(--line);
+  background: rgba(20, 20, 22, 0.82);
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+
+/* Clear of the buttons on the left edge. */
+.signal-strip[data-side="left"] {
+  left: 7.4rem;
+}
+
+.signal-strip[data-side="right"] {
+  right: 1.2rem;
+}
+
+.signal-strip[data-silent] {
+  opacity: 0.45;
+}
+
+.signal-strip-title {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.signal-strip-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 0.5rem;
+}
+
+.signal-strip-names {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-around;
+  color: var(--faint);
+  font-size: 0.66rem;
+  line-height: 1;
+}
+
+/* The strip already dims when the eyes are lost; the drawing must not dim again on top. */
+.signal-strip svg {
+  opacity: 1;
+}
+
+.signal-strip canvas {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
 .select-start-dock {
   position: fixed;
   left: 0.5rem;
@@ -935,8 +1003,16 @@ body {
   top: calc(50% + 5.5rem);
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  /* Most of a button's height between them: the eyes' aim is often off by a
+     little, and that must not turn one of these into its neighbour. */
+  gap: 3.8rem;
   pointer-events: auto;
+}
+
+/* Where Home goes when there is an app to leave. */
+.select-start-gap {
+  width: 5.6rem;
+  height: 5.6rem;
 }
 
 .select-start {
@@ -946,15 +1022,16 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
-  width: 4.2rem;
-  height: 4.2rem;
-  border-radius: 1.2rem;
+  gap: 0.35rem;
+  /* Large: these are found and held with the eyes, from anywhere on the screen. */
+  width: 5.6rem;
+  height: 5.6rem;
+  border-radius: 1.5rem;
   overflow: hidden;
   border: 1px solid var(--line);
   background: rgba(44, 44, 46, 0.96);
   color: var(--text);
-  font-size: 0.78rem;
+  font-size: 1rem;
   font-weight: 590;
   white-space: nowrap;
 }
@@ -974,8 +1051,8 @@ body {
 
 .select-start svg {
   display: block;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: 2.2rem;
+  height: 2.2rem;
 }
 
 .select-start[data-gazed="true"] {

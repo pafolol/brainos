@@ -72,11 +72,17 @@ Release build: `npm run tauri build`. BrainOS opens in borderless fullscreen,
 in dev builds too; `BRAINOS_WINDOWED=1` starts it in a window instead.
 
 Every start of the desktop app switches on the webcam eye tracker and the
-SSVEP decoder and calibrates both before anything else: the eyes first, then
-the decoder (`src/core/boot.ts`). Neither can be skipped, short of debug mode
+SSVEP decoder and calibrates both before anything else: the decoder first, then
+the eyes (`src/core/boot.ts`). Neither can be skipped, short of debug mode
 (F8); a camera or a decoder that does not come up is passed over with a
 notice. While a calibration is on screen the keyboard works, since each dot is
 confirmed with a key.
+
+The SSVEP calibration is good for the day: at start-up BrainOS asks the
+decoder what it has kept, and when every set of frequencies was calibrated
+today, with the window the decoder is running with, that is used and the
+calibration is not shown. Calibrating from Settings always makes a new one,
+which replaces it.
 
 ### Keys
 
@@ -369,6 +375,10 @@ one, `rest`, `end`); the decoder scores every look, takes the threshold
 half-way between what a looked-at cell scores and what the others reach,
 keeps it per set in `tools/eeg/ssvep_calibration.json` for the next start, and
 answers with how many looks it told apart. A run takes about four minutes.
+BrainOS can also ask what is kept for a set (`state: "query"` with the
+frequencies; the answer is `{ "calibration": "saved", "found", "today",
+"threshold", … }`), which is how a calibration made earlier in the day is
+reused at start-up.
 
 The transport is behind `CommandTransport` (`start`, `stop`, `send`); swapping
 WebSockets for another channel means writing one class.

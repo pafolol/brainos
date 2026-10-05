@@ -54,6 +54,11 @@ BASELINE_WARMUP_EVALUATIONS = int(10 / DETECTION_INTERVAL_SECONDS)
 # BrainOS accepts a detection from this confidence up by default. A score
 # right at --threshold is reported as this, and stronger ones as more.
 BRAINOS_CONFIDENCE_BAR = 0.6
+# The signal sent to BrainOS to draw: how often, every how many samples, and
+# how far behind the newest one (the filter's edge wobbles).
+WAVE_INTERVAL_SECONDS = 0.1
+WAVE_EVERY = 5
+WAVE_EDGE_SECONDS = 0.2
 # Used until a calibration says otherwise.
 DEFAULT_THRESHOLD = 0.28
 # A calibration look lasts the settling time and the window, plus this much
@@ -192,7 +197,23 @@ class Decoder:
     async def on_calibration(self, event: dict) -> None:
         """BrainOS is cueing looks: score each one, and settle the threshold at the end."""
         state = event.get("state")
-        if state == "start":
+        if state == "query":
+            # BrainOS asks what is already known about a set of frequencies,
+            # to spare the user a calibration that was made earlier today.
+            frequencies = [float(f) for f in event.get("frequencies", [])]
+            saved = saved_thresholds().get(frequency_key(frequencies))
+            usable = isinstance(saved, dict) and "threshold" in saved
+            reply = {"calibration": "saved", "frequencies": frequencies, "found": usable}
+            if usable:
+                # A threshold belongs to the window it was found with.
+                same_window = abs(float(saved.get("window", 0.0)) - self.args.window) < 1e-6
+                reply.update({
+                    "today": saved.get("date") == time.strftime("%Y-%m-%d") and same_window,
+                    "date": saved.get("date"), "threshold": saved["threshold"],
+                    "correct": saved.get("correct"), "total": saved.get("total"),
+                })
+            await self.brainos.send(json.dumps(reply))
+        elif state == "start":
             frequencies = [float(f) for f in event.get("frequencies", [])]
             self.calibration = {"frequencies": frequencies, "trials": [], "cue": None, "from": None, "lost": 0}
             seconds = self.args.settle + self.args.window + CALIBRATION_SLACK_SECONDS
@@ -327,9 +348,38 @@ class Decoder:
                 )
 
 
+    # ---- the signal, for BrainOS to draw --------------------------------------
+
+    async def show_waves(self) -> None:
+        """Sends BrainOS the filtered signal of the detection channels, thinned
+        out, a few times a second: enough to draw as waves, so the user can
+        see that the headset is on and what it is picking up."""
+        rate_out = self.sample_rate / WAVE_EVERY
+        sent = 0  # how many samples have been passed on
+        while True:
+            await asyncio.sleep(WAVE_INTERVAL_SECONDS)
+            if self.brainos is None or self.buffer is None or len(self.buffer) < self.buffer.maxlen:
+                continue
+            # The newest samples sit at the filter's edge, where it is least sure: hold them back.
+            end = self.received - int(WAVE_EDGE_SECONDS * self.sample_rate)
+            # Nothing older than half a second: after a stall the picture skips ahead.
+            start = max(sent, end - int(0.5 * self.sample_rate))
+            if end - start < WAVE_EVERY:
+                continue
+            filtered = ssvep.preprocess(np.array(self.buffer), self.sample_rate)
+            chunk = filtered[len(filtered) - (self.received - start):len(filtered) - (self.received - end):WAVE_EVERY]
+            sent = end
+            names = [ssvep.ELECTRODES.get(name, name) for name in self.args.channels]
+            message = {"eeg": {"rate": rate_out, "channels": names, "samples": np.round(chunk, 1).tolist()}}
+            try:
+                await self.brainos.send(json.dumps(message))
+            except (OSError, WebSocketException):
+                pass  # the connection is being re-made
+
+
 async def run(args: argparse.Namespace) -> None:
     decoder = Decoder(args)
-    await asyncio.gather(decoder.read_eeg(), decoder.talk_to_brainos(), decoder.detect())
+    await asyncio.gather(decoder.read_eeg(), decoder.talk_to_brainos(), decoder.detect(), decoder.show_waves())
 
 
 def main() -> None:

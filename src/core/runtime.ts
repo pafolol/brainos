@@ -51,6 +51,7 @@ import { receiveCalibration, useSsvepCalibration } from "../stores/ssvepCalibrat
 import type { BrainSignal } from "./intent/types";
 import { system } from "./system";
 import { noteChosen } from "./suggest";
+import { receiveEeg } from "./waves";
 import { ExternalCommandAdapter } from "./websocket/ExternalCommandAdapter";
 import { RelaySocketTransport } from "./websocket/RelaySocketTransport";
 import { TauriSocketTransport } from "./websocket/TauriSocketTransport";
@@ -301,6 +302,7 @@ export const externalAdapter = new ExternalCommandAdapter({
     : new RelaySocketTransport(`ws://127.0.0.1:${DEFAULT_SOCKET_PORT}`),
   onSignal: (signal) => intentEngine.signal(resolveSsvep(signal)),
   onCalibration: receiveCalibration,
+  onEeg: receiveEeg,
   measurePerformance,
   // Simulated hardware: resolve a target to coordinates, then feed ordinary
   // gaze samples through the Intent Engine like a real tracker would.
@@ -537,19 +539,42 @@ export function startBrainOS(): void {
   const selection = new GazeSelection({ dwellMs: useSettings.getState().view.dwellMs, timeoutMs: SELECTION_TIMEOUT_MS });
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
   let marked: HTMLElement | null = null;
+  /**
+   * Some things are selected for one reason only, so they are simply done,
+   * with no actions to offer and nothing to flicker: a text field is selected
+   * to write in it, which opens its keyboard, and on the home screen a tile
+   * is selected to open its app.
+   */
+  const direct = (id: string | null): boolean => {
+    if (!id || isSlotId(id)) return false;
+    const field = focusManager.get(id)?.actions.includes("text") ?? false;
+    return field || useShell.getState().activeModuleId === null;
+  };
   const updateSelection = () => {
     const focus = useFocusStore.getState();
     const attention = focus.gazeTargetId ?? focus.hoveredId;
     const now = Date.now();
-    const { dwellMs } = useSettings.getState().view;
-    selection.configure({ dwellMs });
-    const step = selection.update(useSelection.getState().active, selectableByGaze(attention) ? attention : null, now);
+    const { dwellMs, stareSelectMs } = useSettings.getState().view;
+    // Two ways to select with the eyes. Start selection switches selecting
+    // on, and then a short rest on something selects it. Without it, a long
+    // stare does: eyes pass over things all the time, but they do not stay
+    // on one for seconds unless it is meant.
+    const switchedOn = useSelection.getState().active;
+    const wait = switchedOn ? dwellMs : stareSelectMs;
+    selection.configure({ dwellMs: wait, timeoutMs: switchedOn ? SELECTION_TIMEOUT_MS : Infinity });
+    // A stare selects things, not the action row, and not what is selected
+    // already: its actions are on offer, and reading them is not asking again.
+    // What is simply done when selected (see `direct`) has no such state to repeat.
+    const staring =
+      !isSlotId(attention) && (attention !== contextEngine.getState().entityId || direct(attention));
+    const eligible = selectableByGaze(attention) && (switchedOn || staring);
+    const step = selection.update(switchedOn || stareSelectMs > 0, eligible ? attention : null, now);
 
     // Show the wait on the thing itself, so the user sees it coming.
     const element = step.candidate ? (focusManager.get(step.candidate)?.element ?? null) : null;
     if (element !== marked) {
       marked?.removeAttribute("data-select-candidate");
-      element?.style.setProperty("--select-dwell", `${dwellMs}ms`);
+      element?.style.setProperty("--select-dwell", `${wait}ms`);
       element?.setAttribute("data-select-candidate", "true");
       marked = element;
     }
@@ -558,25 +583,31 @@ export function startBrainOS(): void {
     if (step.selected) {
       const picked = step.selected;
       cancelSelection();
-      // The row stands for the actions as they are; anything else becomes the entity.
-      if (!isSlotId(picked)) contextEngine.setEntity(picked);
-      // Resting the eyes on something until it is selected is a look at it:
-      // a free calibration point, as long as it was the eyes and not a pointer.
-      const rect = focus.gazeTargetId === picked ? focusManager.getRect(picked) : null;
-      if (rect) {
-        nativeGaze?.confirmLook({
-          x: (rect.left + rect.width / 2) / window.innerWidth,
-          y: (rect.top + rect.height / 2) / window.innerHeight,
-        });
+      if (direct(picked)) {
+        inputEngine.dispatch({ type: "FOCUS", target: picked }, "gaze");
+        inputEngine.dispatch({ type: "SELECT" }, "gaze");
+        sound.play("select");
+      } else {
+        // The row stands for the actions as they are; anything else becomes the entity.
+        if (!isSlotId(picked)) contextEngine.setEntity(picked);
+        // Resting the eyes on something until it is selected is a look at it:
+        // a free calibration point, as long as it was the eyes and not a pointer.
+        const rect = focus.gazeTargetId === picked ? focusManager.getRect(picked) : null;
+        if (rect) {
+          nativeGaze?.confirmLook({
+            x: (rect.left + rect.width / 2) / window.innerWidth,
+            y: (rect.top + rect.height / 2) / window.innerHeight,
+          });
+        }
+        // The flashing is announced, and waits, before anything flickers.
+        const { bci, stimulus: flicker } = useSettings.getState();
+        arming.select(contextEngine.getState().entityId, now, bci.flashWaitMs);
+        armedOptions = optionsOf();
+        followUp = null;
+        if (flicker.enabled) document.documentElement.style.setProperty("--read-ms", `${bci.flashWaitMs}ms`);
+        sound.play("select");
+        updateArming();
       }
-      // The flashing is announced, and waits, before anything flickers.
-      const { bci, stimulus: flicker } = useSettings.getState();
-      arming.select(contextEngine.getState().entityId, now, bci.flashWaitMs);
-      armedOptions = optionsOf();
-      followUp = null;
-      if (flicker.enabled) document.documentElement.style.setProperty("--read-ms", `${bci.flashWaitMs}ms`);
-      sound.play("select");
-      updateArming();
     } else if (step.expired) {
       cancelSelection();
     } else if (useSelection.getState().candidate !== step.candidate) {
@@ -585,7 +616,9 @@ export function startBrainOS(): void {
 
     clearTimeout(selectionTimer);
     const next = selection.nextCheck();
-    if (next !== null) selectionTimer = setTimeout(updateSelection, Math.max(0, next - Date.now()) + 10);
+    if (next !== null && Number.isFinite(next)) {
+      selectionTimer = setTimeout(updateSelection, Math.max(0, next - Date.now()) + 10);
+    }
   };
   useFocusStore.subscribe(updateSelection);
   useSelection.subscribe(updateSelection);
@@ -702,7 +735,9 @@ export function startBrainOS(): void {
   void system.isFullscreen().then((fullscreen) => useShell.setState({ fullscreen }));
 
   // The desktop app starts with its eye tracker and decoder on, and calibrates both.
-  if (system.native) void bootCalibration();
+  if (system.native) {
+    void bootCalibration((frequencies) => externalAdapter.publish({ event: "calibration", state: "query", frequencies }));
+  }
   document.addEventListener("fullscreenchange", () => {
     if (!system.native) useShell.setState({ fullscreen: Boolean(document.fullscreenElement) });
   });

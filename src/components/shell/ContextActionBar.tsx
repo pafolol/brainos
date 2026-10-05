@@ -74,7 +74,7 @@ const ICONS: Record<string, LucideIcon> = {
 const SLOT_ARROW_ICONS: LucideIcon[] = [ArrowUp, ArrowLeft, ArrowDown, ArrowRight];
 
 /** Room modules leave free for the row and the markers, per edge. */
-const RESERVED = { "--action-dock": "9.4rem", "--action-side": "2.8rem" };
+const RESERVED = { "--action-dock": "9.4rem", "--action-side": "4.4rem" };
 
 /**
  * The contextual action surface: up to four actions for whatever is

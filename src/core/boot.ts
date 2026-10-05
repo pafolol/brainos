@@ -1,8 +1,9 @@
 import { notify } from "../stores/notificationStore";
 import { useSettings } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
-import { useSsvepCalibration } from "../stores/ssvepCalibrationStore";
+import { frequencyKey, useSsvepCalibration } from "../stores/ssvepCalibrationStore";
 import { useTelemetry } from "../stores/telemetryStore";
+import { calibrationSets } from "./keyboard/ssvepKeys";
 import type { GazeTrackerState } from "./system";
 
 /**
@@ -16,6 +17,8 @@ import type { GazeTrackerState } from "./system";
 /** How long the camera and the decoder get to come up before their calibration is given up on. */
 const TRACKER_WAIT_MS = 20_000;
 const DECODER_WAIT_MS = 20_000;
+/** How long the decoder gets to say what calibration it has kept. */
+const SAVED_WAIT_MS = 3000;
 
 /** The tracker has a camera and is looking for a face: it can be calibrated. */
 const READY: readonly GazeTrackerState[] = ["tracking", "no-face", "uncalibrated"];
@@ -63,9 +66,45 @@ async function calibrateEyes(): Promise<void> {
   }
 }
 
-async function calibrateDecoder(): Promise<void> {
+/**
+ * Whether the decoder already has a calibration from today for every set of
+ * frequencies. The electrodes stay where they are between two starts on the
+ * same day, so that one still holds and the user is spared four minutes of
+ * staring at flicker. Calibrating from Settings always makes a new one,
+ * which replaces it.
+ */
+async function calibratedToday(ask: Ask): Promise<boolean> {
+  const sets = calibrationSets(useSettings.getState().stimulus.frequencies);
+  const keys = sets.map((set) => frequencyKey(set.frequencies));
+  useSsvepCalibration.setState({ saved: {} });
+  for (const set of sets) ask([...set.frequencies]);
+  // A decoder that does not answer (an older one, or none) has nothing to offer.
+  await until(useSsvepCalibration, (s) => keys.every((key) => key in s.saved), SAVED_WAIT_MS);
+  const { saved } = useSsvepCalibration.getState();
+  if (!keys.every((key) => saved[key]?.today)) return false;
+  useSsvepCalibration.setState({
+    outcomes: sets.map((set, index) => {
+      const kept = saved[keys[index]];
+      const looks = kept.correct !== undefined && kept.total ? `${kept.correct} of ${kept.total} looks right, ` : "";
+      return {
+        label: set.label,
+        result: { ok: true, threshold: kept.threshold, message: `From earlier today: ${looks}threshold ${kept.threshold.toFixed(2)}` },
+      };
+    }),
+  });
+  return true;
+}
+
+/** Asks the decoder what it has kept for a set of frequencies. */
+type Ask = (frequencies: number[]) => void;
+
+async function calibrateDecoder(ask: Ask): Promise<void> {
   // The decoder starts with the app and connects when it is up; a run with none connected only says so.
   await until(useTelemetry, (s) => s.socket.clients > 0, DECODER_WAIT_MS);
+  if (await calibratedToday(ask)) {
+    notify("SSVEP calibration from earlier today", "Still in use. Calibrate again in Settings, under BCI, to replace it.");
+    return;
+  }
   for (;;) {
     useSsvepCalibration.setState({ outcomes: [], open: true });
     await until(useSsvepCalibration, (s) => !s.open);
@@ -74,11 +113,15 @@ async function calibrateDecoder(): Promise<void> {
   }
 }
 
-/** Switches the eye tracker and the decoder on, then calibrates one after the other. */
-export async function bootCalibration(): Promise<void> {
+/** Switches the eye tracker and the decoder on, then calibrates the decoder and, after it, the eyes. */
+export async function bootCalibration(ask: Ask): Promise<void> {
   const { patch } = useSettings.getState();
   patch("eyeTracking", { enabled: true, source: "webcam" });
   patch("bci", { enabled: true, decoder: true });
+  // The actions flicker for whatever gets selected. This setting is off after
+  // every start otherwise, and with it off nothing flickers and the island
+  // that announces the flashing never shows.
+  patch("stimulus", { enabled: true });
+  await calibrateDecoder(ask);
   await calibrateEyes();
-  await calibrateDecoder();
 }

@@ -81,6 +81,7 @@ pub fn run() {
             system::notes_delete,
             system::set_fullscreen,
             system::is_fullscreen,
+            system::keep_on_top,
             system::quit,
             apps::apps_save,
             apps::apps_list,

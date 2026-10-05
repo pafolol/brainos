@@ -13,6 +13,7 @@ import { contextEngine, sceneAgentController, sceneController } from "../../core
 import { isOnScreen, sceneContext, targetRect } from "../../core/scene/types";
 import { pushBackHandler } from "../../core/shell/shell";
 import { askMove } from "../../core/suggest/moves";
+import { system } from "../../core/system";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
 import { useSuggestions } from "../../hooks/useSuggestions";
 import { useSceneAgentStore } from "../../stores/agentStore";
@@ -75,6 +76,28 @@ async function send(task: string): Promise<void> {
 
 const ASK = askMove((text) => void send(text));
 
+/** How long BrainOS stays on top after Blender is up: its window can still be settling. */
+const SETTLE_MS = 3000;
+let opening = false;
+
+/**
+ * Starts Blender on its start-up scene and waits for it, without it ever
+ * being seen: BrainOS holds the top of the screen while Blender's window
+ * comes up behind it, then takes the keyboard back.
+ */
+async function openBlender(): Promise<void> {
+  if (opening) return;
+  opening = true;
+  await system.keepOnTop(true);
+  try {
+    await sceneController.launch();
+  } finally {
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    await system.keepOnTop(false);
+    opening = false;
+  }
+}
+
 const ops: SceneOps = {
   send: (task) => void send(task),
   compose: (prefill) => {
@@ -89,7 +112,7 @@ const ops: SceneOps = {
   undo: () => void sceneController.undo(),
   redo: () => void sceneController.redo(),
   refresh: () => void sceneController.refresh(),
-  openBlender: () => void sceneController.launch(),
+  openBlender: () => void openBlender(),
   reconnect: () => {
     void sceneController.connect();
     if (!useSceneAgentStore.getState().availability?.available) void sceneAgentController.connect();
@@ -202,7 +225,11 @@ export default function ThreeDApp() {
   const ready = Boolean(scene.availability?.available && agent.availability?.available);
 
   useEffect(() => {
-    void sceneController.connect();
+    // Blender is part of this app as far as the user goes: if it is not
+    // running, opening the app opens it, with nothing to choose first.
+    void sceneController.connect().then((availability) => {
+      if (!availability.available && system.native) void openBlender();
+    });
     if (useSceneAgentStore.getState().availability === null && !useSceneAgentStore.getState().connecting) {
       void sceneAgentController.connect();
     }
@@ -326,7 +353,7 @@ export default function ThreeDApp() {
               ))}
             </div>
           )}
-          <div className="flex w-[44rem] max-w-[90%] gap-2">
+          <div className="flex w-[56rem] max-w-[90%] gap-3">
             <TextTarget
               id={PROMPT_ID}
               value={draft}
@@ -342,7 +369,7 @@ export default function ThreeDApp() {
               icon={<ArrowUp />}
               disabled={busy || !draft.trim()}
               onSelect={submit}
-              className="scene-chip !min-h-[3.6rem]"
+              className="scene-chip !min-h-[4.8rem] !px-7 !text-[1.25rem]"
             />
           </div>
         </div>

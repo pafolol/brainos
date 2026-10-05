@@ -19,8 +19,8 @@ export type OutboundEvent =
   | {
       /** A calibration run of the SSVEP keyboard, step by step, for the decoder to score. */
       event: "calibration";
-      state: "start" | "trial" | "rest" | "end" | "cancel";
-      /** start: the frequency of every key. */
+      state: "query" | "start" | "trial" | "rest" | "end" | "cancel";
+      /** start, query: the frequency of every key. A query asks what the decoder has kept for them. */
       frequencies?: number[];
       /** trial: the frequency of the key to look at, or null for a look at no key. */
       cue?: number | null;
@@ -40,6 +40,8 @@ export interface ExternalAdapterOptions {
   onStatus: (status: TransportStatus) => void;
   /** A decoder's side of a calibration run: `{ "calibration": "ready" | "result", ... }`. */
   onCalibration?: (message: Record<string, unknown>) => void;
+  /** A stretch of EEG a decoder passes on to be drawn: `{ "eeg": { rate, channels, samples } }`. */
+  onEeg?: (message: Record<string, unknown>) => void;
   /** Answers `{ "request": "state" }`. */
   getState: () => Record<string, unknown>;
   /** Answers `{ "request": "perf", "ms": 1500 }`: how smoothly the shell is rendering right now. */
@@ -56,6 +58,7 @@ export interface ExternalAdapterOptions {
  *   { "signal": "ssvep", "frequency": 10, "confidence": 0.8 }   (or "position": "W", or "target": id)
  *   { "request": "state" }                           -> replies with a state event
  *   { "calibration": "ready", "trialSeconds": 5.5 }  -> a decoder answering a calibration run
+ *   { "eeg": { "rate": 50, "channels": [...], "samples": [[...], ...] } }   -> signal to draw, nothing more
  *   { "simulate": "gaze", "target": "code.preview.el.0" }   (development only)
  *
  * Framing and delivery are the transport's job; this class only knows the
@@ -123,6 +126,10 @@ export class ExternalCommandAdapter implements InputAdapter {
     if (typeof message === "object" && message !== null && "simulate" in message) {
       const { simulate, target } = message as { simulate: unknown; target: unknown };
       if (simulate === "gaze" && typeof target === "string") this.options.onSimulateGaze?.(target);
+      return;
+    }
+    if (typeof message === "object" && message !== null && "eeg" in message) {
+      this.options.onEeg?.(message as Record<string, unknown>);
       return;
     }
     if (typeof message === "object" && message !== null && "calibration" in message) {
