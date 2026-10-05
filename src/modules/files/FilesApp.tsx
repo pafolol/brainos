@@ -68,6 +68,8 @@ export default function FilesApp() {
   /** Words typed into the task search; while there are any, tasks of every day are listed. */
   const [search, setSearch] = useState("");
   const searchWords = search.trim();
+  // Typing can hide the task a delete confirmation names, so the confirmation is dropped.
+  useEffect(() => setPendingDeleteId(null), [searchWords]);
   const suggestionsEnabled = useSettings((state) => state.suggestions.enabled);
   const deliveredIdeas = useRef<Suggestion[] | null>(null);
 
