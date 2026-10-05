@@ -11,7 +11,15 @@ import { refreshSuggestionKey } from "../../core/suggest";
 import { COMPASS, MAX_FREQUENCY, MIN_FREQUENCY, frequencyProblems } from "../../core/stimulus/ssvep";
 import { system, type GazeCamera, type SystemInfo } from "../../core/system";
 import { useAgentStore } from "../../stores/agentStore";
-import { MAX_ZOOM, MIN_ZOOM, useSettings, type AgentBackend, type AnimationLevel, type ThemeName } from "../../stores/settingsStore";
+import {
+  MAX_ZOOM,
+  MIN_ZOOM,
+  useSettings,
+  type AgentBackend,
+  type AnimationLevel,
+  type GazeSteadiness,
+  type ThemeName,
+} from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
 import { useTelemetry } from "../../stores/telemetryStore";
 import { GazeLiveView } from "./GazeLiveView";
@@ -358,6 +366,18 @@ function EyeTracking() {
         description="Draw a marker where BrainOS thinks you are looking"
         value={eye.showPoint}
         onChange={(showPoint) => patch("eyeTracking", { showPoint })}
+      />
+      <ChoiceRow<GazeSteadiness>
+        id="settings.eye.steadiness"
+        label="Pointer steadiness"
+        description="Steadier shakes less but follows your eyes a little later"
+        value={eye.steadiness}
+        options={[
+          { value: "normal", label: "Normal" },
+          { value: "steady", label: "Steady" },
+          { value: "steadier", label: "Steadier" },
+        ]}
+        onChange={(steadiness) => patch("eyeTracking", { steadiness })}
       />
       <div className="mt-5 px-4 text-[1.02rem] font-semibold text-muted">Looking to select and scroll</div>
       <StepperRow

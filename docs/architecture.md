@@ -636,9 +636,12 @@ now keeps up with its 30 fps camera. `BRAINOS_GAZE_TIMING=1` prints where a fram
 calibration: a One Euro filter whose resting cutoff goes down to 0.15 Hz for
 a shaky point, and a jump to a new fixation only when the median of the last
 seven predictions is three shakes away. Frames with the lids part closed are not used. The Intent Engine
-then applies a fixed exponential smoothing (0.8) and drops samples under a
-fixed confidence (0.5); neither is a setting, because the right values follow
-from the tracker's measured noise, not from taste.
+then applies an exponential smoothing (0.8) and drops samples under a fixed
+confidence (0.5). The confidence is not a setting. The smoothing is, as
+"Pointer steadiness" (Settings → Eye tracking: 0.8, 0.88 or 0.93), because
+a rough calibration leaves more shake than the filter is sized for, and a
+user who finds the point jumpy can trade lag (about 150, 250 or 450 ms) for
+calm.
 
 **Confidence.** The face score, multiplied by how open the eyes are compared
 with this user's own open eye (a fixed threshold fails across lid shapes). A
@@ -702,9 +705,9 @@ fixation filter from it: a One Euro filter with a cutoff low enough to bring
 that shake down to a few pixels, plus a jump rule: when the median of the
 last seven predictions is more than three shakes from the smoothed point, the
 eyes have moved, and the filter restarts there instead of gliding over. The
-Intent Engine then applies a fixed exponential smoothing to every source
-alike, about 150 ms of lag at 30 fps; it never needs to fight jitter on its
-own.
+Intent Engine then applies an exponential smoothing to every source alike,
+about 150 ms of lag at 30 fps at the normal "Pointer steadiness"; it never
+needs to fight jitter on its own.
 
 **Screen → viewport** (`mapping.rs`). Calibration targets and predictions
 are physical screen pixels in desktop coordinates; the viewport is the

@@ -13,7 +13,7 @@ import { useAgentStore, useSceneAgentStore } from "../stores/agentStore";
 import { aim } from "../stores/aimStore";
 import { useSceneStore } from "../stores/sceneStore";
 import { notify } from "../stores/notificationStore";
-import { useSettings } from "../stores/settingsStore";
+import { useSettings, type GazeSteadiness } from "../stores/settingsStore";
 import { useShell } from "../stores/shellStore";
 import { useTelemetry } from "../stores/telemetryStore";
 import { AgentController } from "./agent/AgentController";
@@ -60,12 +60,13 @@ import { DEFAULT_SOCKET_PORT } from "./websocket/transport";
  * sources keep the default.
  */
 /**
- * How much of the previous gaze point each new sample keeps: about 150 ms of
- * lag at camera rate, which takes out what shake the tracker's own fixation
- * filter leaves. Fixed, not a setting: the right value follows from the
- * tracker's noise, which the calibration measures, not from taste.
+ * How much of the previous gaze point each new sample keeps. Normal is about
+ * 150 ms of lag at camera rate, which takes out what shake the tracker's own
+ * fixation filter leaves after a good calibration. A rough calibration
+ * leaves more, and a user who finds the point jumpy can trade lag for calm:
+ * steady is about 250 ms, steadier about 450 ms.
  */
-const GAZE_SMOOTHING = 0.8;
+const GAZE_SMOOTHING: Record<GazeSteadiness, number> = { normal: 0.8, steady: 0.88, steadier: 0.93 };
 /**
  * Samples a tracker is less sure of than this are dropped. The webcam
  * tracker reports blinks and part-closed lids at 0.1 or less and everything
@@ -118,7 +119,7 @@ export const intentEngine = new IntentEngine({
       ssvepThreshold: bci.threshold,
       requireGazeAgreement: bci.requireGaze,
       gazeEnabled: eyeTracking.enabled,
-      gazeSmoothing: GAZE_SMOOTHING,
+      gazeSmoothing: GAZE_SMOOTHING[eyeTracking.steadiness],
       gazeMinConfidence: GAZE_MIN_CONFIDENCE,
     };
   },
