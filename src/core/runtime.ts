@@ -9,7 +9,7 @@
  */
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useAgentStore, useSceneAgentStore } from "../stores/agentStore";
+import { useAgentStore, useNotesAgentStore, useSceneAgentStore } from "../stores/agentStore";
 import { useSceneStore } from "../stores/sceneStore";
 import { notify } from "../stores/notificationStore";
 import { useSettings } from "../stores/settingsStore";
@@ -37,6 +37,7 @@ import { IntentEngine } from "./intent/IntentEngine";
 import { KeyboardPolicy } from "./intent/policies";
 import type { Interaction } from "./intent/types";
 import { moduleRegistry } from "./modules/registry";
+import { NotesStore } from "./notes/NotesStore";
 import { BLENDER_MCP_PORT, BlenderBridge } from "./scene/BlenderBridge";
 import { MockSceneBridge } from "./scene/MockSceneBridge";
 import { SceneController } from "./scene/SceneController";
@@ -141,7 +142,7 @@ function agentPort(serverUrl: string): string {
 /** Builds the agent the settings ask for. Each module gets its own instance. */
 function createAgent(): CodingAgent {
   const { agent } = useSettings.getState();
-  if (agent.backend === "mock") return new MockCodingAgent();
+  if (agent.backend === "mock") return new MockCodingAgent({ notes: { read: system.readNote, write: system.writeNote } });
   return new OpenCodeAgent({
     baseUrl: agent.serverUrl,
     projectsRoot: agent.projectsRoot,
@@ -189,6 +190,32 @@ export const sceneController = new SceneController({
   setView: (patch) => useSceneStore.setState(patch),
   report: reportProblem,
 });
+
+/** The notes on disk; the Notes module's only way to them. */
+export const notesStore = new NotesStore(system, reportProblem);
+
+/** Where the notes are on disk; known once the Notes agent has connected. */
+let notesFolder = "";
+
+/**
+ * The Notes module's agent: the same kind of agent in its own session,
+ * working in the notes folder. It edits board files; BrainOS reads them back.
+ */
+export const notesAgentController = new AgentController({
+  createAgent,
+  getView: () => useNotesAgentStore.getState(),
+  setView: (patch) => useNotesAgentStore.setState(patch),
+  getPreferences: () => useSettings.getState().agent,
+  report: reportProblem,
+  // A browser has no notes folder; there only the mock agent can reach the notes.
+  workspace: (projectsRoot) => ({ name: "Notes", path: notesFolder || projectsRoot }),
+});
+
+/** Connects the Notes agent, once it is known which folder it works in. */
+export async function connectNotesAgent(): Promise<void> {
+  notesFolder = await system.notesDir();
+  await notesAgentController.connect();
+}
 
 /**
  * Samples animation frames for a while and reports how smooth they were.
@@ -557,6 +584,7 @@ export function startBrainOS(): void {
     if (!changed) return;
     if (useAgentStore.getState().availability !== null) void agentController.connect();
     if (useSceneAgentStore.getState().availability !== null) void sceneAgentController.connect();
+    if (useNotesAgentStore.getState().availability !== null) void connectNotesAgent();
   });
   useShell.subscribe((state, previous) => {
     if (state.activeModuleId !== previous.activeModuleId) {

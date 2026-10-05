@@ -45,3 +45,5 @@ export function createAgentStore() {
 export const useAgentStore = createAgentStore();
 /** The 3D module's agent: a separate session that works in Blender. */
 export const useSceneAgentStore = createAgentStore();
+/** The Notes module's agent: a separate session that edits board files. */
+export const useNotesAgentStore = createAgentStore();

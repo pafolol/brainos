@@ -14,6 +14,7 @@ import type {
   SystemBridge,
   SystemInfo,
 } from "./types";
+import type { StoredApp } from "../apps/types";
 
 export type * from "./types";
 
@@ -36,6 +37,11 @@ async function succeeded(command: string, args: Record<string, unknown>): Promis
     return false;
   }
 }
+
+/** What every note file is called: `<name>.board.json`. */
+export const NOTE_SUFFIX = ".board.json";
+/** Browser preview: notes live in localStorage under this prefix. */
+const WEB_NOTE_PREFIX = "brainos.note.";
 
 const GAZE_OFF: GazeStatus = { state: "off", camera: null, fps: 0, error: null, accuracy: null };
 const GAZE_UNAVAILABLE: GazeStatus = { state: "unavailable", camera: null, fps: 0, error: null, accuracy: null };
@@ -75,6 +81,16 @@ const tauriSystem: SystemBridge = {
       return mockDirectory();
     }
   },
+  notesDir: () => native<string>("notes_dir", undefined, ""),
+  listNotes: async () => {
+    const dir = await native<string>("notes_dir", undefined, "");
+    if (!dir) return [];
+    const listing = await native<DirectoryListing | null>("list_dir", { path: dir }, null);
+    return (listing?.entries ?? []).filter((entry) => !entry.isDir && entry.name.endsWith(NOTE_SUFFIX)).map((entry) => entry.name);
+  },
+  readNote: (name) => native<string | null>("notes_read", { name }, null),
+  writeNote: (name, content) => succeeded("notes_write", { name, content }),
+  deleteNote: (name) => succeeded("notes_delete", { name }),
   startService: (id, program, args) => succeeded("service_start", { id, program, args }),
   stopService: async (id) => {
     await succeeded("service_stop", { id });
@@ -86,6 +102,10 @@ const tauriSystem: SystemBridge = {
   quit: async () => {
     await succeeded("quit", {});
   },
+  appsSave: (app, bundle) => succeeded("apps_save", { entry: app, bundle }),
+  appsList: () => native<StoredApp[]>("apps_list", undefined, []),
+  appsRead: (id) => native<string | null>("apps_read", { id }, null),
+  appsRemove: (id) => succeeded("apps_remove", { id }),
   suggestKeySet: (key) =>
     invoke("suggest_key_set", { key }).then(
       () => null,
@@ -145,6 +165,9 @@ function detectWebPlatform(): Platform {
   return "web";
 }
 
+/** Browser preview: installed apps last until the page is reloaded. */
+const sessionApps = new Map<string, { app: StoredApp; bundle: string }>();
+
 /** Browser: enough to develop and demo the shell without the desktop app. */
 const webSystem: SystemBridge = {
   native: false,
@@ -174,6 +197,25 @@ const webSystem: SystemBridge = {
     return true;
   },
   listDirectory: async (path) => mockDirectory(path),
+  notesDir: async () => "",
+  listNotes: async () =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(WEB_NOTE_PREFIX))
+      .map((key) => key.slice(WEB_NOTE_PREFIX.length))
+      .sort(),
+  readNote: async (name) => localStorage.getItem(WEB_NOTE_PREFIX + name),
+  writeNote: async (name, content) => {
+    try {
+      localStorage.setItem(WEB_NOTE_PREFIX + name, content);
+      return true;
+    } catch {
+      return false; // storage is full or switched off
+    }
+  },
+  deleteNote: async (name) => {
+    localStorage.removeItem(WEB_NOTE_PREFIX + name);
+    return true;
+  },
   // A browser cannot spawn processes; the agent server must already be running.
   startService: async () => false,
   stopService: async () => undefined,
@@ -187,6 +229,16 @@ const webSystem: SystemBridge = {
   },
   isFullscreen: async () => Boolean(document.fullscreenElement),
   quit: async () => undefined,
+  appsSave: async (app, bundle) => {
+    sessionApps.set(app.manifest.id, { app, bundle });
+    return true;
+  },
+  appsList: async () => [...sessionApps.values()].map((entry) => entry.app),
+  appsRead: async (id) => sessionApps.get(id)?.bundle ?? null,
+  appsRemove: async (id) => {
+    sessionApps.delete(id);
+    return true;
+  },
   // The camera and the models live in the desktop shell only.
   suggestKeySet: async () => "Suggestions need the desktop app",
   suggestKeyClear: async () => undefined,

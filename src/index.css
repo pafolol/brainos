@@ -22,6 +22,8 @@
 
   --focus: #8b9cff;
   --stim: #fff1cf;
+  /* A warning about consequences. Not an input channel, so not a --sig colour. */
+  --danger: #ff7a5c;
 
   --sig-ssvep: #ffc46b;
   --sig-gaze: #5ce6d0;
@@ -1049,4 +1051,119 @@ body {
 
 .head-indicator[data-lost] .head-indicator-box {
   border-color: var(--line-strong);
+}
+
+/* ---------------------------------------------------------------------------
+   Notes: a board of shapes on a 16 by 9 grid. Sizes follow the board, so a
+   shape reads the same on any screen.
+--------------------------------------------------------------------------- */
+.note-board {
+  position: relative;
+  container-type: size;
+  border-radius: 1rem;
+  background-color: var(--panel);
+  /* One dot per grid cell. */
+  background-image: radial-gradient(circle, var(--line-strong) 1px, transparent 1.5px);
+  background-size: calc(100% / 16) calc(100% / 9);
+}
+
+.note-edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--muted);
+}
+
+.note-edges line {
+  stroke: currentColor;
+  stroke-width: 0.04;
+}
+
+.note-edges line[data-active="true"] {
+  color: var(--sig-ssvep);
+}
+
+.note-edges marker path {
+  fill: var(--muted);
+}
+
+.note-node {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  /* A transparent border is the gap between neighbours; the fill stops short of it. */
+  border: 0.35rem solid transparent;
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, var(--note-color) 20%, var(--ink-high));
+  box-shadow: inset 0 0 0 0.12rem var(--note-color);
+  border-radius: 0.9rem;
+  padding: 0.3rem 0.7rem;
+  color: var(--text);
+  font-size: clamp(0.75rem, 2.4cqh, 1.2rem);
+  line-height: 1.2;
+  text-align: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  /* A dragged shape follows the pointer exactly: no easing on its transform. */
+  transition: outline-color 180ms ease;
+}
+
+.note-ellipse {
+  border-radius: 50%;
+}
+
+.note-text {
+  background-color: transparent;
+  box-shadow: none;
+  font-size: clamp(1rem, 3.6cqh, 1.8rem);
+  font-weight: 600;
+}
+
+.note-sticky {
+  border-radius: 0.25rem;
+  background-color: color-mix(in srgb, var(--note-color) 82%, var(--ink));
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The handle in the middle of an arrow: what you look at to select it. */
+.note-edge-handle {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--ink-high);
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* An empty cell, offered while something is being placed or moved. */
+.note-cell {
+  border: 0.2rem solid transparent;
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, var(--focus) 8%, transparent);
+  border-radius: 0.6rem;
+}
+
+.note-cell[data-hovered="true"],
+.note-cell[data-gazed="true"],
+.note-cell[data-focused="true"] {
+  background-color: color-mix(in srgb, var(--focus) 40%, transparent);
+}
+
+.note-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.2rem;
+  min-height: 9rem;
+  padding: 1.3rem 1.4rem;
 }

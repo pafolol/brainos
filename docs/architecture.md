@@ -318,7 +318,7 @@ module -> Situation (text + moves) -> SuggestionEngine -> model -> Suggestion[] 
   what is pointed at (`modules/*/situation.ts`), and the **moves** a
   suggestion may make there. A move has one string argument and a check on
   it: Browser opens only `https` pages, Files only what the folder lists,
-  Terminal only commands its shell knows. In Code and 3D the one move is a
+  Store only apps that are already installed. In Code and 3D the one move is a
   request to the assistant.
 - `SuggestionEngine` waits for the situation to settle, asks the model once
   per situation (answers are remembered), and drops anything naming an
@@ -425,7 +425,7 @@ Everything below goes through the same Intent Engine entry points.
 
 | Tool | Gaze | SSVEP |
 |---|---|---|
-| Demo console (F2) / Demo module, "Context actions" | "Start selection", "Select → next entity" | "SSVEP 8 Hz → N" … "SSVEP 15 Hz → E", "Weak SSVEP → N" |
+| Demo console (F2), "Context actions" | "Start selection", "Select → next entity" | "SSVEP 8 Hz → N" … "SSVEP 15 Hz → E", "Weak SSVEP → N" |
 | `npm run send --` | `look code.preview.el.2` or `gaze 0.5 0.3 0.9` | `ssvep 10hz 0.92`, `ssvep W 0.92` or `ssvep context-action-2 0.92` |
 | `python tools/brainos_client.py` | same words | same words |
 | Keyboard | arrows + dwell | keys 1–4 (`ACTIVATE`, skipping the policy) |

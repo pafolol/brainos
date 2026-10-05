@@ -221,6 +221,67 @@ pub fn list_dir(app: AppHandle, path: Option<String>) -> Result<DirListing, Stri
     })
 }
 
+const NOTE_SUFFIX: &str = ".board.json";
+
+/// A note is addressed by its file name alone, so a name can never reach
+/// outside the notes folder.
+fn note_name_ok(name: &str) -> bool {
+    name.len() > NOTE_SUFFIX.len()
+        && name.ends_with(NOTE_SUFFIX)
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && !name.contains(['/', '\\', ':'])
+}
+
+/// `~/BrainOS/notes`, created on first use.
+fn notes_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|e| format!("No home directory: {e}"))?;
+    let dir = home.join("BrainOS").join("notes");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+fn note_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    if !note_name_ok(name) {
+        return Err(format!("\"{name}\" is not a note"));
+    }
+    Ok(notes_folder(app)?.join(name))
+}
+
+#[tauri::command]
+pub fn notes_dir(app: AppHandle) -> Result<String, String> {
+    notes_folder(&app).map(|dir| display_path(&dir))
+}
+
+/// The note's text, or `None` when there is no such note.
+#[tauri::command]
+pub fn notes_read(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    let path = note_path(&app, &name)?;
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("Cannot read {name}: {e}")),
+    }
+}
+
+/// Writes beside the note and renames over it, so a reader (the agent, or
+/// BrainOS after a crash) never sees half a file.
+#[tauri::command]
+pub fn notes_write(app: AppHandle, name: String, content: String) -> Result<(), String> {
+    let path = note_path(&app, &name)?;
+    let partial = path.with_extension("json.part");
+    std::fs::write(&partial, content).map_err(|e| format!("Cannot write {name}: {e}"))?;
+    std::fs::rename(&partial, &path).map_err(|e| format!("Cannot write {name}: {e}"))
+}
+
+#[tauri::command]
+pub fn notes_delete(app: AppHandle, name: String) -> Result<(), String> {
+    std::fs::remove_file(note_path(&app, &name)?).map_err(|e| format!("Cannot delete {name}: {e}"))
+}
+
 /// Borderless fullscreen on, normal decorated window off.
 pub fn apply_fullscreen(window: &WebviewWindow, fullscreen: bool) -> tauri::Result<()> {
     if fullscreen {
@@ -245,4 +306,28 @@ pub fn is_fullscreen(window: WebviewWindow) -> bool {
 #[tauri::command]
 pub fn quit(app: AppHandle) {
     app.exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_note_is_named_by_file_name_only() {
+        assert!(note_name_ok("note-1.board.json"));
+        assert!(note_name_ok("My plan.board.json"));
+        for bad in [
+            "",
+            ".board.json",
+            "note.json",
+            "../note.board.json",
+            "a/b.board.json",
+            "a\\b.board.json",
+            "C:evil.board.json",
+            ".hidden.board.json",
+            "a..b.board.json",
+        ] {
+            assert!(!note_name_ok(bad), "{bad} should be refused");
+        }
+    }
 }

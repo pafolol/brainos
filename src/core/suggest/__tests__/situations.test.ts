@@ -5,7 +5,7 @@ import type { CodeView } from "../../../modules/code/contexts";
 import { codeSituation } from "../../../modules/code/situation";
 import { filesMoves, filesSituation } from "../../../modules/files/situation";
 import { homeSituation } from "../../../modules/home/situation";
-import { terminalMoves, terminalSituation } from "../../../modules/terminal/situation";
+import { storeMoves, storeSituation } from "../../../modules/store/situation";
 
 const accepts = (moves: { id: string; accepts(arg: string): boolean }[], id: string, arg: string) =>
   moves.find((move) => move.id === id)!.accepts(arg);
@@ -38,12 +38,14 @@ describe("what each module tells the model, and what it lets it do", () => {
     expect(filesSituation(listing)).toContain("/home/me/docs/a.txt");
   });
 
-  it("Terminal runs only commands the shell knows", () => {
-    const help = ["help   list commands", "open <module>   open an app"];
-    const moves = terminalMoves(help, () => undefined);
-    expect(accepts(moves, "run", "open brain")).toBe(true);
-    expect(accepts(moves, "run", "rm -rf /")).toBe(false);
-    expect(terminalSituation([{ kind: "input", text: "help" }], help)).toContain("% help");
+  it("Store opens only apps that are installed, and never installs", () => {
+    const installed = [{ id: "pomodoro", name: "Pomodoro" }];
+    const moves = storeMoves(installed, () => undefined);
+    expect(moves.map((move) => move.id)).toEqual(["open"]);
+    expect(accepts(moves, "open", "pomodoro")).toBe(true);
+    expect(accepts(moves, "open", "author/other-app")).toBe(false);
+    expect(storeSituation("installed", installed)).toContain("pomodoro (Pomodoro)");
+    expect(storeSituation("community", [])).toContain("Nothing is installed");
   });
 
   it("Home names the apps and what was opened", () => {

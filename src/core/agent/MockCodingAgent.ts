@@ -54,6 +54,11 @@ export interface MockAgentOptions {
   stepMs?: number;
   /** Simulates the provider being unreachable. */
   unavailable?: boolean;
+  /**
+   * Where notes are kept. With it, a task whose context names a board file
+   * edits that note rather than the mock site.
+   */
+  notes?: { read(name: string): Promise<string | null>; write(name: string, content: string): Promise<boolean> };
 }
 
 /**
@@ -132,7 +137,7 @@ export class MockCodingAgent implements CodingAgent {
     if (session.busy) throw new Error("The agent is still working");
     session.busy = true;
     session.info.updatedAt = Date.now();
-    void this.run(session, task.text, task.mode ?? "build").finally(() => {
+    void this.run(session, task.text, task.mode ?? "build", task.context).finally(() => {
       session.busy = false;
     });
   }
@@ -206,7 +211,7 @@ export class MockCodingAgent implements CodingAgent {
 
   // ---- the script ---------------------------------------------------------
 
-  private async run(session: MockSession, text: string, mode: TaskMode): Promise<void> {
+  private async run(session: MockSession, text: string, mode: TaskMode, context?: string): Promise<void> {
     const id = session.info.id;
     const turn = ++this.counter;
     try {
@@ -217,6 +222,12 @@ export class MockCodingAgent implements CodingAgent {
 
       if (/\berror\b/i.test(text)) {
         this.emit(id, { type: "error", message: "Mock provider failure: the model is unavailable", retryable: true });
+        return;
+      }
+
+      const note = /The board is the file "([^"]+)"/.exec(context ?? "")?.[1];
+      if (note && this.options.notes) {
+        await this.editNote(session, turn, note, text);
         return;
       }
 
@@ -268,6 +279,60 @@ export class MockCodingAgent implements CodingAgent {
       this.emit(id, { type: "completed", mode });
     } catch {
       /* cancelled: timers were cleared and `cancelled` already emitted */
+    }
+  }
+
+  /**
+   * The notes script: "tidy" lines the shapes up in rows, "broken" writes a
+   * file that is not a board, anything else pins the request on as a sticky.
+   */
+  private async editNote(session: MockSession, turn: number, name: string, text: string): Promise<void> {
+    const id = session.info.id;
+    const notes = this.options.notes!;
+    const tool = { id: `edit${turn}`, tool: "edit", title: `Edit ${name}` };
+    this.emit(id, { type: "tool_started", ...tool });
+    try {
+      await this.step(session);
+
+      type Node = { id: string; col: number; row: number; w: number; h: number; [key: string]: unknown };
+      const board = JSON.parse((await notes.read(name)) ?? "null") as { nodes?: Node[] } | null;
+      if (!board || !Array.isArray(board.nodes)) throw new Error(`${name} is not a board`);
+      const nodes = board.nodes;
+
+      let reply = "Added a sticky note with your request.";
+      if (/\bbroken\b/i.test(text)) {
+        await notes.write(name, "{ not a board");
+      } else {
+        if (/\btidy\b/i.test(text)) {
+          // Four to a row, three rows apart: room for the default sizes and their arrows.
+          nodes.forEach((node, index) => {
+            node.col = Math.min((index % 4) * 4, 16 - node.w);
+            node.row = Math.min(Math.floor(index / 4) * 3, 9 - node.h);
+          });
+          reply = "Lined the shapes up.";
+        } else {
+          // The turn counter restarts with the app, so skip ids the board already has.
+          let n = turn;
+          while (nodes.some((node) => node.id === `m${n}`)) n++;
+          nodes.push({ id: `m${n}`, kind: "sticky", col: 0, row: 0, w: 2, h: 2, text: text.slice(0, 40) });
+        }
+        await notes.write(name, `${JSON.stringify(board, null, 2)}\n`);
+      }
+
+      this.emit(id, { type: "file_changed", path: name, additions: 1, deletions: 1 });
+      this.emit(id, { type: "tool_finished", ...tool, ok: true });
+      this.emit(id, {
+        type: "message",
+        id: `a${turn}`,
+        role: "assistant",
+        text: `${reply}\nNEXT: Tidy the board | Add a title | Connect the shapes`,
+        streaming: false,
+      });
+      this.emit(id, { type: "completed", mode: "build" });
+    } catch (error) {
+      if (!session.busy) throw error; // cancelled: `cancelled` was already emitted
+      this.emit(id, { type: "tool_finished", ...tool, ok: false });
+      this.emit(id, { type: "error", message: `Mock agent could not edit ${name}: ${error instanceof Error ? error.message : "it failed"}`, retryable: false });
     }
   }
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
+  <linearGradient id="note-logo-paper" gradientUnits="userSpaceOnUse" x1="4" y1="3" x2="18" y2="21">
+    <stop offset="0" stop-color="#FFD873"/>
+    <stop offset="1" stop-color="#FF9A52"/>
+  </linearGradient>
+  <path fill="url(#note-logo-paper)" d="M6 3h12a3 3 0 0 1 3 3v6.75h-5.25a3 3 0 0 0-3 3V21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z"/>
+  <path fill="#9A4A16" d="M7.5 7.5a.75.75 0 0 0 0 1.5h9a.75.75 0 0 0 0-1.5h-9Zm0 3.75a.75.75 0 0 0 0 1.5h3.75a.75.75 0 0 0 0-1.5H7.5Z"/>
+  <path fill="#FFF0C2" d="M14.25 20.69v-4.94a1.5 1.5 0 0 1 1.5-1.5h4.94l-6.44 6.44Z"/>
+</svg>

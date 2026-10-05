@@ -5,7 +5,19 @@ import type { BrainModule } from "../../core/modules/types";
 import { openModule } from "../../core/shell/shell";
 
 /** One application on the home screen. Rendered from the registry entry alone. */
-export function ModuleTile({ module, priority, pinned }: { module: BrainModule; priority?: number; pinned?: boolean }) {
+export function ModuleTile({
+  module,
+  priority,
+  moving,
+  onSelect,
+}: {
+  module: BrainModule;
+  priority?: number;
+  /** This tile has been picked up and is waiting for its new place. */
+  moving?: boolean;
+  /** What selecting the tile does; opening the app unless told otherwise. */
+  onSelect?: () => void;
+}) {
   const live = useModuleStatus(module.id);
   const notifications = live?.notifications ?? 0;
 
@@ -14,8 +26,8 @@ export function ModuleTile({ module, priority, pinned }: { module: BrainModule; 
       id={module.id}
       priority={priority}
       actions={["open"]}
-      onSelect={() => openModule(module.id)}
-      className="tile"
+      onSelect={onSelect ?? (() => openModule(module.id))}
+      className={moving ? "tile opacity-45" : "tile"}
       style={{ "--accent": module.accent ?? "var(--focus)" } as CSSProperties}
     >
       <div className="tile-glow" />
@@ -27,10 +39,6 @@ export function ModuleTile({ module, priority, pinned }: { module: BrainModule; 
           <span className="absolute right-[1.5rem] top-[1.5rem] grid h-[1.9rem] min-w-[1.9rem] place-items-center rounded-full bg-[var(--accent)] px-2 text-[0.9rem] font-bold text-ink">
             {notifications}
           </span>
-        )}
-
-        {pinned && (
-          <span className="absolute left-[1.6rem] top-[1.5rem] size-[0.6rem] rounded-full bg-[var(--accent)] shadow-[0_0_0.8rem_var(--accent)]" />
         )}
 
         <div className="absolute inset-x-[1.7rem] bottom-[1.5rem]">

@@ -68,7 +68,7 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 /** Room modules leave free for the row and the markers, per edge. */
-const RESERVED = { "--action-dock": "9.4rem", "--action-top": "3.2rem", "--action-side": "2.8rem" };
+const RESERVED = { "--action-dock": "9.4rem", "--action-side": "2.8rem" };
 
 /**
  * The contextual action surface: up to four actions for whatever is

@@ -20,7 +20,7 @@ Tauri 2, React, TypeScript, Vite, Tailwind, Framer Motion, Zustand, Rust.
 
 More detail: [docs/architecture.md](docs/architecture.md) (the whole pipeline,
 and how an SSVEP decoder connects), [docs/opencode-integration.md](docs/opencode-integration.md)
-(the agent backend), [docs/blender-integration.md](docs/blender-integration.md) (Blender through the agent).
+(the agent backend), [docs/blender-integration.md](docs/blender-integration.md) (Blender through the agent), [docs/apps.md](docs/apps.md) (making an app for the Store).
 
 ## Run it
 
@@ -56,6 +56,14 @@ For the 3D module: install the "MCP for Blender" add-on in Blender and have
 `uvx` on the PATH. Open 3D, choose **Open Blender**, look at an object and
 pick Move / Scale / Material, or type what should change. The agent does the
 work in Blender through the Blender MCP tools.
+
+For the Notes module: nothing to install. Open Notes, choose **New note**,
+then **Add box** and look at an empty spot on the board. Look at a shape to
+move it, connect it, or change its text. With the coding agent available,
+say what to draw ("flowchart of the gaze pipeline"), point at a shape and
+say what to change, or choose **Tidy** to have the board lined up and its
+spelling fixed. Every change by the assistant is one **Undo**. Notes are
+kept in `~/BrainOS/notes`.
 
 Tests: `npm test` (unit), `npm run test:live` (the adapter against a real
 OpenCode server and model; edits and restores the sample project).
@@ -115,14 +123,15 @@ d-pad or stick moves, A selects, B goes back, Start goes home.
 | `src/core/stimulus` | SSVEP stimulus: which slot flickers at which frequency, and the flicker itself |
 | `src/core/gaze` | adapter for the native eye tracker, the source setting, the calibration sequence |
 | `src/core/websocket` | `CommandTransport` interface, native and relay transports, the external command adapter |
-| `src/core/modules` | `BrainModule` type and the module registry |
+| `src/core/apps` | apps installed from the Store: fetching from GitHub, validation, loading into the registry |
+| `src/core/modules` | `BrainModule` type, the module registry, and the SDK handed to installed apps |
 | `src/core/system` | `SystemBridge`: the only place React touches the host OS |
 | `src/core/shell` | command router, open/close, back-handler stack |
 | `src/core/sound` | synthesised placeholder sounds, replaceable with samples |
 | `src/core/runtime.ts` | composition root that wires the above together |
 | `src/modules/*` | the apps; each folder is self-contained |
 | `src/components/shell` | system bar, module host (launch transition), overlays |
-| `src-tauri/src` | `system.rs` (commands), `platform.rs` (per-OS code), `socket.rs` (WebSocket server), `services.rs` (allowlisted helper programs), `gaze/` (native eye tracking) |
+| `src-tauri/src` | `system.rs` (commands), `platform.rs` (per-OS code), `socket.rs` (WebSocket server), `services.rs` (allowlisted helper programs), `gaze/` (native eye tracking), `apps.rs` (installed apps on disk) |
 
 ### Commands
 
@@ -224,20 +233,20 @@ Accept / Test / Modify / Undo, failed tests offer Fix / Show / Rollback / Ignore
 ### Adding a module
 
 ```tsx
-// src/modules/notes/index.tsx
-export const notesModule = defineModule({
-  id: "notes",
-  name: "Notes",
-  description: "Dictate and keep notes",
-  icon: <NotebookPen />,
+// src/modules/timer/index.tsx
+export const timerModule = defineModule({
+  id: "timer",
+  name: "Timer",
+  description: "Count down hands-free",
+  icon: <Timer />,
   accent: "#7bdc96",
-  order: 45,
-  component: lazyModule(() => import("./NotesApp")),
+  order: 90,
+  component: lazyModule(() => import("./TimerApp")),
 });
 ```
 
-Register it (`moduleRegistry.register(notesModule)`, or add it to the list in
-`src/modules/index.ts`). The home tile, the `OPEN notes` command, the launch
+Register it (`moduleRegistry.register(timerModule)`, or add it to the list in
+`src/modules/index.ts`). The home tile, the `OPEN timer` command, the launch
 transition and the focus scope follow from the registry entry. Inside the app,
 use `<Focusable>` / `FocusButton` / `TextTarget` and it is controllable from
 every input source. `moduleRegistry.setStatus(id, { status, notifications })`
@@ -246,7 +255,9 @@ updates the tile.
 ## External control
 
 The desktop app listens on `ws://127.0.0.1:8765` (localhost only; change the
-port with `BRAINOS_WS_PORT`). Send JSON text frames, one message or an array:
+port with `BRAINOS_WS_PORT`). Connections from web pages (those that send an
+`Origin` header) are refused, because this endpoint can drive the whole shell,
+including installing apps. Send JSON text frames, one message or an array:
 
 ```json
 { "type": "MOVE_RIGHT" }
@@ -444,10 +455,9 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
 - **Demo console (F2)** floats over any screen: send every command, open and
   close apps, start and tune the SSVEP flicker, fire detections (strong,
   weak, on the gazed target), drive gaze, run the guided demo.
-- **Context actions** group (console and Demo module): "Gaze → next entity"
+- **Context actions** group (in the console): "Gaze → next entity"
   and "SSVEP 8 Hz → N" … "SSVEP 15 Hz → E" rehearse the hybrid flow through
   the Intent Engine.
-- **Demo module** has the same controls as focus targets.
 - **Brain module** draws each command travelling from its source through the
   engines, with the intent decision, the targets as the focus system sees
   them, and an illustrative EEG trace.
@@ -462,7 +472,10 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
 
 - The EEG trace in the Brain module is synthetic. BrainOS receives decisions
   from a decoder; it does not process EEG.
-- Terminal runs on mock content.
+- Apps from the Store run with the same access as BrainOS. The permissions
+  an app lists are shown, not enforced; only apps marked "Backed by BrainOS"
+  have been reviewed. In the browser preview an installed app lasts until
+  the page is reloaded.
 - 3D needs Blender with the "MCP for Blender" add-on, `uvx`, and OpenCode with
   a working model. The viewport is a picture refreshed every few seconds, the
   agent makes every change (several seconds each), and the browser preview

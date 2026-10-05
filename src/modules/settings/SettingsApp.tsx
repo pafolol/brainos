@@ -1,4 +1,4 @@
-import { Bot, Brain, Eye, Gamepad2, Palette, Volume2, Wrench } from "lucide-react";
+import { Bot, Brain, Eye, Gamepad2, LayoutGrid, Palette, Volume2, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChoiceRow, FocusButton, SectionTitle, StepperRow, TextTarget, ToggleRow } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
@@ -7,6 +7,7 @@ import { describeGaze } from "../../core/gaze/status";
 import type { GazeSource } from "../../core/gaze/types";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { inputEngine } from "../../core/input/InputEngine";
+import { useModules } from "../../core/modules/registry";
 import { refreshSuggestionKey } from "../../core/suggest";
 import { COMPASS, MAX_FREQUENCY, MIN_FREQUENCY, frequencyProblems } from "../../core/stimulus/ssvep";
 import { system, type GazeCamera, type SystemInfo } from "../../core/system";
@@ -16,10 +17,11 @@ import { useShell } from "../../stores/shellStore";
 import { useTelemetry } from "../../stores/telemetryStore";
 import { GazeLiveView } from "./GazeLiveView";
 
-type SectionId = "appearance" | "sound" | "input" | "bci" | "eye" | "agent" | "developer";
+type SectionId = "appearance" | "home" | "sound" | "input" | "bci" | "eye" | "agent" | "developer";
 
 const SECTIONS: { id: SectionId; label: string; icon: ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette /> },
+  { id: "home", label: "Home screen", icon: <LayoutGrid /> },
   { id: "sound", label: "Sound", icon: <Volume2 /> },
   { id: "input", label: "Input methods", icon: <Gamepad2 /> },
   { id: "bci", label: "BCI", icon: <Brain /> },
@@ -580,8 +582,69 @@ function Developer() {
   );
 }
 
+/** How the launcher is laid out, and the apps kept off it. */
+function HomeLayout() {
+  const home = useSettings((s) => s.home);
+  const modules = useModules();
+  const { patch } = useSettings.getState();
+  const hidden = modules.filter((module) => home.hidden.includes(module.id));
+  return (
+    <>
+      <ChoiceRow<string>
+        id="settings.home.columns"
+        label="Apps in a row"
+        description="Automatic keeps two rows. More in a row makes each app smaller."
+        value={String(home.columns)}
+        options={[
+          { value: "0", label: "Automatic" },
+          { value: "3", label: "3" },
+          { value: "4", label: "4" },
+          { value: "5", label: "5" },
+          { value: "6", label: "6" },
+        ]}
+        onChange={(value) => patch("home", { columns: Number(value) })}
+      />
+      <div className="row justify-between !py-3">
+        <span>
+          <span className="block text-[1.1rem] font-semibold text-text">Order</span>
+          <span className="block text-[0.92rem] text-muted">
+            On the home screen, look at an app and choose Move, then the app whose place it should take.
+          </span>
+        </span>
+        <FocusButton
+          id="settings.home.reset"
+          label="Put back the original order"
+          disabled={!home.order.length}
+          onSelect={() => patch("home", { order: [] })}
+          className="!min-h-[2.8rem]"
+        />
+      </div>
+      <div className="mt-4 px-4">
+        <SectionTitle>Hidden apps</SectionTitle>
+        {hidden.length ? (
+          <div className="flex flex-wrap gap-3">
+            {hidden.map((module) => (
+              <FocusButton
+                key={module.id}
+                id={`settings.home.show.${module.id}`}
+                label={`Show ${module.name}`}
+                onSelect={() => patch("home", { hidden: home.hidden.filter((id) => id !== module.id) })}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="text-[1.02rem] text-muted">
+            None. To hide an app, look at it on the home screen and choose Hide.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
 const PANELS: Record<SectionId, () => ReactNode> = {
   appearance: Appearance,
+  home: HomeLayout,
   sound: Sound,
   input: Input,
   bci: Bci,

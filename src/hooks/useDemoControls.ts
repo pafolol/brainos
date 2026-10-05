@@ -86,8 +86,7 @@ function toggleGuidedDemo(): void {
 
 /**
  * Every manual trigger for demonstrating BrainOS without hardware, as data.
- * The Demo module renders these as focus targets; the floating console
- * renders the same list as plain mouse buttons.
+ * The floating console (F2) renders these as plain mouse buttons.
  */
 export function useDemoControls(): DemoGroup[] {
   const modules = useModules();

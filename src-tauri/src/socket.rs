@@ -13,6 +13,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::{header::ORIGIN, HeaderMap, StatusCode};
 use tokio_tungstenite::tungstenite::Message;
 
 const INBOUND_EVENT: &str = "brainos://inbound";
@@ -83,8 +85,25 @@ pub fn spawn_server(app: AppHandle, hub: Arc<SocketHub>, port: u16) {
     });
 }
 
+/// True when the connection comes from a web page. Browsers let any page open
+/// a socket to 127.0.0.1 and always send `Origin`; the real controllers
+/// (scripts, the decoder process) are not browsers and send none. A page must
+/// not drive the shell, which can install apps.
+fn from_a_browser(headers: &HeaderMap) -> bool {
+    headers.contains_key(ORIGIN)
+}
+
+fn refuse_browsers(request: &Request, response: Response) -> Result<Response, ErrorResponse> {
+    if !from_a_browser(request.headers()) {
+        return Ok(response);
+    }
+    let mut refusal = ErrorResponse::new(Some("Web pages may not use this endpoint".to_string()));
+    *refusal.status_mut() = StatusCode::FORBIDDEN;
+    Err(refusal)
+}
+
 async fn serve_client(app: AppHandle, hub: Arc<SocketHub>, stream: TcpStream) {
-    let Ok(socket) = tokio_tungstenite::accept_async(stream).await else {
+    let Ok(socket) = tokio_tungstenite::accept_hdr_async(stream, refuse_browsers).await else {
         return;
     };
     let (mut sink, mut source) = socket.split();
@@ -131,4 +150,29 @@ pub fn socket_status(hub: State<'_, Arc<SocketHub>>) -> SocketStatus {
 pub fn socket_broadcast(hub: State<'_, Arc<SocketHub>>, message: String) {
     // No receivers just means no clients are connected.
     let _ = hub.outbound.send(message);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(origin: Option<&str>) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        if let Some(origin) = origin {
+            map.insert(ORIGIN, origin.parse().unwrap());
+        }
+        map
+    }
+
+    #[test]
+    fn a_client_without_an_origin_is_not_a_browser() {
+        assert!(!from_a_browser(&headers(None)));
+    }
+
+    #[test]
+    fn any_origin_is_a_browser() {
+        for origin in ["https://example.com", "http://localhost:1420", "null"] {
+            assert!(from_a_browser(&headers(Some(origin))), "{origin}");
+        }
+    }
 }

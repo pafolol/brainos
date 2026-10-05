@@ -1,25 +1,53 @@
 import { AnimatePresence, motion } from "framer-motion";
+import { Ellipsis } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { FocusScope } from "../../core/focus/Focusable";
+import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { HOME_SCOPE } from "../../core/focus/types";
 import { inputEngine } from "../../core/input/InputEngine";
 import { useModules } from "../../core/modules/registry";
-import { openModule } from "../../core/shell/shell";
+import type { BrainModule } from "../../core/modules/types";
+import { openModule, pushBackHandler } from "../../core/shell/shell";
 import { useContextProvider } from "../../hooks/useContextActions";
 import { suggestedActions, useSuggestions } from "../../hooks/useSuggestions";
 import { notify } from "../../stores/notificationStore";
 import { useSettings } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
+import { arrange, columnsFor, moveTo } from "./arrange";
 import { ModuleTile } from "./ModuleTile";
 import { homeSituation } from "./situation";
 
-const MAX_COLUMNS = 5;
+/** A tile is 24rem by 16.5rem and the gap between tiles 1.9rem; see `.tile`. */
+const TILE_REM = { wide: 24, high: 16.5 };
+const GAP_REM = 1.9;
+/** The screen is 120rem by 67.5rem at any size; this much of it is the grid's. */
+const ROOM_REM = { wide: 108, high: 46 };
+/** Rows shown at once; more than this scroll. */
+const MAX_ROWS = 3;
 
-/** Two rows when they fit, like a console shelf; more rows scroll. */
-function columnsFor(count: number): number {
-  if (count <= 4) return Math.max(count, 1);
-  return Math.min(MAX_COLUMNS, Math.ceil(count / 2));
-}
+const span = (count: number, each: number) => count * each + (count - 1) * GAP_REM;
+
+/** The one app that brings hidden ones back. */
+const SETTINGS = "settings";
+
+/** The most tiles on the shelf. The last is always `MORE`. */
+const SHELF = 8;
+
+/** The last tile of the shelf: not an app, but the way to the rest of them. */
+const MORE: BrainModule = {
+  id: "home-more",
+  name: "All apps",
+  description: "Shows every app",
+  accent: "#9aa3b8",
+  icon: <Ellipsis />,
+  artwork: (
+    <div className="tile-logo">
+      <Ellipsis strokeWidth={2} />
+    </div>
+  ),
+  component: () => null,
+};
 
 /** Apps opened in this sitting, newest first: what the user has been doing. */
 const recent: string[] = [];
@@ -35,13 +63,57 @@ useShell.subscribe((state, previous) => {
  */
 export function HomeScreen() {
   const registered = useModules();
-  const pinned = useSettings((s) => s.pinned);
-  // Pinned apps lead; the rest keep their registry order.
-  const modules = [
-    ...registered.filter((m) => pinned.includes(m.id)),
-    ...registered.filter((m) => !pinned.includes(m.id)),
-  ];
+  const home = useSettings((s) => s.home);
+  const modules = arrange(registered, home.order, home.hidden);
+  /** The tile that has been picked up, until it is put down. */
+  const [moving, setMoving] = useState<string | null>(null);
+  const carried = modules.find((m) => m.id === moving);
+  /** Every app is shown, not just the shelf. */
+  const [all, setAll] = useState(false);
+
+  /** Puts the carried tile where `target` is; the tiles between shift over. */
+  const place = (target: string) => {
+    if (!moving) return;
+    const ids = modules.map((m) => m.id);
+    // Hidden apps keep their place in the saved order, after the visible ones.
+    useSettings.getState().patch("home", {
+      order: [...moveTo(ids, moving, target), ...home.order.filter((id) => !ids.includes(id))],
+    });
+    setMoving(null);
+  };
+
+  // Back puts a carried tile down where it was.
+  useEffect(() => {
+    if (!moving) return;
+    return pushBackHandler(() => {
+      setMoving(null);
+      return true;
+    });
+  }, [moving]);
+
   const active = useShell((s) => s.activeModuleId !== null);
+
+  // Back, or opening an app, returns to the shelf.
+  useEffect(() => {
+    if (!all) return;
+    return pushBackHandler(() => {
+      setAll(false);
+      return true;
+    });
+  }, [all]);
+  useEffect(() => {
+    if (active) setAll(false);
+  }, [active]);
+
+  // Focus goes to the first app that was not on the shelf, and back to the
+  // tile that showed it.
+  const firstExtra = modules[SHELF - 1]?.id;
+  const wasAll = useRef(all);
+  useEffect(() => {
+    if (wasAll.current === all) return;
+    wasAll.current = all;
+    focusManager.focus(all && firstExtra ? firstExtra : MORE.id);
+  }, [all, firstExtra]);
 
   const ideas = useSuggestions({
     text: homeSituation(modules, recent, new Date().getHours()),
@@ -60,9 +132,22 @@ export function HomeScreen() {
   useContextProvider(
     "home.module",
     ({ entityId }) => {
-      const module = registered.find((m) => m.id === entityId);
+      const module = modules.find((m) => m.id === entityId);
+      if (carried) {
+        const target = module;
+        return {
+          id: "home.module.moving",
+          label: `Moving ${carried.name}`,
+          detail: "Choose the app whose place it should take",
+          actions: [
+            ...(target && target.id !== carried.id
+              ? [{ id: "place", label: "Put it here", icon: "check", execute: () => place(target.id) }]
+              : []),
+            { id: "cancel", label: "Leave it", icon: "x", execute: () => setMoving(null) },
+          ],
+        };
+      }
       if (!module) return null;
-      const isPinned = pinned.includes(module.id);
       return {
         id: "home.module.focused",
         label: module.name,
@@ -70,6 +155,18 @@ export function HomeScreen() {
         actions: [
           { id: "open", label: "Open", icon: "open", execute: () => void openModule(module.id) },
           ...suggestedActions(ideas),
+          { id: "move", label: "Move", icon: "move", disabled: modules.length < 2, execute: () => setMoving(module.id) },
+          {
+            id: "hide",
+            label: "Hide",
+            icon: "x",
+            // Settings is where hidden apps are brought back, so it stays.
+            disabled: module.id === SETTINGS,
+            execute: () => {
+              useSettings.getState().patch("home", { hidden: [...home.hidden, module.id] });
+              notify(`${module.name} is hidden`, "Bring it back in Settings, under Home screen", "info");
+            },
+          },
           {
             id: "info",
             label: "Info",
@@ -82,25 +179,25 @@ export function HomeScreen() {
                   .join(". "),
               ),
           },
-          {
-            id: "pin",
-            label: isPinned ? "Unpin" : "Pin",
-            icon: "pin",
-            execute: () =>
-              useSettings
-                .getState()
-                .set({ pinned: isPinned ? pinned.filter((id) => id !== module.id) : [...pinned, module.id] }),
-          },
           { id: "back", label: "Back", icon: "back", execute: () => void inputEngine.dispatch({ type: "BACK" }, "system") },
         ],
       };
     },
-    [registered, pinned, ideas],
+    [registered, home, ideas, moving],
   );
+  // A carried tile can be put anywhere, so moving shows every app too.
   const focusedId = useFocusStore((s) => (s.scope === HOME_SCOPE ? s.focusedId : null));
-  const focused = modules.find((m) => m.id === focusedId);
-  const columns = columnsFor(modules.length);
-  const scrolls = modules.length > columns * 2;
+  const tiles = all || moving ? modules : [...modules.slice(0, SHELF - 1), MORE];
+  const focused = tiles.find((m) => m.id === focusedId);
+  const columns = columnsFor(tiles.length, home.columns);
+  const rows = Math.ceil(tiles.length / columns);
+  const scrolls = rows > MAX_ROWS;
+  // More tiles than fit at full size are drawn smaller, never cut off.
+  const scale = Math.min(
+    1,
+    ROOM_REM.wide / span(columns, TILE_REM.wide),
+    ROOM_REM.high / span(Math.min(rows, MAX_ROWS), TILE_REM.high),
+  );
 
   return (
     <FocusScope name={HOME_SCOPE}>
@@ -115,16 +212,28 @@ export function HomeScreen() {
         <div className={`flex min-h-0 flex-1 items-center justify-center ${scrolls ? "scroll-y py-[3rem]" : ""}`}>
           <div
             className="grid gap-[1.9rem]"
-            style={{ gridTemplateColumns: `repeat(${columns}, max-content)` }}
+            style={{ gridTemplateColumns: `repeat(${columns}, max-content)`, zoom: scale }}
           >
-            {modules.map((module, index) => (
+            {tiles.map((module, index) => (
               <motion.div
                 key={module.id}
                 initial={{ opacity: 0, y: 28, scale: 0.94 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ delay: 0.12 + index * 0.045, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
               >
-                <ModuleTile module={module} priority={index === 0 ? 1 : 0} pinned={pinned.includes(module.id)} />
+                <ModuleTile
+                  module={module}
+                  priority={index === 0 ? 1 : 0}
+                  moving={module.id === moving}
+                  onSelect={
+                    moving
+                      ? // Onto itself puts it back.
+                        () => (module.id === moving ? setMoving(null) : place(module.id))
+                      : module === MORE
+                        ? () => setAll(true)
+                        : undefined
+                  }
+                />
               </motion.div>
             ))}
           </div>
@@ -143,6 +252,11 @@ export function HomeScreen() {
                   className="absolute left-0 top-0"
                 >
                   <div className="font-display text-[2.1rem] font-light leading-none">{focused.name}</div>
+                  {carried && (
+                    <div className="mt-3 text-[1.1rem] text-muted">
+                      Moving {carried.name}. Choose the app whose place it should take.
+                    </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
