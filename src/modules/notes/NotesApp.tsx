@@ -1,4 +1,3 @@
-// src/modules/notes/NotesApp.tsx
 import { useEffect } from "react";
 import { notesStore } from "../../core/runtime";
 import { BoardView } from "./BoardView";

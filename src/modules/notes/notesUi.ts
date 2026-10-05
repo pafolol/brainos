@@ -1,4 +1,3 @@
-// src/modules/notes/notesUi.ts
 import { create } from "zustand";
 import { SUGGESTION_INSTRUCTIONS } from "../../core/agent/suggestions";
 import { inputEngine } from "../../core/input/InputEngine";
@@ -44,6 +43,8 @@ interface NotesUi {
   draft: string;
   /** The board as it was when the assistant was given its task; null when it has none. */
   taskBase: Board | null;
+  /** The note the assistant was last given a task about: its follow-up suggestions belong to that note only. */
+  taskNote: string | null;
   details: boolean;
   modelPicker: boolean;
 }
@@ -51,7 +52,7 @@ interface NotesUi {
 const IDLE: BoardMode = { kind: "idle" };
 const CLOSED = { open: null, history: null, mode: IDLE, menu: null, draft: "", taskBase: null };
 
-export const useNotesUi = create<NotesUi>(() => ({ notes: [], details: false, modelPicker: false, ...CLOSED }));
+export const useNotesUi = create<NotesUi>(() => ({ notes: [], details: false, modelPicker: false, taskNote: null, ...CLOSED }));
 const ui = useNotesUi;
 
 export async function refreshNotes(): Promise<void> {
@@ -222,12 +223,14 @@ export async function sendToAgent(task: string): Promise<void> {
   const text = task.trim();
   if (!open || !history || taskBase || starting || !text) return;
   const base = history.present;
+  // What was typed comes back if the task never starts, so it can be sent again.
+  const typed = ui.getState().draft.trim() === text;
   const context = `${taskContext(open, base, selectedNode())}\n\n${SUGGESTION_INSTRUCTIONS}`;
   starting = true;
   try {
     // From here on the task is the subject: show the agent's state, not the shape's actions.
     contextEngine.setEntity(null);
-    ui.setState({ draft: "", menu: null, mode: IDLE, taskBase: base });
+    ui.setState({ draft: "", menu: null, mode: IDLE, taskBase: base, taskNote: open });
     // The assistant reads the file, so it must hold what is on screen.
     notesStore.save(open, base);
     const saved = await notesStore.flush();
@@ -235,7 +238,7 @@ export async function sendToAgent(task: string): Promise<void> {
     const mine = () => ui.getState().open === open && ui.getState().taskBase === base;
     if (!mine()) return;
     if (!saved || !(await notesAgentController.sendTask(text, "build", context))) {
-      if (mine()) ui.setState({ taskBase: null });
+      if (mine()) ui.setState({ taskBase: null, ...(typed && !ui.getState().draft ? { draft: text } : {}) });
     } else if (!mine()) {
       // Closed while the agent was taking the task: call it off.
       void notesAgentController.stop();
@@ -288,13 +291,10 @@ useNotesAgentStore.subscribe((state) => {
   wasBusy = busy;
 });
 
-/** Connects the assistant on first use, and again when the settings switch to another agent. */
-let connectedFor: string | null = null;
-export function ensureNotesAgent(backend: string): void {
+/** Connects the assistant on first use; a change of settings reconnects it (see the runtime). */
+export function ensureNotesAgent(): void {
   const { connecting, availability } = useNotesAgentStore.getState();
-  if (connecting || (availability !== null && connectedFor === backend)) return;
-  connectedFor = backend;
-  void connectNotesAgent();
+  if (availability === null && !connecting) void connectNotesAgent();
 }
 
 export const agentOps: AgentOps = {

@@ -20,7 +20,7 @@ export function taskContext(name: string, board: Board, selected: BoardNode | nu
     "Reply with one short sentence in plain words about what you changed. Do not show JSON, file names or code.",
     `The board now:\n${JSON.stringify(board)}`,
     selected
-      ? `The user is pointing at the ${selected.kind} "${selected.text || selected.id}" (id ${selected.id}). "It" means that shape.`
+      ? `The user is pointing at the ${selected.kind} ${JSON.stringify(selected.text || selected.id)} (id ${selected.id}). "It" means that shape.`
       : "Nothing is selected.",
   ].join("\n\n");
 }

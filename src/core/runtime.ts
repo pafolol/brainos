@@ -584,6 +584,7 @@ export function startBrainOS(): void {
     if (!changed) return;
     if (useAgentStore.getState().availability !== null) void agentController.connect();
     if (useSceneAgentStore.getState().availability !== null) void sceneAgentController.connect();
+    if (useNotesAgentStore.getState().availability !== null) void connectNotesAgent();
   });
   useShell.subscribe((state, previous) => {
     if (state.activeModuleId !== previous.activeModuleId) {

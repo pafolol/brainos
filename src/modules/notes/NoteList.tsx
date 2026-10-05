@@ -1,4 +1,3 @@
-// src/modules/notes/NoteList.tsx
 import { Plus } from "lucide-react";
 import { FocusButton } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";

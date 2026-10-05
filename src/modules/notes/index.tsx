@@ -1,4 +1,3 @@
-// src/modules/notes/index.tsx
 import { lazyModule } from "../../core/modules/lazyModule";
 import logoSvg from "../../assets/logos/note.svg?raw";
 import { LogoArt, LogoIcon } from "../../components/ui/LogoArt";

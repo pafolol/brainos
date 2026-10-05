@@ -39,8 +39,10 @@ export class NotesStore {
     );
   }
 
-  /** The board, or why it cannot be opened. */
+  /** The board, or why it cannot be opened. A board still waiting to be saved is the newest copy. */
   async load(name: string): Promise<Board | string> {
+    const waiting = this.pending.get(name);
+    if (waiting) return waiting;
     const text = await this.bridge.readNote(name);
     return text === null ? "The note is no longer there" : parseBoard(text);
   }

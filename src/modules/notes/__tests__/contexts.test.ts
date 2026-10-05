@@ -1,4 +1,3 @@
-// src/modules/notes/__tests__/contexts.test.ts
 import { describe, expect, it, vi } from "vitest";
 import { addNode, connect, emptyBoard, type Board } from "../board";
 import { EMPTY_SESSION, type SessionState } from "../../../core/agent/sessionState";

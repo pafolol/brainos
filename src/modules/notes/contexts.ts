@@ -1,4 +1,3 @@
-// src/modules/notes/contexts.ts
 import type { ActionContext, ContextAction } from "../../core/context/types";
 import type { SessionState } from "../../core/agent/sessionState";
 import type { AgentAvailability, PermissionReply } from "../../core/agent/types";

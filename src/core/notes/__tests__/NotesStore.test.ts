@@ -80,6 +80,19 @@ describe("NotesStore", () => {
     expect(bridge.files["a.board.json"]).toContain("kept");
   });
 
+  it("loads and lists the board of a failed save, not the stale copy on disk", async () => {
+    const bridge = fakeBridge({ "a.board.json": serializeBoard(emptyBoard("old")) });
+    const store = new NotesStore(bridge, vi.fn());
+    bridge.failWrites = true;
+    store.save("a.board.json", addNode(emptyBoard("kept"), "box", 0, 0));
+    expect(await store.flush()).toBe(false);
+    expect(await store.load("a.board.json")).toMatchObject({ title: "kept", nodes: [{ kind: "box" }] });
+    expect(await store.list()).toEqual([{ name: "a.board.json", title: "kept", nodes: 1 }]);
+    bridge.failWrites = false;
+    await store.flush();
+    expect(await store.load("a.board.json")).toMatchObject({ title: "kept" });
+  });
+
   it("saves two notes edited within the delay, each with its own board", async () => {
     const bridge = fakeBridge();
     const store = new NotesStore(bridge);

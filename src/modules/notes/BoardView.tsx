@@ -1,4 +1,3 @@
-// src/modules/notes/BoardView.tsx
 import { ArrowUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from "react";
 import { Island } from "../../components/agent/Island";
@@ -7,6 +6,7 @@ import { Sheet } from "../../components/agent/Sheet";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { EMPTY_SESSION } from "../../core/agent/sessionState";
 import { Focusable, useFocusable } from "../../core/focus/Focusable";
+import { useFocusStore } from "../../core/focus/focusStore";
 import { inputEngine } from "../../core/input/InputEngine";
 import { contextRegistry } from "../../core/context/ContextRegistry";
 import { contextEngine } from "../../core/runtime";
@@ -15,7 +15,6 @@ import { askMove } from "../../core/suggest/moves";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
 import { useSuggestions } from "../../hooks/useSuggestions";
 import { useNotesAgentStore } from "../../stores/agentStore";
-import { useSettings } from "../../stores/settingsStore";
 import { COLS, DEFAULT_SIZE, PALETTE, ROWS, edgePoints, freeCells, moveNode, type BoardNode, type History } from "./board";
 import { CELL_PREFIX, EDGE_PREFIX, NODE_PREFIX, PROMPT_ID, agentContext, boardContext, edgeContext, nodeContext, type BoardViewState } from "./contexts";
 import { islandView } from "./islandView";
@@ -121,7 +120,8 @@ export function BoardView({ history }: { history: History }) {
   const agent = useNotesAgentStore();
   const details = useNotesUi((s) => s.details);
   const modelPicker = useNotesUi((s) => s.modelPicker);
-  const backend = useSettings((s) => s.agent.backend);
+  // The session is per workspace, so its follow-ups are shown only on the note they were made for.
+  const ownSuggestions = useNotesUi((s) => s.open === s.taskNote);
   const { session } = agent;
   const busy = session.status === "working" || session.status === "waiting";
   const ready = agent.availability?.available ?? false;
@@ -130,7 +130,7 @@ export function BoardView({ history }: { history: History }) {
   const naming = namingId ? board.nodes.find((node) => node.id === namingId) : undefined;
 
   const view: BoardViewState = { board, mode, menu, undoable: history.past.length, redoable: history.future.length };
-  const agentState = { availability: agent.availability, session };
+  const agentState = { availability: agent.availability, session: ownSuggestions ? session : { ...session, suggestions: [] } };
 
   // Registered once and reading the latest values through a ref: re-registering on every
   // edit would leave the engine without a context for a moment and send the bar back to page 1.
@@ -161,7 +161,7 @@ export function BoardView({ history }: { history: History }) {
   );
   useEffect(() => contextRegistry.invalidate(), [history, mode, menu, agent, busy]);
 
-  useEffect(() => ensureNotesAgent(backend), [backend]);
+  useEffect(() => ensureNotesAgent(), []);
 
   // What fits this board right now: labels while a shape is being named,
   // otherwise things to ask for. Until the model has answered, the
@@ -173,7 +173,7 @@ export function BoardView({ history }: { history: History }) {
     ? ideas
     : mode.kind === "typing"
       ? []
-      : (session.suggestions.length ? session.suggestions : STARTERS).map((label) => ({ label, run: () => void sendToAgent(label) }));
+      : (agentState.session.suggestions.length ? agentState.session.suggestions : STARTERS).map((label) => ({ label, run: () => void sendToAgent(label) }));
 
   const toggleDetails = useCallback((open: boolean) => useNotesUi.setState({ details: open }), []);
   const closePicker = useCallback(() => useNotesUi.setState({ modelPicker: false }), []);
@@ -203,7 +203,9 @@ export function BoardView({ history }: { history: History }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const id = contextEngine.getState().entityId;
-      if (event.key !== "Delete" || !id || useNotesUi.getState().mode.kind !== "idle") return;
+      const { mode, taskBase } = useNotesUi.getState();
+      // Not while the prompt has the keys, nor while the assistant has the board.
+      if (event.key !== "Delete" || !id || mode.kind !== "idle" || taskBase || useFocusStore.getState().focusedId === PROMPT_ID) return;
       if (id.startsWith(NODE_PREFIX)) boardOps.remove(id.slice(NODE_PREFIX.length));
       else if (id.startsWith(EDGE_PREFIX)) boardOps.removeEdge(id.slice(EDGE_PREFIX.length));
     };

@@ -1,4 +1,3 @@
-// src/modules/notes/board.ts
 /**
  * A note: shapes and arrows on a fixed grid.
  *

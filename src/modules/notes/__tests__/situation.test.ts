@@ -19,6 +19,11 @@ describe("what the agent is told with a task", () => {
     expect(taskContext("n.board.json", board, board.nodes[0])).toContain('pointing at the box "Camera" (id n1)');
   });
 
+  it("keeps a shape's text from breaking out of the sentence", () => {
+    const odd = addNode(emptyBoard("Plan"), "box", 0, 0, 'say "hi"\nnow');
+    expect(taskContext("n.board.json", odd, odd.nodes[0])).toContain('pointing at the box "say \\"hi\\"\\nnow" (id n1)');
+  });
+
   it("tidying may not add, remove or rename", () => {
     expect(TIDY_TASK).toMatch(/^Tidy/);
     expect(TIDY_TASK).toMatch(/do not add, remove or rename/i);

@@ -1,4 +1,3 @@
-// src/modules/notes/__tests__/board.test.ts
 import { describe, expect, it } from "vitest";
 import {
   COLS,
