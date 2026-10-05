@@ -29,7 +29,6 @@ import { useFocusStore } from "./focus/focusStore";
 import { CONTROL_ACTION } from "./focus/types";
 import { DEFAULT_SNAP_PX, snapRadius } from "./gaze/calibrationPlan";
 import { NativeGazeAdapter } from "./gaze/NativeGazeAdapter";
-import { ReturnWatch } from "./gaze/returnWatch";
 import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
 import { MouseAdapter } from "./input/adapters/MouseAdapter";
 import type { CommandEvent } from "./input/commands";
@@ -334,21 +333,13 @@ export const externalAdapter = new ExternalCommandAdapter({
   },
 });
 
-const returnWatch = new ReturnWatch();
-
 /** The webcam tracker lives in the desktop shell; a browser has none. */
 const nativeGaze = isTauri()
   ? new NativeGazeAdapter({
       listen: (event, handler) => listen(event, (message) => handler(message.payload as never)),
       bridge: system,
       onSignal: (signal) => intentEngine.signal(signal),
-      onStatus: (gaze) => {
-        useTelemetry.setState({ gaze });
-        // Back at the camera after being away: they are not sitting where
-        // they were, so offer the one-dot touch-up before they notice.
-        const wanted = useSettings.getState().eyeTracking.recentreOnReturn && !useShell.getState().calibrating;
-        if (returnWatch.update(gaze.state, Date.now()) && wanted) useShell.setState({ recentring: true });
-      },
+      onStatus: (gaze) => useTelemetry.setState({ gaze }),
     })
   : null;
 

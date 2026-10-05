@@ -304,7 +304,6 @@ function Bci() {
 /** The camera rows: which one, and what the tracker is doing with it. */
 function WebcamRows({ camera }: { camera: string }) {
   const status = useTelemetry((s) => s.gaze);
-  const recentreOnReturn = useSettings((s) => s.eyeTracking.recentreOnReturn);
   const [cameras, setCameras] = useState<GazeCamera[]>([]);
   const { patch } = useSettings.getState();
 
@@ -358,13 +357,6 @@ function WebcamRows({ camera }: { camera: string }) {
           className="!min-h-[2.8rem]"
         />
       </div>
-      <ToggleRow
-        id="settings.eye.recentre-on-return"
-        label="Re-centre when you come back"
-        description="After you have been out of the camera's view, show the dot by itself"
-        value={recentreOnReturn}
-        onChange={(value) => patch("eyeTracking", { recentreOnReturn: value })}
-      />
       {running && <GazeLiveView />}
     </>
   );

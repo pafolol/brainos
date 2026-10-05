@@ -40,8 +40,6 @@ export interface Settings {
     followPointer: boolean;
     /** Draw the gaze point on screen (developer mode shows it regardless). */
     showPoint: boolean;
-    /** Touch up the calibration with one dot when the user comes back to the camera. */
-    recentreOnReturn: boolean;
     /**
      * How much the gaze point is smoothed: steadier shakes less and follows
      * the eyes later. See GAZE_SMOOTHING in the runtime.
@@ -135,7 +133,6 @@ export const DEFAULT_SETTINGS: Settings = {
     camera: "",
     followPointer: false,
     showPoint: false,
-    recentreOnReturn: true,
     steadiness: "normal",
   },
   stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
