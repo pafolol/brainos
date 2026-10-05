@@ -4,6 +4,7 @@
 //! registered here, and anything that differs between Windows and macOS lives
 //! behind `platform`.
 
+mod apps;
 mod gaze;
 mod platform;
 mod services;
@@ -82,6 +83,10 @@ pub fn run() {
             system::set_fullscreen,
             system::is_fullscreen,
             system::quit,
+            apps::apps_save,
+            apps::apps_list,
+            apps::apps_read,
+            apps::apps_remove,
             socket::socket_status,
             socket::socket_broadcast,
             services::service_start,

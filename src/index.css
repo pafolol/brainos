@@ -22,6 +22,8 @@
 
   --focus: #8b9cff;
   --stim: #fff1cf;
+  /* A warning about consequences. Not an input channel, so not a --sig colour. */
+  --danger: #ff7a5c;
 
   --sig-ssvep: #ffc46b;
   --sig-gaze: #5ce6d0;

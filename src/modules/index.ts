@@ -6,12 +6,12 @@ import { codeModule } from "./code";
 import { filesModule } from "./files";
 import { notesModule } from "./notes";
 import { settingsModule } from "./settings";
-import { terminalModule } from "./terminal";
+import { storeModule } from "./store";
 
 /**
  * The apps that ship with BrainOS. Adding one means creating a folder with a
- * module definition and listing it here; a third-party module would call
- * `moduleRegistry.register` itself.
+ * module definition and listing it here. Apps installed from the Store are
+ * registered separately, by `core/apps`.
  */
 export function registerBuiltinModules(): void {
   for (const module of [
@@ -19,7 +19,7 @@ export function registerBuiltinModules(): void {
     threeDModule,
     browserModule,
     filesModule,
-    terminalModule,
+    storeModule,
     brainModule,
     settingsModule,
     notesModule,

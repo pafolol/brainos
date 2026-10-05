@@ -14,6 +14,7 @@ import type {
   SystemBridge,
   SystemInfo,
 } from "./types";
+import type { StoredApp } from "../apps/types";
 
 export type * from "./types";
 
@@ -101,6 +102,10 @@ const tauriSystem: SystemBridge = {
   quit: async () => {
     await succeeded("quit", {});
   },
+  appsSave: (app, bundle) => succeeded("apps_save", { entry: app, bundle }),
+  appsList: () => native<StoredApp[]>("apps_list", undefined, []),
+  appsRead: (id) => native<string | null>("apps_read", { id }, null),
+  appsRemove: (id) => succeeded("apps_remove", { id }),
   suggestKeySet: (key) =>
     invoke("suggest_key_set", { key }).then(
       () => null,
@@ -159,6 +164,9 @@ function detectWebPlatform(): Platform {
   if (/Linux/i.test(ua)) return "linux";
   return "web";
 }
+
+/** Browser preview: installed apps last until the page is reloaded. */
+const sessionApps = new Map<string, { app: StoredApp; bundle: string }>();
 
 /** Browser: enough to develop and demo the shell without the desktop app. */
 const webSystem: SystemBridge = {
@@ -221,6 +229,16 @@ const webSystem: SystemBridge = {
   },
   isFullscreen: async () => Boolean(document.fullscreenElement),
   quit: async () => undefined,
+  appsSave: async (app, bundle) => {
+    sessionApps.set(app.manifest.id, { app, bundle });
+    return true;
+  },
+  appsList: async () => [...sessionApps.values()].map((entry) => entry.app),
+  appsRead: async (id) => sessionApps.get(id)?.bundle ?? null,
+  appsRemove: async (id) => {
+    sessionApps.delete(id);
+    return true;
+  },
   // The camera and the models live in the desktop shell only.
   suggestKeySet: async () => "Suggestions need the desktop app",
   suggestKeyClear: async () => undefined,

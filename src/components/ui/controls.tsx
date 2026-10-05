@@ -1,4 +1,4 @@
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useLayoutEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Focusable } from "../../core/focus/Focusable";
 
 interface FocusButtonProps {
@@ -191,7 +191,7 @@ export function TextTarget({
       {(state) => (
         <>
           {prefix && <span className="flex-none text-muted">{prefix}</span>}
-          <span className="min-w-0 flex-1 truncate">
+          <TextLine value={value}>
             {value ? (
               <span className="text-text">{value}</span>
             ) : (
@@ -199,10 +199,23 @@ export function TextTarget({
             )}
             {state.focused && <span className="caret" />}
             {state.focused && !value && <span className="ml-2 text-faint">{placeholder}</span>}
-          </span>
+          </TextLine>
         </>
       )}
     </Focusable>
+  );
+}
+
+/** One line of entered text that keeps its end, where the typing happens, in view. */
+function TextLine({ value, children }: { value: string; children: ReactNode }) {
+  const line = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (line.current) line.current.scrollLeft = line.current.scrollWidth;
+  }, [value]);
+  return (
+    <span ref={line} className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">
+      {children}
+    </span>
   );
 }
 

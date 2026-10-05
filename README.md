@@ -20,7 +20,7 @@ Tauri 2, React, TypeScript, Vite, Tailwind, Framer Motion, Zustand, Rust.
 
 More detail: [docs/architecture.md](docs/architecture.md) (the whole pipeline,
 and how an SSVEP decoder connects), [docs/opencode-integration.md](docs/opencode-integration.md)
-(the agent backend), [docs/blender-integration.md](docs/blender-integration.md) (Blender through the agent).
+(the agent backend), [docs/blender-integration.md](docs/blender-integration.md) (Blender through the agent), [docs/apps.md](docs/apps.md) (making an app for the Store).
 
 ## Run it
 
@@ -123,14 +123,15 @@ d-pad or stick moves, A selects, B goes back, Start goes home.
 | `src/core/stimulus` | SSVEP stimulus: which slot flickers at which frequency, and the flicker itself |
 | `src/core/gaze` | adapter for the native eye tracker, the source setting, the calibration sequence |
 | `src/core/websocket` | `CommandTransport` interface, native and relay transports, the external command adapter |
-| `src/core/modules` | `BrainModule` type and the module registry |
+| `src/core/apps` | apps installed from the Store: fetching from GitHub, validation, loading into the registry |
+| `src/core/modules` | `BrainModule` type, the module registry, and the SDK handed to installed apps |
 | `src/core/system` | `SystemBridge`: the only place React touches the host OS |
 | `src/core/shell` | command router, open/close, back-handler stack |
 | `src/core/sound` | synthesised placeholder sounds, replaceable with samples |
 | `src/core/runtime.ts` | composition root that wires the above together |
 | `src/modules/*` | the apps; each folder is self-contained |
 | `src/components/shell` | system bar, module host (launch transition), overlays |
-| `src-tauri/src` | `system.rs` (commands), `platform.rs` (per-OS code), `socket.rs` (WebSocket server), `services.rs` (allowlisted helper programs), `gaze/` (native eye tracking) |
+| `src-tauri/src` | `system.rs` (commands), `platform.rs` (per-OS code), `socket.rs` (WebSocket server), `services.rs` (allowlisted helper programs), `gaze/` (native eye tracking), `apps.rs` (installed apps on disk) |
 
 ### Commands
 
@@ -254,7 +255,9 @@ updates the tile.
 ## External control
 
 The desktop app listens on `ws://127.0.0.1:8765` (localhost only; change the
-port with `BRAINOS_WS_PORT`). Send JSON text frames, one message or an array:
+port with `BRAINOS_WS_PORT`). Connections from web pages (those that send an
+`Origin` header) are refused, because this endpoint can drive the whole shell,
+including installing apps. Send JSON text frames, one message or an array:
 
 ```json
 { "type": "MOVE_RIGHT" }
@@ -469,7 +472,10 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
 
 - The EEG trace in the Brain module is synthetic. BrainOS receives decisions
   from a decoder; it does not process EEG.
-- Terminal runs on mock content.
+- Apps from the Store run with the same access as BrainOS. The permissions
+  an app lists are shown, not enforced; only apps marked "Backed by BrainOS"
+  have been reviewed. In the browser preview an installed app lasts until
+  the page is reloaded.
 - 3D needs Blender with the "MCP for Blender" add-on, `uvx`, and OpenCode with
   a working model. The viewport is a picture refreshed every few seconds, the
   agent makes every change (several seconds each), and the browser preview
