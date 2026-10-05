@@ -92,6 +92,15 @@ const tauriSystem: SystemBridge = {
   writeNote: (name, content) => succeeded("notes_write", { name, content }),
   deleteNote: (name) => succeeded("notes_delete", { name }),
   startService: (id, program, args) => succeeded("service_start", { id, program, args }),
+  decoderStart: (windowSeconds) =>
+    invoke("decoder_start", { windowSeconds }).then(
+      () => null,
+      (error) => String(error),
+    ),
+  decoderStop: async () => {
+    await succeeded("decoder_stop", {});
+  },
+  decoderStatus: () => native<string | null>("decoder_status", undefined, "The decoder could not be asked"),
   stopService: async (id) => {
     await succeeded("service_stop", { id });
   },
@@ -219,6 +228,9 @@ const webSystem: SystemBridge = {
   // A browser cannot spawn processes; the agent server must already be running.
   startService: async () => false,
   stopService: async () => undefined,
+  decoderStart: async () => "Running the decoder needs the desktop app",
+  decoderStop: async () => undefined,
+  decoderStatus: async () => "Running the decoder needs the desktop app",
   setFullscreen: async (fullscreen) => {
     try {
       if (fullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen();

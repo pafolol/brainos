@@ -50,3 +50,6 @@ src-tauri/resources/models/*
 
 # EEG tools: recordings stay local
 tools/recordings/
+
+# The decoder's own calibration: one person, one headset
+tools/eeg/ssvep_calibration.json

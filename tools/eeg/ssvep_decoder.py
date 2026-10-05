@@ -9,8 +9,13 @@ BrainOS matches it to whatever flickers at it and acts.
 
 The detection is the one of `ssvep_session.py --live`: CCA over the
 parieto-occipital channels, each frequency judged against its own recent
-typical score, and the same winner several evaluations in a row. Find
-`--threshold` for a headset and a user with `ssvep_analyze.py`.
+typical score, and the same winner several evaluations in a row.
+
+The threshold comes from a calibration run from BrainOS (Settings, BCI, SSVEP
+calibration): BrainOS cues each flickering key in turn, this script
+scores the EEG of every look and settles on the score that separates looking
+at a key from not looking at it. The result is kept next to this script, per
+set of frequencies, and used again on the next start. `--threshold` overrides it.
 
 Start BrainOS first (or `npm run relay` with the browser preview). Requires
 `pip install websockets numpy scipy`.
@@ -24,6 +29,7 @@ import json
 import struct
 import time
 from collections import deque
+from pathlib import Path
 
 import numpy as np
 from websockets.asyncio.client import connect
@@ -48,11 +54,58 @@ BASELINE_WARMUP_EVALUATIONS = int(10 / DETECTION_INTERVAL_SECONDS)
 # BrainOS accepts a detection from this confidence up by default. A score
 # right at --threshold is reported as this, and stronger ones as more.
 BRAINOS_CONFIDENCE_BAR = 0.6
+# Used until a calibration says otherwise.
+DEFAULT_THRESHOLD = 0.28
+# A calibration look lasts the settling time and the window, plus this much
+# for the stream to arrive: it reaches us through the relay, a little late.
+CALIBRATION_SLACK_SECONDS = 1.0
+CALIBRATION_FILE = Path(__file__).with_name("ssvep_calibration.json")
+
+
+def saved_thresholds() -> dict:
+    try:
+        return json.loads(CALIBRATION_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def frequency_key(frequencies: list[float]) -> str:
+    return " ".join(f"{frequency:g}" for frequency in frequencies)
+
+
+def judge_calibration(trials: list[tuple[int | None, np.ndarray]], count: int) -> dict:
+    """What a calibration run says: `trials` holds, for every look, which
+    frequency was cued (None for a look at no key) and the score of each."""
+    cued = [(cue, scores) for cue, scores in trials if cue is not None]
+    if len(cued) < count:
+        return {"ok": False, "message": "Too few looks were recorded: is the headset streaming?"}
+    # As the live detector does: each frequency against its own typical score.
+    floor = np.median([scores for _, scores in trials], axis=0)
+    adjusted = [(cue, scores - floor + floor.mean()) for cue, scores in trials]
+    correct = sum(int(np.argmax(scores)) == cue for cue, scores in adjusted if cue is not None)
+    attended = [float(scores[cue]) for cue, scores in adjusted if cue is not None]
+    # What a key scores while it is not the one being looked at.
+    unattended = [
+        float(np.delete(scores, cue).max() if cue is not None else scores.max()) for cue, scores in adjusted
+    ]
+    ceiling = float(np.percentile(unattended, 95))
+    looked = float(np.median(attended))
+    result = {"correct": correct, "total": len(cued)}
+    if looked <= ceiling:
+        return {**result, "ok": False,
+                "message": f"The response is too weak to tell the keys apart ({correct} of {len(cued)} looks "
+                           "right). Check the electrodes at the back of the head."}
+    threshold = round((ceiling + looked) / 2, 3)
+    return {**result, "ok": True, "threshold": threshold,
+            "message": f"Calibrated: {correct} of {len(cued)} looks right, threshold {threshold:.2f}"}
 
 
 class Decoder:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
+        self.threshold = args.threshold if args.threshold is not None else DEFAULT_THRESHOLD
+        # A calibration in progress: the looks scored so far, and the one being made.
+        self.calibration: dict | None = None
         self.sample_rate = 250.0
         self.buffer: deque | None = None
         self.received = 0
@@ -115,12 +168,72 @@ class Decoder:
         if stimulus.get("onset") == self.onset and frequencies == self.frequencies:
             return
         if frequencies != self.frequencies:
-            print(f"Flicker: {' '.join(f'{f:g}' for f in frequencies)} Hz")
+            print(f"Flicker: {frequency_key(frequencies)} Hz")
+            self.recall_threshold(frequencies)
         self.frequencies = frequencies
         self.onset = stimulus.get("onset")
         # Signal from before the flicker started (and while the eyes were
         # still getting there) says nothing about what they chose.
         self.fresh_from = self.received + int(self.args.settle * self.sample_rate)
+
+    def recall_threshold(self, frequencies: list[float]) -> None:
+        """Use the threshold a calibration found for these frequencies, if any."""
+        saved = saved_thresholds().get(frequency_key(frequencies))
+        if self.args.threshold is None and isinstance(saved, dict) and "threshold" in saved:
+            self.threshold = float(saved["threshold"])
+            print(f"Threshold {self.threshold:.2f}, from the calibration of {saved.get('date', 'an earlier day')}")
+
+    def window_scores(self, frequencies: list[float]) -> np.ndarray:
+        """The score of each frequency over the latest window of signal."""
+        window_samples = int(self.args.window * self.sample_rate)
+        filtered = ssvep.preprocess(np.array(self.buffer), self.sample_rate)
+        return ssvep.cca_scores(filtered[-window_samples:], self.sample_rate, frequencies)
+
+    async def on_calibration(self, event: dict) -> None:
+        """BrainOS is cueing looks: score each one, and settle the threshold at the end."""
+        state = event.get("state")
+        if state == "start":
+            frequencies = [float(f) for f in event.get("frequencies", [])]
+            self.calibration = {"frequencies": frequencies, "trials": [], "cue": None, "from": None, "lost": 0}
+            seconds = self.args.settle + self.args.window + CALIBRATION_SLACK_SECONDS
+            print(f"Calibration: {frequency_key(frequencies)} Hz")
+            await self.brainos.send(json.dumps({"calibration": "ready", "trialSeconds": seconds}))
+        elif self.calibration is None:
+            return
+        elif state == "trial":
+            cue = event.get("cue")
+            frequencies = self.calibration["frequencies"]
+            self.calibration["cue"] = frequencies.index(float(cue)) if cue is not None else None
+            self.calibration["from"] = self.received + int(self.args.settle * self.sample_rate)
+        elif state == "rest" and self.calibration["from"] is not None:
+            start, self.calibration["from"] = self.calibration["from"], None
+            enough = self.received - start >= int(self.args.window * self.sample_rate)
+            if self.buffer is None or len(self.buffer) < self.buffer.maxlen or not enough:
+                self.calibration["lost"] += 1  # the stream stalled or runs too far behind
+                return
+            scores = self.window_scores(self.calibration["frequencies"])
+            cue = self.calibration["cue"]
+            shown = "no key" if cue is None else f"{self.calibration['frequencies'][cue]:g} Hz"
+            print(f"  look at {shown:8} scores={[round(float(score), 3) for score in scores]}")
+            self.calibration["trials"].append((cue, scores))
+        elif state == "cancel":
+            self.calibration = None
+            print("Calibration: cancelled")
+        elif state == "end":
+            done, self.calibration = self.calibration, None
+            result = judge_calibration(done["trials"], len(done["frequencies"]))
+            if done["lost"]:
+                result["message"] += f" ({done['lost']} looks lost: the stream was behind)"
+            if result["ok"]:
+                self.threshold = result["threshold"]
+                saved = saved_thresholds()
+                saved[frequency_key(done["frequencies"])] = {
+                    "threshold": self.threshold, "window": self.args.window,
+                    "correct": result["correct"], "total": result["total"], "date": time.strftime("%Y-%m-%d"),
+                }
+                CALIBRATION_FILE.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+            print(f"Calibration: {result['message']}")
+            await self.brainos.send(json.dumps({"calibration": "result", **result}))
 
     async def talk_to_brainos(self) -> None:
         while True:
@@ -140,6 +253,8 @@ class Decoder:
                             self.on_stimulus(event)
                         elif event.get("event") == "state" and isinstance(event.get("stimulus"), dict):
                             self.on_stimulus(event["stimulus"])
+                        elif event.get("event") == "calibration":
+                            await self.on_calibration(event)
                         elif event.get("event") == "intent" and not event.get("accepted"):
                             print(f"  BrainOS refused it: {event.get('reason')}")
             except (OSError, WebSocketException) as error:
@@ -148,6 +263,7 @@ class Decoder:
                 self.brainos = None
                 self.onset = None
                 self.fresh_from = None
+                self.calibration = None
             await asyncio.sleep(RETRY_SECONDS)
 
     # ---- detection --------------------------------------------------------
@@ -163,6 +279,7 @@ class Decoder:
             window_samples = int(args.window * self.sample_rate)
             if (
                 self.buffer is None
+                or self.calibration is not None  # looks are being cued, not chosen
                 or self.fresh_from is None
                 or len(self.buffer) < self.buffer.maxlen
                 # The whole analysed window must come from this flicker.
@@ -179,8 +296,7 @@ class Decoder:
             if len(frequencies) < 2:
                 continue
 
-            filtered = ssvep.preprocess(np.array(self.buffer), self.sample_rate)
-            scores = ssvep.cca_scores(filtered[-window_samples:], self.sample_rate, frequencies)
+            scores = self.window_scores(frequencies)
             # Background EEG correlates more with slow references, so the
             # lowest frequency would cross a shared threshold by chance far more
             # often. Judge each one against its own recent typical score.
@@ -188,7 +304,7 @@ class Decoder:
             if len(history) >= BASELINE_WARMUP_EVALUATIONS:
                 floor = np.median(history, axis=0)
                 scores = scores - floor + floor.mean()
-            winner = ssvep.decide(scores, args.threshold, args.margin)
+            winner = ssvep.decide(scores, self.threshold, args.margin)
 
             streak = streak + 1 if winner == candidate else 1
             candidate = winner
@@ -201,7 +317,7 @@ class Decoder:
             # Once per look. BrainOS restarts the flicker after acting on it.
             if (self.onset, frequency) == announced:
                 continue
-            confidence = min(1.0, BRAINOS_CONFIDENCE_BAR * float(scores[winner]) / args.threshold)
+            confidence = min(1.0, BRAINOS_CONFIDENCE_BAR * float(scores[winner]) / self.threshold)
             shown = [round(float(score), 3) for score in scores]
             print(f"  detected: {frequency:g} Hz  confidence={confidence:.2f}  scores={shown}")
             announced = (self.onset, frequency)
@@ -224,8 +340,9 @@ def main() -> None:
                         help='channels used for detection (default: "EEG 5" ... "EEG 8")')
     parser.add_argument("--window", type=float, default=4.0,
                         help="seconds of signal judged (default: %(default)s)")
-    parser.add_argument("--threshold", type=float, default=0.28,
-                        help="minimum CCA score for a detection (default: %(default)s)")
+    parser.add_argument("--threshold", type=float, default=None,
+                        help="minimum CCA score for a detection (default: what the last calibration "
+                             f"found, or {DEFAULT_THRESHOLD})")
     parser.add_argument("--margin", type=float, default=0.05,
                         help="minimum lead over the second-best frequency")
     parser.add_argument("--settle", type=float, default=0.5,

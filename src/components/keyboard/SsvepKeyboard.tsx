@@ -13,6 +13,7 @@ import {
 } from "../../core/keyboard/ssvepKeys";
 import { wordId, type KeySpec } from "../../core/keyboard/layout";
 import { stimulus } from "../../core/runtime";
+import { system } from "../../core/system";
 import type { GazeTyping } from "../../hooks/useGazeTyping";
 import { useSettings } from "../../stores/settingsStore";
 import { useTelemetry } from "../../stores/telemetryStore";
@@ -75,6 +76,15 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
   const targets = useSettings((s) => s.keyboard.ssvepTargets);
   const slotFrequencies = useSettings((s) => s.stimulus.frequencies);
   const controllers = useTelemetry((s) => s.socket.clients);
+  const decoderOn = useSettings((s) => s.bci.decoder);
+
+  // These keys are no use without a decoder, so opening them starts BrainOS's
+  // own, once, unless one is already connected (the user's, from a terminal).
+  useEffect(() => {
+    const { bci, patch } = useSettings.getState();
+    if (system.native && !bci.decoder && useTelemetry.getState().socket.clients === 0) patch("bci", { decoder: true });
+  }, []);
+
   const tree = useMemo(() => ssvepTree(targets), [targets]);
   const predict = useSettings((s) => s.keyboard.ssvepPredict);
   const [path, setPath] = useState<number[]>([]);
@@ -224,7 +234,13 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
   return (
     <div className="gaze-keyboard ssvep-keyboard" data-resting={resting || undefined}>
       {controllers === 0 && (
-        <div className="ssvep-status">No decoder connected: run python tools/eeg/ssvep_decoder.py</div>
+        <div className="ssvep-status">
+          {!system.native
+            ? "No decoder connected: run python tools/eeg/ssvep_decoder.py"
+            : decoderOn
+              ? "Starting the decoder…"
+              : "The decoder is off: switch it on in Settings, under BCI"}
+        </div>
       )}
       <div
         className="ssvep-cells"

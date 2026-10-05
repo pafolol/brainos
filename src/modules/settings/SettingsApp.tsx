@@ -22,6 +22,7 @@ import {
   type ThemeName,
 } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
+import { useSsvepCalibration, type CalibrationOutcome } from "../../stores/ssvepCalibrationStore";
 import { useTelemetry } from "../../stores/telemetryStore";
 import { GazeLiveView } from "./GazeLiveView";
 
@@ -194,8 +195,17 @@ function Input() {
 
 const COMPASS_NAME = { N: "Top", W: "Left", S: "Bottom", E: "Right" } as const;
 
+/** What the calibration row says: how the last run went, or what a run is. */
+function describeSsvepCalibration(outcomes: CalibrationOutcome[], decoders: number): string {
+  if (outcomes.length) return outcomes.map((outcome) => `${outcome.label}: ${outcome.result.message}`).join(" · ");
+  if (decoders === 0) return "Switch the decoder on first";
+  return "Look at each flickering key in turn, for every frequency BrainOS uses. About four minutes.";
+}
+
 function Bci() {
   const bci = useSettings((s) => s.bci);
+  const outcomes = useSsvepCalibration((s) => s.outcomes);
+  const decoders = useTelemetry((s) => s.socket.clients);
   const stimulus = useSettings((s) => s.stimulus);
   const { patch } = useSettings.getState();
   const problems = frequencyProblems(stimulus.frequencies);
@@ -214,6 +224,44 @@ function Bci() {
         value={bci.enabled}
         onChange={(enabled) => patch("bci", { enabled })}
       />
+      <ToggleRow
+        id="settings.bci.decoder"
+        label="SSVEP decoder"
+        description={
+          !system.native
+            ? "Runs with the desktop app. Here, start it yourself: python tools/eeg/ssvep_decoder.py"
+            : bci.decoder
+              ? decoders > 0
+                ? "Running: reading the headset's stream and watching what flickers"
+                : "Starting…"
+              : "Reads the headset's stream and detects what you look at. Needs Python with websockets, numpy and scipy."
+        }
+        value={bci.decoder}
+        onChange={(decoder) => patch("bci", { decoder })}
+      />
+      {bci.decoder && (
+        <StepperRow
+          id="settings.bci.window"
+          label="Signal judged per look"
+          description="Longer is surer and slower. Calibrate again after changing it."
+          value={`${bci.decoderWindow.toFixed(1)} s`}
+          onDecrease={() => patch("bci", { decoderWindow: clamp(bci.decoderWindow - 0.5, 1, 8) })}
+          onIncrease={() => patch("bci", { decoderWindow: clamp(bci.decoderWindow + 0.5, 1, 8) })}
+        />
+      )}
+      <div className="row justify-between !py-3">
+        <span>
+          <span className="block text-[1.1rem] font-semibold text-text">SSVEP calibration</span>
+          <span className="block text-[0.92rem] text-muted">{describeSsvepCalibration(outcomes, decoders)}</span>
+        </span>
+        <FocusButton
+          id="settings.bci.calibrate"
+          label="Calibrate"
+          disabled={!bci.enabled}
+          onSelect={() => useSsvepCalibration.setState({ open: true })}
+          className="!min-h-[2.8rem]"
+        />
+      </div>
       <StepperRow
         id="settings.bci.threshold"
         label="Confidence needed"

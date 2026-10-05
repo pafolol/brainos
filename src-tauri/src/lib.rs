@@ -5,6 +5,7 @@
 //! behind `platform`.
 
 mod apps;
+mod decoder;
 mod gaze;
 mod platform;
 mod services;
@@ -31,7 +32,7 @@ fn should_start_fullscreen() -> bool {
     !cfg!(debug_assertions)
 }
 
-fn socket_port() -> u16 {
+pub(crate) fn socket_port() -> u16 {
     std::env::var("BRAINOS_WS_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -47,6 +48,7 @@ pub fn run() {
             app.manage(hub.clone());
             app.manage(services::Services::default());
             app.manage(gaze::GazeState::default());
+            app.manage(decoder::Decoder::default());
             socket::spawn_server(app.handle().clone(), hub, socket_port());
 
             if let Some(window) = app.get_webview_window("main") {
@@ -91,6 +93,9 @@ pub fn run() {
             socket::socket_broadcast,
             services::service_start,
             services::service_stop,
+            decoder::decoder_start,
+            decoder::decoder_stop,
+            decoder::decoder_status,
             suggest::suggest_key_set,
             suggest::suggest_key_clear,
             suggest::suggest_key_present,
@@ -114,6 +119,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 app.state::<services::Services>().stop_all();
                 app.state::<gaze::GazeState>().stop();
+                app.state::<decoder::Decoder>().stop();
             }
         });
 }

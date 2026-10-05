@@ -16,7 +16,7 @@ python ssvep_session.py --live --window 4 --threshold 0.28
 | `record_stream.py` | Records the stream to `tools/recordings/*.csv` (not committed). Type a label + Enter to mark the data. |
 | `ssvep_session.py` | Shows the BrainOS layout in the browser (a flickering marker at each edge: up 8, left 10, down 12, right 15 Hz), records the stream and logs each cued trial. |
 | `ssvep_session.py --live` | Same stimulus, free viewing; prints the frequency being looked at and outlines its box in green. |
-| `ssvep_decoder.py` | The same live detection, connected to BrainOS: it learns from BrainOS what is flickering (the action markers, or the SSVEP keyboard) and reports what was looked at. See the main README. |
+| `ssvep_decoder.py` | The same live detection, connected to BrainOS: it learns from BrainOS what is flickering (the action markers, or the SSVEP keyboard) and reports what was looked at. Its threshold comes from the SSVEP calibration in Settings, under BCI. See the main README. |
 | `ssvep_analyze.py <recording.csv>` | Signal quality, detection accuracy per window length, and a suggested `--threshold` for live mode. `--plot` saves spectra. |
 
 Typical order: run `ssvep_session.py` (about 3 minutes, 20 trials), analyse the

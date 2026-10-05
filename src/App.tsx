@@ -6,6 +6,7 @@ import { DemoConsole } from "./components/shell/DemoConsole";
 import { DevOverlay } from "./components/shell/DevOverlay";
 import { GazeCalibration } from "./components/shell/GazeCalibration";
 import { GazeRecentre } from "./components/shell/GazeRecentre";
+import { SsvepCalibration } from "./components/shell/SsvepCalibration";
 import { GazeIndicator } from "./components/shell/GazeIndicator";
 import { ModuleHost } from "./components/shell/ModuleHost";
 import { Notifications } from "./components/shell/Notifications";
@@ -31,6 +32,7 @@ export default function App() {
         <DevOverlay />
         <GazeCalibration />
         <GazeRecentre />
+        <SsvepCalibration />
         <GazeIndicator />
       </div>
     </MotionConfig>

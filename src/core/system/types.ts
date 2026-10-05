@@ -146,6 +146,14 @@ export interface SystemBridge {
    */
   startService(id: string, program: string, args: string[]): Promise<boolean>;
   stopService(id: string): Promise<void>;
+  /**
+   * Starts the SSVEP decoder that ships with BrainOS, judging `windowSeconds`
+   * of signal at a time. Resolves to an error message, or null once started.
+   */
+  decoderStart(windowSeconds: number): Promise<string | null>;
+  decoderStop(): Promise<void>;
+  /** Null while the decoder runs; otherwise why it does not, in its own words. */
+  decoderStatus(): Promise<string | null>;
   setFullscreen(fullscreen: boolean): Promise<void>;
   isFullscreen(): Promise<boolean>;
   quit(): Promise<void>;

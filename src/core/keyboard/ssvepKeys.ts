@@ -112,6 +112,25 @@ export function predictiveCells(letters: readonly string[], targets: SsvepTarget
   return [...likely, ...fixed];
 }
 
+/**
+ * The looks of a calibration run, in order: the index of the cell to look
+ * at, or null for a look at no cell (the middle of the screen), which tells
+ * the decoder what the cells score when none is being looked at. Each round
+ * has every cell once, in a new order, and one look at none.
+ */
+export function calibrationPlan(targets: SsvepTargets, rounds: number, random: () => number = Math.random): (number | null)[] {
+  const plan: (number | null)[] = [];
+  for (let round = 0; round < rounds; round++) {
+    const looks: (number | null)[] = [...Array.from({ length: targets }, (_, index) => index), null];
+    for (let i = looks.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [looks[i], looks[j]] = [looks[j], looks[i]];
+    }
+    plan.push(...looks);
+  }
+  return plan;
+}
+
 /** Every key under a node, in order: what a group's cell shows. */
 export function keysOf(node: KeyNode): KeySpec[] {
   return isGroup(node) ? node.cells.flatMap(keysOf) : [node];

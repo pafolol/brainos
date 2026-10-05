@@ -279,6 +279,7 @@ BrainOS sends back:
 | `module` | a module opened or closed |
 | `stimulus` | the flicker started, stopped or changed: `active`, `onset` (Unix ms), `refreshHz`, and `targets` (`id`, `position`, `frequency` of each action slot, or of each cell of the SSVEP keyboard while it is open) |
 | `intent` | an SSVEP detection was accepted or rejected, with the reason |
+| `calibration` | a step of a calibration run of the SSVEP keyboard: `state` (`start`, `trial`, `rest`, `end`, `cancel`), `frequencies` on start, `cue` on a trial. A decoder answers with `{ "calibration": "ready", "trialSeconds": 5.5 }` and, at the end, `{ "calibration": "result", "ok", "threshold", "correct", "total", "message" }` |
 | `gaze` | about 10 times a second while BrainOS itself tracks the eyes (webcam or pointer source): `{ x, y, confidence, target }`, smoothed, `x`/`y` 0–1 across the window. Not sent for the external source, which already knows |
 | `error` | a message could not be understood |
 
@@ -306,8 +307,14 @@ python tools/brainos_client.py repl      # pip install websockets
 streamed through the relay server (`pip install websockets numpy scipy`):
 
 ```bash
-python tools/eeg/ssvep_decoder.py --window 4 --threshold 0.28
+python tools/eeg/ssvep_decoder.py --window 4
 ```
+
+The desktop app can run it itself: **Settings → BCI → SSVEP decoder**. The
+script is built into the app, written out to its data folder and started with
+the Python on the PATH (which needs the three packages above); it starts with
+BrainOS from then on and stops with it. If it cannot start, the reason is
+shown, and its output is in `decoder/decoder.log` in the app's data folder.
 
 It listens for `stimulus` events to learn which frequencies are on screen,
 scores the last `--window` seconds of the parieto-occipital channels against
@@ -341,6 +348,19 @@ has a cell too. The expected letter then takes one look. The letters come
 from the same request as the words, and from the word lists without a model.
 A cell never changes while it flickers, so the rest after a choice lasts
 until the model has answered, 2.5 s at most.
+
+**Settings → BCI → SSVEP calibration** finds the decoder's threshold, the way
+the eye tracker is calibrated: a screen of its own, with the keyboard's cells
+exactly as they are typed on. It runs every set of frequencies BrainOS
+flickers, one after the other: the four of the action markers (which the
+four-key keyboard shares), then the six of the six-key keyboard. One cell at
+a time is marked as the one to look at while all of them flicker, and now and
+then the middle of the screen instead. BrainOS sends the decoder each step
+(`calibration` events: `start` with the frequencies, `trial` with the cued
+one, `rest`, `end`); the decoder scores every look, takes the threshold
+half-way between what a looked-at cell scores and what the others reach,
+keeps it per set in `tools/eeg/ssvep_calibration.json` for the next start, and
+answers with how many looks it told apart. A run takes about four minutes.
 
 The transport is behind `CommandTransport` (`start`, `stop`, `send`); swapping
 WebSockets for another channel means writing one class.

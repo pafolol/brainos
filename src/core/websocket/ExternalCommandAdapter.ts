@@ -16,6 +16,15 @@ export type OutboundEvent =
       targets: { id: string; position: string; frequency: number }[];
       refreshHz: number;
     }
+  | {
+      /** A calibration run of the SSVEP keyboard, step by step, for the decoder to score. */
+      event: "calibration";
+      state: "start" | "trial" | "rest" | "end" | "cancel";
+      /** start: the frequency of every key. */
+      frequencies?: number[];
+      /** trial: the frequency of the key to look at, or null for a look at no key. */
+      cue?: number | null;
+    }
   | { event: "intent"; accepted: boolean; reason: string; confidence: number; target?: string; mode?: string }
   | { event: "context"; [key: string]: unknown }
   | { event: "perf"; [key: string]: unknown }
@@ -29,6 +38,8 @@ export interface ExternalAdapterOptions {
   /** Development aid: "look at this target" without knowing its coordinates. */
   onSimulateGaze?: (targetId: string) => void;
   onStatus: (status: TransportStatus) => void;
+  /** A decoder's side of a calibration run: `{ "calibration": "ready" | "result", ... }`. */
+  onCalibration?: (message: Record<string, unknown>) => void;
   /** Answers `{ "request": "state" }`. */
   getState: () => Record<string, unknown>;
   /** Answers `{ "request": "perf", "ms": 1500 }`: how smoothly the shell is rendering right now. */
@@ -44,6 +55,7 @@ export interface ExternalAdapterOptions {
  *   { "signal": "gaze", "x": 0.5, "y": 0.3, "confidence": 0.9 }
  *   { "signal": "ssvep", "frequency": 10, "confidence": 0.8 }   (or "position": "W", or "target": id)
  *   { "request": "state" }                           -> replies with a state event
+ *   { "calibration": "ready", "trialSeconds": 5.5 }  -> a decoder answering a calibration run
  *   { "simulate": "gaze", "target": "code.preview.el.0" }   (development only)
  *
  * Framing and delivery are the transport's job; this class only knows the
@@ -111,6 +123,10 @@ export class ExternalCommandAdapter implements InputAdapter {
     if (typeof message === "object" && message !== null && "simulate" in message) {
       const { simulate, target } = message as { simulate: unknown; target: unknown };
       if (simulate === "gaze" && typeof target === "string") this.options.onSimulateGaze?.(target);
+      return;
+    }
+    if (typeof message === "object" && message !== null && "calibration" in message) {
+      this.options.onCalibration?.(message as Record<string, unknown>);
       return;
     }
     const signal = parseSignal(message);

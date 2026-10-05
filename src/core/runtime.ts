@@ -48,6 +48,7 @@ import { StimulusController } from "./stimulus/StimulusController";
 import { Arming, isStimulusId, stimulusId } from "./stimulus/ssvep";
 import { GazeSelection } from "./focus/selection";
 import { cancelSelection, startSelection, useSelection } from "../stores/selectionStore";
+import { receiveCalibration } from "../stores/ssvepCalibrationStore";
 import type { BrainSignal } from "./intent/types";
 import { system } from "./system";
 import { ExternalCommandAdapter } from "./websocket/ExternalCommandAdapter";
@@ -294,6 +295,7 @@ export const externalAdapter = new ExternalCommandAdapter({
     ? new TauriSocketTransport()
     : new RelaySocketTransport(`ws://127.0.0.1:${DEFAULT_SOCKET_PORT}`),
   onSignal: (signal) => intentEngine.signal(resolveSsvep(signal)),
+  onCalibration: receiveCalibration,
   measurePerformance,
   // Simulated hardware: resolve a target to coordinates, then feed ordinary
   // gaze samples through the Intent Engine like a real tracker would.
@@ -407,7 +409,40 @@ function applySettings(): void {
     window.addEventListener("pointermove", followPointer);
   }
   nativeGaze?.sync(settings.eyeTracking);
+  syncDecoder();
   if (!settings.eyeTracking.enabled) intentEngine.clearGaze();
+}
+
+/** How long the decoder gets to fail at once (no Python, a missing package) before it counts as started. */
+const DECODER_STARTUP_MS = 2500;
+/** The decoder as last asked for: off, or the window it was started with. */
+let decoderRunning: number | null = null;
+
+/** Starts, restarts or stops BrainOS's own decoder to match the settings. */
+function syncDecoder(): void {
+  if (!system.native) return;
+  const { decoder, decoderWindow } = useSettings.getState().bci;
+  const wanted = decoder ? decoderWindow : null;
+  if (wanted === decoderRunning) return;
+  decoderRunning = wanted;
+  if (wanted === null) {
+    void system.decoderStop();
+    return;
+  }
+  const failed = (reason: string) => {
+    // Only if this is still the start being waited on.
+    if (decoderRunning !== wanted) return;
+    decoderRunning = null;
+    useSettings.getState().patch("bci", { decoder: false });
+    notify("The decoder did not start", reason, "warning");
+  };
+  void system.decoderStart(wanted).then((error) => {
+    if (error) return failed(error);
+    setTimeout(() => {
+      if (decoderRunning !== wanted) return;
+      void system.decoderStatus().then((stopped) => stopped && failed(stopped));
+    }, DECODER_STARTUP_MS);
+  });
 }
 
 let started = false;

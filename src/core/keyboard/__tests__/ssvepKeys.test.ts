@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_FREQUENCIES, frequencyProblems } from "../../stimulus/ssvep";
 import {
   SIX_FREQUENCIES,
+  calibrationPlan,
   cellsAt,
   isGroup,
   keyboardFrequencies,
@@ -79,5 +80,18 @@ describe("the SSVEP key tree", () => {
     expect(ids(predictiveCells(["e", " ", "a", "o"], 4))).toEqual(["key:e", "key: ", "key:a", "keyboard.ssvep.all"]);
     // Too few guesses leave cells empty; the fixed ones stay where they are.
     expect(ids(predictiveCells(["e"], 4))).toEqual(["key:e", null, null, "keyboard.ssvep.all"]);
+  });
+
+  it("calibrates on every cell once a round, and on a look at none", () => {
+    const plan = calibrationPlan(6, 3);
+    expect(plan).toHaveLength(21);
+    for (let round = 0; round < 3; round++) {
+      const looks = plan.slice(round * 7, round * 7 + 7);
+      expect(looks.filter((look) => look === null)).toHaveLength(1);
+      expect(looks.filter((look) => look !== null).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    }
+    // The order is not the same every time, so it cannot be learned.
+    const orders = new Set(Array.from({ length: 8 }, () => calibrationPlan(4, 1).join()));
+    expect(orders.size).toBeGreaterThan(1);
   });
 });
