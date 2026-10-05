@@ -7,6 +7,7 @@ import {
   NotebookPen,
   Package,
   RefreshCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Timer,
@@ -37,10 +38,12 @@ import type { InstalledApp } from "../../core/apps/installed";
 import type { AppManifest, AppSource, BackedApp, CommunityRepo } from "../../core/apps/types";
 import { Focusable } from "../../core/focus/Focusable";
 import { openModule, pushBackHandler } from "../../core/shell/shell";
+import { matches } from "../../core/search/match";
 import { system } from "../../core/system";
 import { useContextProvider } from "../../hooks/useContextActions";
 import { useSuggestedContext } from "../../hooks/useSuggestions";
 import { notify } from "../../stores/notificationStore";
+import { useStoreQuery } from "./query";
 import { storeMoves, storeSituation } from "./situation";
 
 type Tab = "backed" | "community" | "installed";
@@ -187,6 +190,8 @@ export default function StoreApp() {
   const [busy, setBusy] = useState(false);
   /** Which row, or `url`, a lookup is running for. */
   const [lookingAt, setLookingAt] = useState<string | null>(null);
+  const query = useStoreQuery((s) => s.query);
+  const setQuery = useStoreQuery((s) => s.setQuery);
   // State is stale inside a running lookup; the ref is what a second one checks.
   const working = useRef(false);
 
@@ -459,6 +464,13 @@ export default function StoreApp() {
     );
   }
 
+  const fits = <T,>(items: T[] | null | undefined, text: (item: T) => (string | undefined)[]) =>
+    (items ?? []).map((item, index) => ({ item, index })).filter(({ item }) => matches(query, ...text(item)));
+  const backedShown = fits(backed, (app) => [app.name, app.description, app.repo]);
+  const communityShown = fits(community, (repo) => [repo.repo, repo.description]);
+  const installedShown = fits(installed, (app) => [app.manifest.name, app.manifest.description, app.source.repo]);
+  const noMatch = <Empty>Nothing matches “{query.trim()}”</Empty>;
+
   const failedToLoad = problem?.at === "list";
 
   return (
@@ -473,7 +485,14 @@ export default function StoreApp() {
             onSelect={() => setTab(item.id)}
           />
         ))}
-        <span className="flex-1" />
+        <TextTarget
+          id="store.search"
+          value={query}
+          onChange={setQuery}
+          placeholder="Search the Store"
+          prefix={<Search className="size-5" />}
+          className="min-w-0 flex-1"
+        />
         {tab !== "installed" && (
           <FocusButton
             id="store.refresh"
@@ -490,9 +509,9 @@ export default function StoreApp() {
 
       <div className="scroll-y min-h-0 flex-1 p-2">
         {tab === "backed" &&
-          (backed?.length ? (
+          (backedShown.length ? (
             <div className="grid grid-cols-2 gap-3">
-              {backed.map((app, index) => {
+              {backedShown.map(({ item: app, index }, position) => {
                 const have = onThisComputer(app.repo);
                 const current = have && !have.error && have.source.sha === app.sha;
                 const id = `store.backed.${index}`;
@@ -500,7 +519,7 @@ export default function StoreApp() {
                   <Row
                     key={app.repo}
                     id={id}
-                    priority={index === 0 ? 1 : 0}
+                    priority={position === 0 ? 1 : 0}
                     icon={<AppIcon svg={have?.manifest.icon} />}
                     title={app.name}
                     detail={app.description || app.repo}
@@ -512,6 +531,8 @@ export default function StoreApp() {
                 );
               })}
             </div>
+          ) : backed?.length ? (
+            noMatch
           ) : backed ? (
             <>
               <p className="mb-4 px-1 text-[1.05rem] text-text">
@@ -543,15 +564,15 @@ export default function StoreApp() {
 
         {tab === "community" && (
           <>
-            {community?.length ? (
+            {communityShown.length ? (
               <div className="grid grid-cols-2 gap-3">
-                {community.map((repo, index) => {
+                {communityShown.map(({ item: repo, index }, position) => {
                   const id = `store.community.${index}`;
                   return (
                     <Row
                       key={repo.repo}
                       id={id}
-                      priority={index === 0 ? 1 : 0}
+                      priority={position === 0 ? 1 : 0}
                       icon={<AppIcon svg={onThisComputer(repo.repo)?.manifest.icon} />}
                       title={repo.repo}
                       detail={repo.description || "No description"}
@@ -564,6 +585,8 @@ export default function StoreApp() {
                   );
                 })}
               </div>
+            ) : community?.length ? (
+              <p className="px-1 py-6 text-[1.2rem] text-muted">Nothing matches “{query.trim()}”</p>
             ) : (
               !failedToLoad && (
                 <p className="px-1 py-6 text-[1.2rem] text-muted">
@@ -590,16 +613,16 @@ export default function StoreApp() {
         )}
 
         {tab === "installed" &&
-          (installed.length ? (
+          (installedShown.length ? (
             <div className="grid grid-cols-2 gap-3">
-              {installed.map((app, index) => {
+              {installedShown.map(({ item: app }, position) => {
                 const id = INSTALLED + app.manifest.id;
                 const reviewed = pinned(app.source.repo) === app.source.sha;
                 return (
                   <Row
                     key={app.manifest.id}
                     id={id}
-                    priority={index === 0 ? 1 : 0}
+                    priority={position === 0 ? 1 : 0}
                     icon={<AppIcon svg={app.manifest.icon} />}
                     title={app.manifest.name}
                     detail={app.manifest.description || app.source.repo}
@@ -612,6 +635,8 @@ export default function StoreApp() {
                 );
               })}
             </div>
+          ) : installed.length ? (
+            noMatch
           ) : (
             <Empty>Nothing is installed yet. Apps you install appear here.</Empty>
           ))}
