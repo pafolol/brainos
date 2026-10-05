@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Globe, LayoutGrid } from "lucide-react";
+import { ArrowLeft, ExternalLink, Globe, LayoutGrid } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
@@ -59,9 +59,6 @@ function normalise(input: string): string | null {
 /** How many visited addresses the suggestions are told about. */
 const HISTORY_LENGTH = 8;
 
-/** Fraction of the viewport moved per scroll step. */
-const SCROLL_STEP = 0.7;
-
 export default function BrowserApp() {
   const [url, setUrl] = useState<string | null>(null);
   const [address, setAddress] = useState("");
@@ -88,11 +85,6 @@ export default function BrowserApp() {
     moves: browserMoves(open),
   });
 
-  const scroll = (direction: 1 | -1) => {
-    const element = viewport.current;
-    element?.scrollBy({ top: element.clientHeight * SCROLL_STEP * direction, behavior: "smooth" });
-  };
-
   return (
     <div className="flex h-full flex-col gap-[1.2rem]">
       <div className="flex flex-none items-center gap-3">
@@ -117,8 +109,6 @@ export default function BrowserApp() {
         />
         {url && (
           <>
-            <FocusButton id="browser.up" label="Up" icon={<ArrowUp />} onSelect={() => scroll(-1)} />
-            <FocusButton id="browser.down" label="Down" icon={<ArrowDown />} onSelect={() => scroll(1)} />
             <FocusButton
               id="browser.external"
               label="Open in system browser"

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, type Variants } from "framer-motion";
 import { Component, Suspense, type CSSProperties, type ReactNode } from "react";
 import { FocusScope } from "../../core/focus/Focusable";
+import { ModuleScrollRail } from "./ModuleScrollRail";
 import { moduleScope, type Rect } from "../../core/focus/types";
 import { moduleRegistry } from "../../core/modules/registry";
 import type { BrainModule } from "../../core/modules/types";
@@ -80,6 +81,7 @@ function ModuleSurface({ module, origin }: { module: BrainModule; origin: Rect |
       animate="open"
       exit="exit"
       className="absolute inset-0 z-20 overflow-hidden"
+      data-module-surface={module.id}
       style={{ "--accent": module.accent ?? "var(--focus)", willChange: "clip-path" } as CSSProperties}
     >
       <div
@@ -104,6 +106,7 @@ function ModuleSurface({ module, origin }: { module: BrainModule; origin: Rect |
               <App />
             </Suspense>
           </ModuleBoundary>
+          {module.id !== "code" && <ModuleScrollRail moduleId={module.id} />}
         </FocusScope>
       </motion.div>
 
