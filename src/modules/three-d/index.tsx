@@ -9,7 +9,7 @@ export const threeDModule = defineModule({
   description: "Work in Blender by pointing at objects and asking an agent",
   category: "create",
   order: 20,
-  accent: "#40c8e0",
+  accent: "#bf5af2",
   icon: <LogoIcon svg={blenderLogo} original />,
   component: lazyModule(() => import("./ThreeDApp")),
   permissions: ["process:run", "scene:read", "agent"],

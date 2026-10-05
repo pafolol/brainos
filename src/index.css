@@ -23,6 +23,8 @@
   --plate-text: #1d1d1f;
 
   --focus: #0a84ff;
+  /* The accent as drawn on the light plate, where the dark-mode hue washes out. */
+  --focus-on-plate: #007aff;
   --stim: #fff1cf;
   /* A warning about consequences. Not an input channel, so not a --sig colour. */
   --danger: #ff7a5c;
@@ -44,10 +46,12 @@
 /* Themes are accent colours; the surfaces never change. */
 :root[data-theme="aurora"] {
   --focus: #40c8e0;
+  --focus-on-plate: #008299;
 }
 
 :root[data-theme="ember"] {
   --focus: #ff9f0a;
+  --focus-on-plate: #c93400;
 }
 
 @theme inline {
@@ -198,6 +202,7 @@ body {
   --panel: rgba(118, 118, 128, 0.14);
   --panel-strong: rgba(118, 118, 128, 0.24);
   --sig-websocket: #d70015;
+  --focus: var(--focus-on-plate);
   transform: scale(1.035);
   border-color: transparent;
   background-color: var(--plate);
