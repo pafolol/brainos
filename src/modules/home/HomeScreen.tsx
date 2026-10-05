@@ -57,7 +57,33 @@ useShell.subscribe((state, previous) => {
   const id = state.activeModuleId;
   if (!id || id === previous.activeModuleId) return;
   recent.splice(0, recent.length, id, ...recent.filter((item) => item !== id).slice(0, 4));
+  if (!useSettings.getState().introduced) useSettings.getState().set({ introduced: true });
 });
+
+/**
+ * How everything here is operated, said once: it stays until the first thing
+ * is opened or chosen, and comes back with Settings, Reset. It sits just
+ * above the row it describes.
+ */
+function Introduction() {
+  const seconds = useSettings((s) => Math.round(s.view.selectStartMs / 1000));
+  const Step = ({ children }: { children: string }) => <span className="font-semibold text-text">{children}</span>;
+  return (
+    <motion.p
+      role="note"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ delay: 0.7, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+      className="pointer-events-none absolute left-1/2 w-[72rem] -translate-x-1/2 text-balance text-center text-[1.05rem] leading-[1.6] text-muted"
+      style={{ bottom: "calc(12.5rem + var(--dev-dock, 0rem))" }}
+    >
+      <Step>Pick something.</Step> Move to it, or stare at Start selection for {seconds} seconds and then rest your eyes
+      on it. <Step>Read</Step> what you can do with it in the row below. <Step>Choose</Step> with the keys 1 to 4, or by
+      looking at the bar of the same colour at that edge of the screen.
+    </motion.p>
+  );
+}
 
 /**
  * The launcher. It knows nothing about individual apps: tiles, order and
@@ -127,6 +153,7 @@ export function HomeScreen() {
   }, [moving]);
 
   const active = useShell((s) => s.activeModuleId !== null);
+  const introduced = useSettings((s) => s.introduced);
 
   // Back, or opening an app, returns to the shelf.
   useEffect(() => {
@@ -338,6 +365,9 @@ export function HomeScreen() {
             </div>
           </div>
         )}
+
+        {/* Not over results, a carried tile, or a grid tall enough to scroll: there is no room left for it. */}
+        <AnimatePresence>{!introduced && !searching && !moving && !scrolls && <Introduction />}</AnimatePresence>
 
         {/* Room for the action row. */}
         <div className="h-[8.5rem] flex-none" />

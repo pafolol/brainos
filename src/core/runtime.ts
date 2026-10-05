@@ -88,6 +88,10 @@ const GAZE_PUBLISH_MS = 100;
 /** Tracks the selected entity and the actions on offer for it. */
 export const contextEngine = new ContextEngine({
   registry: contextRegistry,
+  // The first thing chosen ends the home screen's explanation of how to choose.
+  onExecuted: () => {
+    if (!useSettings.getState().introduced) useSettings.getState().set({ introduced: true });
+  },
   onError: (action, error) =>
     notify(`"${action.label}" failed`, error instanceof Error ? error.message : String(error), "warning"),
 });

@@ -107,6 +107,8 @@ export interface Settings {
   };
   /** Shows the developer overlay and the gaze indicator. */
   developerMode: boolean;
+  /** The home screen has explained how things are picked and chosen, and something was. */
+  introduced: boolean;
 }
 
 /**
@@ -148,6 +150,7 @@ export const DEFAULT_SETTINGS: Settings = {
   suggestions: { enabled: false, dailyCap: 1000 },
   home: { order: [], hidden: [], columns: 0 },
   developerMode: false,
+  introduced: false,
 };
 
 type Section =
@@ -163,7 +166,7 @@ type Section =
   | "home";
 
 interface SettingsStore extends Settings {
-  set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode">>) => void;
+  set: (patch: Partial<Pick<Settings, "theme" | "animations" | "developerMode" | "introduced">>) => void;
   /** Shallow-merges into one nested section. */
   patch: <K extends Section>(section: K, patch: Partial<Settings[K]>) => void;
   reset: () => void;
