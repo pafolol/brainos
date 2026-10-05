@@ -1,6 +1,16 @@
 import type { ComponentType, ReactNode } from "react";
 import type { BrainCommandType } from "../input/commands";
 
+/** One thing a module found for the home screen's search. */
+export interface SearchResult {
+  /** Unique within the module. */
+  id: string;
+  title: string;
+  detail?: string;
+  /** Opens the thing found. */
+  open: () => void;
+}
+
 /**
  * A BrainOS application.
  *
@@ -31,6 +41,8 @@ export interface BrainModule {
   permissions?: string[];
   /** Commands the module handles itself, for external controllers. */
   commands?: BrainCommandType[];
+  /** What this module has that fits the words typed into the home screen's search. */
+  search?: (query: string) => SearchResult[] | Promise<SearchResult[]>;
 }
 
 /** Live, changeable state a module shows on its home tile. */
