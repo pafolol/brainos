@@ -12,12 +12,12 @@
 //! the gaze worker thread.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nokhwa::pixel_format::RgbFormat;
 use nokhwa::utils::{ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution};
 use nokhwa::Camera;
-use ort::session::Session;
+use ort::session::{Session, SessionInputs, SessionOutputs};
 use ort::value::Tensor;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
@@ -146,13 +146,17 @@ fn expected_angle(scores: &[f32]) -> f32 {
 
 /// The networks, and nothing about cameras: an image file works as well.
 pub struct Models {
-    detector: Session,
-    landmarks: Session,
-    gaze: Session,
-    face_gaze: Session,
+    detector: Network,
+    landmarks: Network,
+    gaze: Network,
+    face_gaze: Network,
     /// Anchor centres, 0-1 across the detector's input.
     anchors: Vec<[f32; 2]>,
     roi: Option<Roi>,
+    /// When the next network checks whether it is still where it runs fastest.
+    next_check: Instant,
+    /// Which network checks next; they take turns.
+    checking: usize,
 }
 
 /// The model on this platform's accelerator, or `None` when there is none,
@@ -209,50 +213,129 @@ fn probe_inputs(file: &str) -> Vec<(String, Tensor<f32>)> {
 
 /// Milliseconds one run of `session` takes, after warming up; `None` if it
 /// cannot run the probe.
-fn time_runs(session: &mut Session, file: &str) -> Option<f64> {
-    for _ in 0..3 {
+fn time_runs(session: &mut Session, file: &str, warm: usize, runs: usize) -> Option<f64> {
+    for _ in 0..warm {
         session.run(probe_inputs(file)).ok()?;
     }
     let started = Instant::now();
-    for _ in 0..8 {
+    for _ in 0..runs {
         session.run(probe_inputs(file)).ok()?;
     }
-    Some(started.elapsed().as_secs_f64() * 1000.0 / 8.0)
+    Some(started.elapsed().as_secs_f64() * 1000.0 / runs as f64)
 }
 
-/// Loads a network where it runs fastest on this machine.
-///
-/// An accelerator is not always faster: on a laptop measured while writing
-/// this, DirectML ran the face mesh in 11 ms and the CPU in 6, because small
-/// networks spend most of a GPU run on getting data there and back. So each
-/// network is timed on both, a few runs at load, and keeps the faster one.
-fn load(path: &Path) -> Result<Session, String> {
-    if !path.exists() {
-        return Err(format!("Gaze model {} is missing; run `npm run models`", path.display()));
-    }
-    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut cpu = Session::builder()
+/// Threads for a network on the CPU. ONNX Runtime takes one per logical core
+/// by default; on a 6-core laptop four ran a frame's networks fastest (21 ms
+/// against 24), plugged in and on battery, and leave cores for the interface.
+const CPU_THREADS: usize = 4;
+
+fn load_cpu(path: &Path) -> Result<Session, String> {
+    Session::builder()
+        .and_then(|builder| Ok(builder.with_intra_threads(CPU_THREADS)?))
+        // Waiting threads sleep instead of spinning: the same speed here, and
+        // a busy-waiting CPU heats a laptop into slowing down.
+        .and_then(|builder| Ok(builder.with_intra_op_spinning(false)?))
         .and_then(|mut builder| builder.commit_from_file(path))
-        .map_err(|e| format!("Could not load {}: {e}", path.display()))?;
-    let Some((mut accelerated, accelerator)) = load_accelerated(path) else {
-        println!("gaze: {name} on the CPU");
-        return Ok(cpu);
-    };
-    let cpu_ms = time_runs(&mut cpu, &name);
-    let accelerated_ms = time_runs(&mut accelerated, &name);
-    let shown = |ms: Option<f64>| ms.map_or("failed".to_string(), |ms| format!("{ms:.1} ms"));
-    let faster = match (cpu_ms, accelerated_ms) {
-        (Some(cpu), Some(accelerated)) => accelerated < cpu,
-        (None, Some(_)) => true,
-        _ => false,
-    };
-    println!(
-        "gaze: {name} on {} (CPU {}, {accelerator} {})",
-        if faster { accelerator } else { "the CPU" },
-        shown(cpu_ms),
-        shown(accelerated_ms)
-    );
-    Ok(if faster { accelerated } else { cpu })
+        .map_err(|e| format!("Could not load {}: {e}", path.display()))
+}
+
+/// How often one of the networks checks the other device (they take turns,
+/// so each one checks every four times this).
+const RECHECK_EVERY: Duration = Duration::from_secs(5);
+/// The other device must be this much faster to switch: no flapping on noise.
+const SWITCH_MARGIN: f64 = 0.8;
+
+/// One network, on whichever of the CPU and the accelerator runs it faster
+/// right now.
+///
+/// An accelerator is not always faster, and which one is changes as the
+/// machine does. On a laptop measured while writing this, plugged in, the CPU
+/// ran the face mesh in 11 ms and DirectML in 18 (small networks spend most
+/// of a GPU run moving data there and back); on battery the CPU slowed so far
+/// that DirectML won, 24 ms against 30. So a network is timed on both at
+/// load, keeps the faster, keeps timing its own runs, and every so often
+/// times the other device again and moves when it has become clearly faster.
+struct Network {
+    name: String,
+    cpu: Session,
+    accelerated: Option<(Session, &'static str)>,
+    on_accelerator: bool,
+    /// Recent milliseconds a run takes where it runs now.
+    recent_ms: f64,
+}
+
+impl Network {
+    fn load(path: &Path) -> Result<Self, String> {
+        if !path.exists() {
+            return Err(format!("Gaze model {} is missing; run `npm run models`", path.display()));
+        }
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut cpu = load_cpu(path)?;
+        let cpu_ms = time_runs(&mut cpu, &name, 3, 8);
+        let mut accelerated = load_accelerated(path);
+        let accelerated_ms = accelerated.as_mut().and_then(|(session, _)| time_runs(session, &name, 3, 8));
+        let on_accelerator = match (cpu_ms, accelerated_ms) {
+            (Some(cpu), Some(accelerated)) => accelerated < cpu,
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        let shown = |ms: Option<f64>| ms.map_or("failed".to_string(), |ms| format!("{ms:.1} ms"));
+        let mut network = Self { name, cpu, accelerated, on_accelerator, recent_ms: 0.0 };
+        network.recent_ms = if on_accelerator { accelerated_ms } else { cpu_ms }.unwrap_or(0.0);
+        match network.accelerated.as_ref().map(|(_, label)| *label) {
+            Some(label) => println!(
+                "gaze: {} on {} (CPU {}, {label} {})",
+                network.name,
+                network.device(),
+                shown(cpu_ms),
+                shown(accelerated_ms)
+            ),
+            None => println!("gaze: {} on the CPU", network.name),
+        }
+        Ok(network)
+    }
+
+    fn device(&self) -> &'static str {
+        match &self.accelerated {
+            Some((_, label)) if self.on_accelerator => label,
+            _ => "the CPU",
+        }
+    }
+
+    /// Runs the network where it runs now, and keeps count of how long that takes.
+    fn run<'s, 'i, 'v: 'i, const N: usize>(
+        &'s mut self,
+        inputs: impl Into<SessionInputs<'i, 'v, N>>,
+    ) -> ort::Result<SessionOutputs<'s>> {
+        let started = Instant::now();
+        let session = match &mut self.accelerated {
+            Some((session, _)) if self.on_accelerator => session,
+            _ => &mut self.cpu,
+        };
+        let outputs = session.run(inputs)?;
+        let ms = started.elapsed().as_secs_f64() * 1000.0;
+        self.recent_ms = if self.recent_ms > 0.0 { self.recent_ms * 0.9 + ms * 0.1 } else { ms };
+        Ok(outputs)
+    }
+
+    /// Times the other device for a moment, and moves there if it has become
+    /// clearly faster than the recent runs here.
+    fn recheck(&mut self) {
+        let Some((accelerated, _)) = &mut self.accelerated else { return };
+        let other = if self.on_accelerator { &mut self.cpu } else { accelerated };
+        let Some(other_ms) = time_runs(other, &self.name, 1, 2) else { return };
+        if self.recent_ms > 0.0 && other_ms < self.recent_ms * SWITCH_MARGIN {
+            let from = self.device();
+            self.on_accelerator = !self.on_accelerator;
+            println!(
+                "gaze: {} moves from {from} ({:.1} ms) to {} ({other_ms:.1} ms)",
+                self.name,
+                self.recent_ms,
+                self.device()
+            );
+            self.recent_ms = other_ms;
+        }
+    }
 }
 
 impl Models {
@@ -267,12 +350,14 @@ impl Models {
             }
         }
         Ok(Self {
-            detector: load(&dir.join(DETECTOR_FILE))?,
-            landmarks: load(&dir.join(LANDMARKS_FILE))?,
-            gaze: load(&dir.join(GAZE_FILE))?,
-            face_gaze: load(&dir.join(FACE_GAZE_FILE))?,
+            detector: Network::load(&dir.join(DETECTOR_FILE))?,
+            landmarks: Network::load(&dir.join(LANDMARKS_FILE))?,
+            gaze: Network::load(&dir.join(GAZE_FILE))?,
+            face_gaze: Network::load(&dir.join(FACE_GAZE_FILE))?,
             anchors,
             roi: None,
+            next_check: Instant::now() + RECHECK_EVERY,
+            checking: 0,
         })
     }
 
@@ -408,6 +493,13 @@ impl Models {
 
     /// One frame in, one reading out. `t` is milliseconds since the source started.
     pub fn read(&mut self, frame: &Frame, t: f64) -> Result<Reading, String> {
+        if Instant::now() >= self.next_check {
+            let networks = [&mut self.detector, &mut self.landmarks, &mut self.gaze, &mut self.face_gaze];
+            let count = networks.len();
+            networks.into_iter().nth(self.checking % count).expect("a network").recheck();
+            self.checking += 1;
+            self.next_check = Instant::now() + RECHECK_EVERY;
+        }
         let Some(roi) = self.roi.or(self.detect(frame)?) else {
             return Ok(Reading::NoFace);
         };
@@ -682,11 +774,10 @@ mod tests {
     #[ignore = "needs the ONNX models"]
     fn model_timings() {
         let dir = PathBuf::from(std::env::var_os(MODELS_ENV).expect(MODELS_ENV));
-        let cpu = |path: &Path| Session::builder().unwrap().commit_from_file(path).unwrap();
         for file in [DETECTOR_FILE, LANDMARKS_FILE, GAZE_FILE, FACE_GAZE_FILE] {
             let path = dir.join(file);
-            let cpu_ms = time_runs(&mut cpu(&path), file);
-            let accelerated_ms = load_accelerated(&path).and_then(|(mut session, _)| time_runs(&mut session, file));
+            let cpu_ms = time_runs(&mut load_cpu(&path).unwrap(), file, 3, 8);
+            let accelerated_ms = load_accelerated(&path).and_then(|(mut session, _)| time_runs(&mut session, file, 3, 8));
             println!("{file}: cpu {cpu_ms:.1?} ms, accelerator {accelerated_ms:.1?} ms");
         }
         // The pixel work around the networks, on a 720p frame.
