@@ -21,31 +21,31 @@ const SITES: Site[] = [
     title: "Brain–computer interface",
     host: "en.wikipedia.org",
     url: "https://en.wikipedia.org/wiki/Brain%E2%80%93computer_interface",
-    color: "#4fc3f7",
+    color: "#0a84ff",
   },
   {
     id: "ssvep",
     title: "SSVEP (neuroscience)",
     host: "en.wikipedia.org",
     url: "https://en.wikipedia.org/wiki/Steady-state_visually_evoked_potential",
-    color: "#ffc46b",
+    color: "#ffd60a",
   },
   {
     id: "eye",
     title: "Eye tracking",
     host: "en.wikipedia.org",
     url: "https://en.wikipedia.org/wiki/Eye_tracking",
-    color: "#5ce6d0",
+    color: "#63e6e2",
   },
   {
     id: "eeg",
     title: "Electroencephalography",
     host: "en.wikipedia.org",
     url: "https://en.wikipedia.org/wiki/Electroencephalography",
-    color: "#ff7eb6",
+    color: "#ff375f",
   },
-  { id: "tauri", title: "Tauri", host: "tauri.app", url: "https://tauri.app", color: "#c58bff" },
-  { id: "example", title: "Example Domain", host: "example.com", url: "https://example.com", color: "#9aa3b8" },
+  { id: "tauri", title: "Tauri", host: "tauri.app", url: "https://tauri.app", color: "#bf5af2" },
+  { id: "example", title: "Example Domain", host: "example.com", url: "https://example.com", color: "#8e8e93" },
 ];
 
 function normalise(input: string): string | null {

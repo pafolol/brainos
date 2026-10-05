@@ -9,7 +9,7 @@ export const filesModule = defineModule({
   description: "Tasks, lists and dates",
   category: "explore",
   order: 40,
-  accent: "#ffc46b",
+  accent: "#64d2ff",
   icon: <LogoIcon svg={logoSvg} />,
   component: lazyModule(() => import("./FilesApp")),
   artwork: <LogoArt svg={logoSvg} />,

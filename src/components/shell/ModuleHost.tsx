@@ -19,7 +19,7 @@ function tileClip(origin: Rect | null): string {
   const left = origin.left * w;
   const right = w - (origin.left + origin.width) * w;
   const bottom = h - (origin.top + origin.height) * h;
-  return `inset(${top}px ${right}px ${bottom}px ${left}px round ${rem * 2.1}px)`;
+  return `inset(${top}px ${right}px ${bottom}px ${left}px round ${rem * 1.75}px)`;
 }
 
 // The tile "becomes" the app: the surface is revealed through a clip that
@@ -63,7 +63,7 @@ class ModuleBoundary extends Component<{ name: string; children: ReactNode }, { 
     return (
       <div className="grid h-full place-items-center text-center">
         <div>
-          <div className="font-display text-[1.8rem] font-light">{this.props.name} stopped working</div>
+          <div className="font-display text-[1.8rem] font-semibold">{this.props.name} stopped working</div>
           <div className="mt-3 text-[1.1rem] text-muted">Go home, then open it again.</div>
         </div>
       </div>
@@ -84,13 +84,7 @@ function ModuleSurface({ module, origin }: { module: BrainModule; origin: Rect |
       data-module-surface={module.id}
       style={{ "--accent": module.accent ?? "var(--focus)", willChange: "clip-path" } as CSSProperties}
     >
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "radial-gradient(70% 55% at 8% 0%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 65%), var(--ink)",
-        }}
-      />
+      <div className="absolute inset-0 bg-ink" />
       <motion.div
         variants={content}
         className="absolute inset-0 transition-[padding] duration-200"
@@ -117,12 +111,12 @@ function ModuleSurface({ module, origin }: { module: BrainModule; origin: Rect |
         className="pointer-events-none absolute inset-0 grid place-items-center"
         style={{
           background:
-            "radial-gradient(90% 80% at 15% 0%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 62%), linear-gradient(160deg, #141724, #0b0d15 70%)",
+            "linear-gradient(150deg, color-mix(in oklab, var(--accent) 80%, #000), color-mix(in oklab, var(--accent) 32%, #000) 85%)",
         }}
       >
-        <div className="flex flex-col items-center gap-5 text-[color-mix(in_srgb,var(--accent)_55%,white)] [&_svg]:size-[8rem] [&_svg]:drop-shadow-[0_0_2rem_currentColor]">
+        <div className="flex flex-col items-center gap-5 text-[color-mix(in_oklab,var(--accent)_22%,white)] [&_svg]:size-[8rem]">
           {module.icon}
-          <span className="font-display text-[1.6rem] font-light text-text">{module.name}</span>
+          <span className="font-display text-[1.6rem] font-semibold text-text">{module.name}</span>
         </div>
       </motion.div>
     </motion.section>

@@ -118,7 +118,7 @@ function Viewport() {
     return (
       <div className="grid h-full place-items-center text-center">
         <div className="flex flex-col items-center gap-6">
-          <div className="font-display text-[2.2rem] font-light leading-tight">
+          <div className="font-display text-[2.2rem] font-semibold leading-tight">
             {connected ? "Getting the view from Blender" : "Open Blender to begin"}
           </div>
           {!connected && (

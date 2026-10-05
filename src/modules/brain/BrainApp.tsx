@@ -35,7 +35,7 @@ function Readout() {
             transition={{ duration: 0.2 }}
             className="absolute inset-x-0 top-0"
           >
-            <div className="truncate font-display text-[2.1rem] font-light leading-none">
+            <div className="truncate font-display text-[2.1rem] font-semibold leading-none">
               {lastCommand ? describeCommand(lastCommand.command) : "Waiting"}
             </div>
             {lastCommand && (
@@ -70,7 +70,7 @@ function Readout() {
             className="absolute inset-y-0 left-0 rounded-full"
             animate={{
               width: `${confidence * 100}%`,
-              backgroundColor: accepted ? "#ffc46b" : "#5b6178",
+              backgroundColor: accepted ? "var(--sig-ssvep)" : "var(--faint)",
             }}
             transition={{ type: "spring", stiffness: 180, damping: 22 }}
           />

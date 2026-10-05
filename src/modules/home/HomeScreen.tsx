@@ -211,7 +211,7 @@ export function HomeScreen() {
       >
         <div className={`flex min-h-0 flex-1 items-center justify-center ${scrolls ? "scroll-y py-[3rem]" : ""}`}>
           <div
-            className="grid gap-[1.9rem]"
+            className="relative grid gap-[1.9rem]"
             style={{ gridTemplateColumns: `repeat(${columns}, max-content)`, zoom: scale }}
           >
             {tiles.map((module, index) => (
@@ -236,32 +236,33 @@ export function HomeScreen() {
                 />
               </motion.div>
             ))}
+            {/* The focused app's name, hung from the shelf's left edge. */}
+            <div className="absolute left-0 top-full mt-[1.8rem] h-[3rem]">
+              <AnimatePresence mode="popLayout" initial={false}>
+                {focused && (
+                  <motion.div
+                    key={focused.id}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.22, ease: "easeOut" }}
+                    className="absolute left-0 top-0"
+                  >
+                    <div className="font-display text-[2.8rem] font-bold leading-none">{focused.name}</div>
+                    {carried && (
+                      <div className="mt-3 whitespace-nowrap text-[1.1rem] text-muted">
+                        Moving {carried.name}. Choose the app whose place it should take.
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </div>
 
-        <footer className="flex h-[8.5rem] flex-none items-start justify-between px-[4.5rem]">
-          <div className="relative h-[5rem] flex-1">
-            <AnimatePresence mode="popLayout" initial={false}>
-              {focused && (
-                <motion.div
-                  key={focused.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.22, ease: "easeOut" }}
-                  className="absolute left-0 top-0"
-                >
-                  <div className="font-display text-[2.1rem] font-light leading-none">{focused.name}</div>
-                  {carried && (
-                    <div className="mt-3 text-[1.1rem] text-muted">
-                      Moving {carried.name}. Choose the app whose place it should take.
-                    </div>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </footer>
+        {/* Room for the action row. */}
+        <div className="h-[8.5rem] flex-none" />
       </motion.main>
     </FocusScope>
   );

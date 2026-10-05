@@ -9,7 +9,7 @@ export const codeModule = defineModule({
   description: "Give a coding agent a task and steer what it does",
   category: "create",
   order: 10,
-  accent: "#7c8cff",
+  accent: "#7d7aff",
   icon: <LogoIcon svg={vscodeLogo} />,
   component: lazyModule(() => import("./CodeApp")),
   permissions: ["fs:read", "process:run"],

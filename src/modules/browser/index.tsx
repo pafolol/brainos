@@ -9,7 +9,7 @@ export const browserModule = defineModule({
   description: "Read the web with large, reachable controls",
   category: "explore",
   order: 30,
-  accent: "#4fc3f7",
+  accent: "#0a84ff",
   icon: <LogoIcon svg={logoSvg} original />,
   component: lazyModule(() => import("./BrowserApp")),
   permissions: ["network"],

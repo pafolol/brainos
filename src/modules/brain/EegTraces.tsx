@@ -65,8 +65,8 @@ export function EegTraces() {
     };
 
     const styles = getComputedStyle(document.documentElement);
-    const colorSsvep = styles.getPropertyValue("--sig-ssvep").trim() || "#ffc46b";
-    const colorText = styles.getPropertyValue("--muted").trim() || "#9097ad";
+    const colorSsvep = styles.getPropertyValue("--sig-ssvep").trim() || "#ffd60a";
+    const colorText = styles.getPropertyValue("--muted").trim() || "#a1a1a8";
 
     let frame = 0;
     let last = performance.now();
@@ -126,7 +126,7 @@ export function EegTraces() {
           if (i === Math.max(0, head - SAMPLES)) context.moveTo(xOf(i), y);
           else context.lineTo(xOf(i), y);
         }
-        context.strokeStyle = `hsla(${330 - c * 9}, 90%, 76%, 0.9)`;
+        context.strokeStyle = colorText;
         context.lineWidth = 1.3;
         context.stroke();
       }

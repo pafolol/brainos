@@ -61,7 +61,7 @@ function Dot() {
           animate={done ? { scale: 0.3, opacity: 1 } : { scale: [1, 0.75, 1], opacity: 0.6 }}
           transition={done ? { duration: 0.25 } : { duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
         />
-        <div className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze shadow-[0_0_1.6rem_var(--sig-gaze)]" />
+        <div className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze" />
       </div>
       <p className="absolute inset-x-0 top-[calc(50%+4.5rem)] text-center text-[1.2rem] text-text">
         {done ? "Got it." : "Look at the dot for a moment."}

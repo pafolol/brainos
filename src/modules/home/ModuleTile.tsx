@@ -36,13 +36,13 @@ export function ModuleTile({
         <div className="tile-sheen" />
 
         {notifications > 0 && (
-          <span className="absolute right-[1.5rem] top-[1.5rem] grid h-[1.9rem] min-w-[1.9rem] place-items-center rounded-full bg-[var(--accent)] px-2 text-[0.9rem] font-bold text-ink">
+          <span className="absolute right-[1.5rem] top-[1.5rem] grid h-[1.9rem] min-w-[1.9rem] place-items-center rounded-full bg-[var(--sig-websocket)] px-2 text-[0.9rem] font-semibold text-white">
             {notifications}
           </span>
         )}
 
         <div className="absolute inset-x-[1.7rem] bottom-[1.5rem]">
-          <div className="font-display text-[1.55rem] font-medium leading-tight">{module.name}</div>
+          <div className="font-display text-[1.5rem] font-semibold leading-tight">{module.name}</div>
         </div>
       </div>
     </Focusable>

@@ -1,6 +1,9 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   ArrowUpDown,
   Check,
   CircleStop,
@@ -33,7 +36,7 @@ import { FocusScope, Focusable } from "../../core/focus/Focusable";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { contextEngine } from "../../core/runtime";
 import { CONTROL_ACTION } from "../../core/focus/types";
-import { SLOT_ARROWS, SLOT_COLORS, compassOf, stimulusId } from "../../core/stimulus/ssvep";
+import { SLOT_COLORS, compassOf, stimulusId } from "../../core/stimulus/ssvep";
 import { useContextState } from "../../hooks/useContextActions";
 import { useSettings } from "../../stores/settingsStore";
 
@@ -66,6 +69,9 @@ const ICONS: Record<string, LucideIcon> = {
   undo: Undo2,
   x: X,
 };
+
+/** Which way to look for each slot, in slot order. */
+const SLOT_ARROW_ICONS: LucideIcon[] = [ArrowUp, ArrowLeft, ArrowDown, ArrowRight];
 
 /** Room modules leave free for the row and the markers, per edge. */
 const RESERVED = { "--action-dock": "9.4rem", "--action-side": "2.8rem" };
@@ -156,6 +162,7 @@ export function ContextActionBar() {
                 {slots.map((slot) => {
                   const action = slot.action;
                   const Icon = action?.icon ? ICONS[action.icon] : undefined;
+                  const SlotArrow = SLOT_ARROW_ICONS[slot.position - 1];
                   const running = action !== null && action.id === runningActionId;
                   return (
                     <Focusable
@@ -169,7 +176,7 @@ export function ContextActionBar() {
                     >
                       <span data-empty={!action || undefined} data-danger={action?.danger || undefined} className="contents">
                         <span className="context-slot-key" title={`Key ${slot.position}`}>
-                          {SLOT_ARROWS[slot.position - 1]}
+                          <SlotArrow />
                         </span>
                         {action && (
                           <span key={`${context.id}:${action.id}`} className="context-slot-label">

@@ -189,7 +189,7 @@ export function PreviewPane({ interactive = true }: { interactive?: boolean }) {
     return (
       <div className="grid h-full place-items-center px-8 text-center">
         <div>
-          <div className="font-display text-[2rem] font-light leading-tight">Nothing to show yet</div>
+          <div className="font-display text-[2rem] font-semibold leading-tight">Nothing to show yet</div>
           <p className="mt-4 text-[1.15rem] text-muted">Ask for a page and it will appear here.</p>
         </div>
       </div>

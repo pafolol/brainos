@@ -10,6 +10,7 @@ import { useSettings } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
 import { useTelemetry } from "../../stores/telemetryStore";
 import { Logo } from "./Logo";
+import { SelectionButton } from "./SelectionButton";
 
 /** A signal counts as live if it was seen this recently. */
 const LIVE_WINDOW_MS = 2000;
@@ -79,8 +80,8 @@ export function SystemBar() {
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-40 flex h-[3.5rem] items-center justify-between px-[2rem]">
       <div className="flex items-center gap-3">
-        <Logo className="size-[1.7rem] text-focus transition-colors duration-500" />
-        <span className="font-display text-[0.98rem] font-medium tracking-tight">BrainOS</span>
+        <Logo className="size-[1.7rem] text-text" />
+        <span className="font-display text-[1rem] font-semibold">BrainOS</span>
         <AnimatePresence mode="wait">
           {activeModule && (
             <motion.span
@@ -96,6 +97,8 @@ export function SystemBar() {
             </motion.span>
           )}
         </AnimatePresence>
+        {/* In the bar, so it never sits on top of what a module shows. */}
+        <SelectionButton />
       </div>
 
       <div className="flex items-center gap-[1.6rem]">
@@ -125,7 +128,7 @@ export function SystemBar() {
           </span>
           <span className="max-w-[10rem] truncate">{user}</span>
         </span>
-        <time className="w-[4.2rem] text-right font-display text-[0.98rem] font-medium tabular-nums">
+        <time className="w-[4.2rem] text-right text-[0.98rem] font-semibold tabular-nums">
           {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
         </time>
       </div>

@@ -96,13 +96,13 @@ function Appearance() {
     <>
       <ChoiceRow<ThemeName>
         id="settings.theme"
-        label="Theme"
-        description="Colour of focus and ambient light"
+        label="Accent colour"
+        description="Colour of the current choice, the caret and progress"
         value={theme}
         options={[
-          { value: "ion", label: "Ion" },
-          { value: "aurora", label: "Aurora" },
-          { value: "ember", label: "Ember" },
+          { value: "ion", label: "Blue" },
+          { value: "aurora", label: "Teal" },
+          { value: "ember", label: "Orange" },
         ]}
         onChange={(value) => set({ theme: value })}
       />
@@ -744,7 +744,7 @@ export default function SettingsApp() {
         ))}
       </nav>
       <section className="panel scroll-y min-h-0 p-6">
-        <h1 className="mb-4 px-4 font-display text-[1.7rem] font-light">{current?.label}</h1>
+        <h1 className="mb-4 px-4 font-display text-[1.7rem] font-semibold">{current?.label}</h1>
         <div className="flex flex-col gap-1">
           <Panel />
         </div>

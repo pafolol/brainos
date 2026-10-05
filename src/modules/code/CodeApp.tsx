@@ -263,7 +263,7 @@ export default function CodeApp() {
         ) : (
           <div className="grid h-full place-items-center text-center">
             <div>
-              <div className="font-display text-[2.2rem] font-light leading-tight">
+              <div className="font-display text-[2.2rem] font-semibold leading-tight">
                 {island.connecting ? "Getting the assistant ready" : availability?.available ? "Choose a project to begin" : "The assistant isn't running"}
               </div>
               <p className="mx-auto mt-4 max-w-[36rem] text-[1.15rem] leading-relaxed text-muted">

@@ -1,7 +1,6 @@
 import { MotionConfig } from "framer-motion";
 import { Backdrop } from "./components/shell/Backdrop";
 import { ContextActionBar } from "./components/shell/ContextActionBar";
-import { SelectionButton } from "./components/shell/SelectionButton";
 import { DemoConsole } from "./components/shell/DemoConsole";
 import { DevOverlay } from "./components/shell/DevOverlay";
 import { GazeCalibration } from "./components/shell/GazeCalibration";
@@ -25,7 +24,6 @@ export default function App() {
         <HomeScreen />
         <ModuleHost />
         <ContextActionBar />
-        <SelectionButton />
         <SystemBar />
         <Notifications />
         <DemoConsole />

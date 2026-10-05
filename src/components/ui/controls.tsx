@@ -1,4 +1,4 @@
-import { Keyboard } from "lucide-react";
+import { Keyboard, Minus, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Focusable } from "../../core/focus/Focusable";
 import { GazeKey } from "../keyboard/GazeKeyboard";
@@ -81,13 +81,13 @@ export function ToggleRow({ id, label, description, value, onChange, priority }:
 export function Switch({ on }: { on: boolean }) {
   return (
     <span
-      className={`relative h-[1.7rem] w-[3.1rem] flex-none rounded-full border transition-colors duration-200 ${
-        on ? "border-transparent bg-focus" : "border-line-strong bg-panel"
+      className={`relative h-[1.9rem] w-[3.2rem] flex-none rounded-full transition-colors duration-200 ${
+        on ? "bg-[var(--sig-controller)]" : "bg-panel-strong"
       }`}
     >
       <span
-        className={`absolute top-1/2 h-[1.2rem] w-[1.2rem] -translate-y-1/2 rounded-full transition-all duration-200 ${
-          on ? "left-[1.65rem] bg-ink" : "left-[0.2rem] bg-muted"
+        className={`absolute left-[0.15rem] top-1/2 h-[1.6rem] w-[1.6rem] -translate-y-1/2 rounded-full bg-white shadow-[0_0.15rem_0.4rem_rgba(0,0,0,0.3)] transition-transform duration-200 ${
+          on ? "translate-x-[1.3rem]" : ""
         }`}
       />
     </span>
@@ -112,9 +112,9 @@ export function StepperRow({ id, label, description, value, onDecrease, onIncrea
         {description && <span className="block text-[0.92rem] text-muted">{description}</span>}
       </span>
       <span className="flex items-center gap-3">
-        <FocusButton id={`${id}.less`} label="−" onSelect={onDecrease} className="!min-h-[2.8rem] !px-4 text-xl" />
-        <span className="w-[5.5rem] text-center font-mono text-[1.05rem] text-text">{value}</span>
-        <FocusButton id={`${id}.more`} label="+" onSelect={onIncrease} className="!min-h-[2.8rem] !px-4 text-xl" />
+        <FocusButton id={`${id}.less`} icon={<Minus />} label={<span className="sr-only">Less</span>} onSelect={onDecrease} className="!min-h-[2.8rem] !gap-0 !px-4" />
+        <span className="w-[5.5rem] text-center text-[1.05rem] font-semibold tabular-nums text-text">{value}</span>
+        <FocusButton id={`${id}.more`} icon={<Plus />} label={<span className="sr-only">More</span>} onSelect={onIncrease} className="!min-h-[2.8rem] !gap-0 !px-4" />
       </span>
     </div>
   );
@@ -208,7 +208,7 @@ export function TextTarget({
         actions={["text", "submit"]}
         onSelect={() => onSubmit?.()}
         onText={(text) => onChange((current) => (text === "\b" ? current.slice(0, -1) : current + text))}
-        className={`fx-ring flex min-h-[3.6rem] items-center gap-3 rounded-2xl border border-line bg-panel px-5 text-[1.1rem] ${
+        className={`fx-ring flex min-h-[3.6rem] items-center gap-3 rounded-[0.9rem] border border-transparent bg-panel-strong px-5 text-[1.1rem] ${
           mono ? "font-mono" : ""
         } ${className}`}
       >

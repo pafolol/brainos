@@ -10,7 +10,7 @@ export const brainModule = defineModule({
   description: "Watch signals become intent, and intent become commands",
   category: "system",
   order: 60,
-  accent: "#ff7eb6",
+  accent: "#ff375f",
   status: "Simulated signals",
   icon: <LogoIcon svg={logoSvg} />,
   component: lazyModule(() => import("./BrainApp")),

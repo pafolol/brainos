@@ -19,11 +19,11 @@ export function DemoConsole() {
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: "105%", opacity: 0 }}
           transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-          className="scroll-y absolute right-[1rem] top-[4.2rem] z-50 w-[19rem] rounded-[1.4rem] border border-line-strong bg-ink-raised/88 p-4 shadow-[0_2rem_5rem_-1rem_rgba(0,0,0,0.9)] backdrop-blur-xl"
+          className="scroll-y absolute right-[1rem] top-[4.2rem] z-50 w-[19rem] rounded-[1.4rem] border border-line bg-ink-raised p-4 shadow-[var(--shadow-float)]"
           style={{ bottom: "calc(1rem + var(--dev-dock, 0rem))" }}
         >
           <div className="mb-3 flex items-baseline justify-between">
-            <span className="font-display text-[0.95rem] font-medium">Demo console</span>
+            <span className="text-[1rem] font-semibold">Demo console</span>
             <span className="kbd">F2</span>
           </div>
           {groups.map((group) => (

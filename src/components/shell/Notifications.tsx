@@ -34,11 +34,11 @@ export function Notifications() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.96 }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            className="flex items-center gap-4 rounded-[1.2rem] border border-line-strong bg-ink-high/90 px-5 py-3 shadow-[0_1.2rem_3rem_-1rem_rgba(0,0,0,0.9)] backdrop-blur-xl"
+            className="flex items-center gap-4 rounded-[1.4rem] border border-line bg-ink-high px-5 py-3.5 shadow-[var(--shadow-float)]"
           >
             <span
-              className="h-[2.2rem] w-[0.3rem] flex-none rounded-full"
-              style={{ background: TONE_COLOR[item.tone], boxShadow: `0 0 1rem ${TONE_COLOR[item.tone]}` }}
+              className="size-[0.7rem] flex-none rounded-full"
+              style={{ background: TONE_COLOR[item.tone] }}
             />
             <span className="min-w-0">
               <span className="block truncate text-[1.05rem] font-semibold">{item.title}</span>

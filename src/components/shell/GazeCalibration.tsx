@@ -51,7 +51,7 @@ function Dot({ index, collecting }: { index: number; collecting: boolean }) {
           transition={{ duration: collecting ? dot.dwellMs / 1000 : 0.2, ease: "linear" }}
         />
       </MotionConfig>
-      <div className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze shadow-[0_0_1.6rem_var(--sig-gaze)]" />
+      <div className="absolute -left-[0.6rem] -top-[0.6rem] size-[1.2rem] rounded-full bg-gaze" />
     </div>
   );
 }
@@ -107,7 +107,7 @@ function Outcome({ phase, onRedo }: { phase: Exclude<Phase, { dot: number }>; on
   return (
     <div className="absolute inset-0 grid place-items-center">
       <div className="panel w-[40rem] max-w-[90%] p-8">
-        <h1 className="font-display text-[1.7rem] font-light">
+        <h1 className="font-display text-[1.7rem] font-semibold">
           {rating ? "Calibration finished" : "Calibration did not finish"}
         </h1>
         {rating && "result" in phase ? (

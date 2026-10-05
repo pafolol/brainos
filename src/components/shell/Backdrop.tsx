@@ -5,8 +5,8 @@ import { HOME_SCOPE } from "../../core/focus/types";
 import { moduleRegistry } from "../../core/modules/registry";
 
 /**
- * The room the tiles sit in: a dot lattice and one pool of light that drifts
- * to whichever tile has focus and takes on its colour.
+ * The room the tiles sit in: one pool of light that drifts to whichever tile
+ * has focus and takes on its colour.
  */
 export function Backdrop() {
   const field = useRef<HTMLDivElement>(null);
@@ -30,15 +30,7 @@ export function Backdrop() {
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "radial-gradient(120% 80% at 50% 110%, color-mix(in srgb, var(--focus) 10%, transparent), transparent 60%)",
-        }}
-      />
       <div ref={field} className="ambient-field" />
-      <div className="dot-grid absolute inset-0" />
     </div>
   );
 }

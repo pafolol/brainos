@@ -54,7 +54,7 @@ function PulseDot({ pulse, onDone }: { pulse: Pulse; onDone: (id: number) => voi
   }, [pulse.id, pulse.durationMs, onDone]);
 
   return (
-    <circle r="6" fill={pulse.color} style={{ filter: `drop-shadow(0 0 6px ${pulse.color})` }}>
+    <circle r="6" fill={pulse.color}>
       <animateMotion
         ref={motion}
         path={pulse.path}

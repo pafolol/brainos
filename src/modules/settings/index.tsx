@@ -9,7 +9,7 @@ export const settingsModule = defineModule({
   description: "Appearance, input methods, BCI and eye tracking",
   category: "system",
   order: 70,
-  accent: "#9aa3b8",
+  accent: "#8e8e93",
   icon: <LogoIcon svg={gearIcon} />,
   component: lazyModule(() => import("./SettingsApp")),
   artwork: <LogoArt svg={gearIcon} />,

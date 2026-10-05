@@ -74,7 +74,7 @@ export function GazeMap() {
       })}
       <div
         ref={dot}
-        className="pointer-events-none absolute size-[0.9rem] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-gaze opacity-0 shadow-[0_0_0.8rem_var(--sig-gaze)] transition-opacity duration-200"
+        className="pointer-events-none absolute size-[0.9rem] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-gaze opacity-0 transition-opacity duration-200"
       />
     </div>
   );

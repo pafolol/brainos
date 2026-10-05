@@ -19,9 +19,7 @@
     "send": "node scripts/send.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/figtree": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@fontsource-variable/unbounded": "^5.3.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "framer-motion": "^14.0.0",

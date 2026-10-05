@@ -1,60 +1,59 @@
 @import "tailwindcss";
-@import "@fontsource-variable/unbounded";
-@import "@fontsource-variable/figtree";
 @import "@fontsource-variable/jetbrains-mono";
 
 /* ---------------------------------------------------------------------------
-   Tokens
+   Tokens: Apple's dark system palette.
    Each input channel has one colour, used everywhere that channel appears:
-   focus ring, gaze ring, stimulus flicker, Brain module, developer overlay.
+   gaze ring, stimulus flicker, Brain module, developer overlay.
 --------------------------------------------------------------------------- */
 :root {
-  --ink: #06070c;
-  --ink-raised: #0d0f18;
-  --ink-high: #151826;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.16);
-  --panel: rgba(255, 255, 255, 0.04);
-  --panel-strong: rgba(255, 255, 255, 0.075);
-  --text: #eef0f8;
-  --muted: #9097ad;
-  --faint: #5b6178;
+  --ink: #000000;
+  --ink-raised: #1c1c1e;
+  --ink-high: #2c2c2e;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --panel: rgba(118, 118, 128, 0.18);
+  --panel-strong: rgba(118, 118, 128, 0.32);
+  --text: #f5f5f7;
+  --muted: #a1a1a8;
+  --faint: #86868b;
 
-  --focus: #8b9cff;
+  /* What a focused control turns into: a light plate with dark text. */
+  --plate: #f5f5f7;
+  --plate-text: #1d1d1f;
+
+  --focus: #0a84ff;
   --stim: #fff1cf;
   /* A warning about consequences. Not an input channel, so not a --sig colour. */
   --danger: #ff7a5c;
 
-  --sig-ssvep: #ffc46b;
-  --sig-gaze: #5ce6d0;
-  --sig-keyboard: #8b9cff;
-  --sig-mouse: #c4a8ff;
-  --sig-controller: #7bdc96;
-  --sig-websocket: #ff8fa3;
-  --sig-demo: #e8eaf2;
+  --sig-ssvep: #ffd60a;
+  --sig-gaze: #63e6e2;
+  --sig-keyboard: #0a84ff;
+  --sig-mouse: #bf5af2;
+  --sig-controller: #30d158;
+  --sig-websocket: #ff453a;
+  --sig-demo: #ebebf5;
 
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1.2);
+  --shadow-float: 0 1rem 2.4rem -0.8rem rgba(0, 0, 0, 0.7);
+
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Themes are accent colours; the surfaces never change. */
 :root[data-theme="aurora"] {
-  --focus: #5ce6d0;
-  --ink: #050a0b;
-  --ink-raised: #0b1315;
-  --ink-high: #121e21;
+  --focus: #40c8e0;
 }
 
 :root[data-theme="ember"] {
-  --focus: #ff9d7a;
-  --ink: #0a0706;
-  --ink-raised: #15100e;
-  --ink-high: #201815;
+  --focus: #ff9f0a;
 }
 
 @theme inline {
-  --font-display: "Unbounded Variable", "Figtree Variable", system-ui, sans-serif;
-  --font-sans: "Figtree Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Menlo, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono Variable", "Cascadia Code", Menlo, monospace;
 
   --color-ink: var(--ink);
   --color-ink-raised: var(--ink-raised);
@@ -93,7 +92,7 @@ body {
   margin: 0;
   font-family: var(--font-sans);
   font-size: 1rem;
-  line-height: 1.45;
+  line-height: 1.4;
   color: var(--text);
   background: var(--ink);
   -webkit-font-smoothing: antialiased;
@@ -102,28 +101,33 @@ body {
   cursor: default;
 }
 
+::selection {
+  background: color-mix(in srgb, var(--focus) 45%, transparent);
+}
+
 ::-webkit-scrollbar {
   width: 0.4rem;
   height: 0.4rem;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.2);
   border-radius: 1rem;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
+/* Titles: the system face at display size, set tight. */
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.022em;
 }
 
 /* ---------------------------------------------------------------------------
    Focus targets. Five independent states, five independent treatments:
-     focused    ring + lift in the theme colour
+     focused    turns into a light plate and lifts, as on tvOS
      hovered    faint lightening
-     gazed      teal outline, offset from the element
+     gazed      mint outline, offset from the element
      selected   quick press-in
      stimulated warm full-surface flicker (brightness written straight to the DOM)
 --------------------------------------------------------------------------- */
@@ -155,7 +159,7 @@ body {
 }
 
 .fx[data-gazed="true"] {
-  outline-color: color-mix(in srgb, var(--sig-gaze) 75%, transparent);
+  outline-color: color-mix(in srgb, var(--sig-gaze) 80%, transparent);
 }
 
 .fx[data-selected="true"] {
@@ -183,13 +187,21 @@ body {
   background-color: var(--panel-strong);
 }
 
-.fx-ring[data-focused="true"] {
+/* The plate. Everything inside is drawn from the tokens, so they are
+   re-pointed at their on-light values rather than restyling each child. */
+.fx.fx-ring[data-focused="true"] {
+  --text: var(--plate-text);
+  --muted: rgba(60, 60, 67, 0.82);
+  --faint: rgba(60, 60, 67, 0.82);
+  --line: rgba(60, 60, 67, 0.18);
+  --line-strong: rgba(60, 60, 67, 0.32);
+  --panel: rgba(118, 118, 128, 0.14);
+  --panel-strong: rgba(118, 118, 128, 0.24);
+  --sig-websocket: #d70015;
   transform: scale(1.035);
-  border-color: color-mix(in srgb, var(--focus) 80%, white);
-  background-color: color-mix(in srgb, var(--focus) 16%, var(--ink-high));
-  box-shadow:
-    0 0 0 0.12rem var(--focus),
-    0 0.6rem 2.2rem -0.5rem color-mix(in srgb, var(--focus) 75%, transparent);
+  border-color: transparent;
+  background-color: var(--plate);
+  box-shadow: var(--shadow-float);
   color: var(--text);
   z-index: 2;
 }
@@ -203,8 +215,8 @@ body {
 --------------------------------------------------------------------------- */
 .panel {
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 1.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 1.4rem;
 }
 
 .btn {
@@ -213,12 +225,12 @@ body {
   gap: 0.7rem;
   min-height: 3.4rem;
   padding: 0 1.3rem;
-  border-radius: 1rem;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--muted);
+  border-radius: 0.9rem;
+  border: 1px solid transparent;
+  background: var(--panel-strong);
+  color: var(--text);
   font-size: 1.05rem;
-  font-weight: 550;
+  font-weight: 590;
   white-space: nowrap;
 }
 
@@ -228,17 +240,26 @@ body {
   flex: none;
 }
 
+/* The current choice in a group: tinted, as a selected system control is. */
 .btn[data-active="true"] {
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--focus) 55%, transparent);
-  background: color-mix(in srgb, var(--focus) 14%, transparent);
+  color: color-mix(in srgb, var(--focus) 72%, white);
+  background: color-mix(in srgb, var(--focus) 26%, transparent);
+}
+
+/* On the plate the tint has nowhere to sit, so the choice keeps a ring. */
+.btn[data-active="true"][data-focused="true"] {
+  color: var(--plate-text);
+  background: var(--plate);
+  box-shadow:
+    inset 0 0 0 0.18rem var(--focus),
+    var(--shadow-float);
 }
 
 .btn-lg {
   min-height: 4.4rem;
   padding: 0 1.7rem;
   font-size: 1.2rem;
-  border-radius: 1.25rem;
+  border-radius: 1.15rem;
 }
 
 .btn-block {
@@ -252,7 +273,7 @@ body {
   gap: 1rem;
   min-height: 3.6rem;
   padding: 0.5rem 1.1rem;
-  border-radius: 1rem;
+  border-radius: 0.9rem;
   border: 1px solid transparent;
   color: var(--muted);
 }
@@ -269,9 +290,8 @@ body {
   min-width: 1.9rem;
   height: 1.9rem;
   padding: 0 0.5rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
+  border-radius: 0.45rem;
+  background: var(--panel-strong);
   font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--text);
@@ -279,10 +299,11 @@ body {
 
 .caret {
   display: inline-block;
-  width: 0.55em;
+  width: 0.14em;
   height: 1.15em;
   margin-left: 0.1em;
   vertical-align: text-bottom;
+  border-radius: 1px;
   background: var(--focus);
   animation: caret 1s steps(2, start) infinite;
 }
@@ -294,27 +315,28 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
-   Home tiles
+   Home tiles: a shelf of app cards. Each is a deep field of its app's
+   colour; the focused one comes forward and the rest step back.
 --------------------------------------------------------------------------- */
 .tile {
   --accent: var(--focus);
   width: 24rem;
   height: 16.5rem;
-  border-radius: 2.1rem;
+  border-radius: 1.75rem;
   transition:
     outline-color 180ms ease,
-    transform 300ms var(--ease-spring);
+    transform 320ms var(--ease-spring);
   will-change: transform;
 }
 
+/* The shadow the lifted card throws. */
 .tile-glow {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   box-shadow:
-    0 0 0 0.16rem color-mix(in srgb, var(--accent) 85%, white),
-    0 1.6rem 4.5rem -0.6rem color-mix(in srgb, var(--accent) 70%, transparent),
-    0 0 6rem 0.4rem color-mix(in srgb, var(--accent) 28%, transparent);
+    0 2.6rem 4rem -1.4rem rgba(0, 0, 0, 0.9),
+    0 0.6rem 1.2rem -0.4rem rgba(0, 0, 0, 0.6);
   opacity: 0;
   transition: opacity 260ms ease;
 }
@@ -324,30 +346,38 @@ body {
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
-  border: 1px solid var(--line);
-  background:
-    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 62%),
-    linear-gradient(160deg, #141724, #0b0d15 70%);
-  box-shadow: 0 1rem 2.4rem -1.2rem rgba(0, 0, 0, 0.9);
+  background: linear-gradient(
+    150deg,
+    color-mix(in oklab, var(--accent) 80%, #000),
+    color-mix(in oklab, var(--accent) 32%, #000) 85%
+  );
+}
+
+/* Cards that do not have focus step back. */
+.tile-body::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0.24;
+  transition: opacity 260ms ease;
+  pointer-events: none;
 }
 
 .tile-art {
   position: absolute;
   inset: 0;
-  color: var(--accent);
-  opacity: 0.34;
-  transition:
-    opacity 300ms ease,
-    transform 600ms var(--ease-out);
+  color: color-mix(in oklab, var(--accent) 22%, white);
+  transition: transform 600ms var(--ease-out);
 }
 
-/* A brand logo used as artwork: recoloured to the tile's accent. */
+/* A brand logo used as artwork: recoloured to a tint of the tile's accent. */
 .tile-logo {
   position: absolute;
   right: 2rem;
   top: 50%;
-  width: 10.5rem;
-  height: 10.5rem;
+  width: 9.5rem;
+  height: 9.5rem;
   transform: translateY(-58%);
 }
 
@@ -355,7 +385,7 @@ body {
   width: 100%;
   height: 100%;
   fill: currentColor;
-  filter: drop-shadow(0 0 1.6rem color-mix(in srgb, currentColor 55%, transparent));
+  filter: drop-shadow(0 0.7rem 1.1rem rgba(0, 0, 0, 0.35));
 }
 
 .logo-icon {
@@ -366,49 +396,43 @@ body {
   fill: currentColor;
 }
 
-/* Full-colour logos: no tint, and shown at full strength rather than dimmed
-   like the tinted artwork. */
+/* Full-colour logos: no tint. */
 .tile-logo[data-original] svg,
 .logo-icon[data-original] svg {
   fill: #000;
 }
 
-.tile-art:has(.tile-logo[data-original]) {
-  opacity: 0.88;
-}
-
-.tile[data-focused="true"] .tile-art:has(.tile-logo[data-original]) {
-  opacity: 1;
-}
-
+/* The light catching the top edge of the card in front. */
 .tile-sheen {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(90% 80% at 15% 0%, color-mix(in srgb, var(--accent) 42%, transparent), transparent 60%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 38%);
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 42%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
   opacity: 0;
   transition: opacity 300ms ease;
 }
 
-.tile[data-hovered="true"] .tile-sheen {
-  opacity: 0.45;
+.tile[data-hovered="true"] .tile-body::after {
+  opacity: 0.1;
 }
 
 .tile[data-focused="true"] {
-  transform: translateY(-0.5rem) scale(1.07);
+  transform: translateY(-0.4rem) scale(1.08);
   z-index: 3;
 }
 .tile[data-focused="true"] .tile-glow,
 .tile[data-focused="true"] .tile-sheen {
   opacity: 1;
 }
+.tile[data-focused="true"] .tile-body::after {
+  opacity: 0;
+}
 .tile[data-focused="true"] .tile-art {
-  opacity: 0.6;
-  transform: scale(1.06);
+  transform: scale(1.05);
 }
 .tile[data-focused="true"][data-selected="true"] {
-  transform: translateY(-0.2rem) scale(1.02);
+  transform: translateY(-0.15rem) scale(1.03);
   transition-duration: 90ms;
 }
 
@@ -419,7 +443,7 @@ body {
 @property --ambient {
   syntax: "<color>";
   inherits: true;
-  initial-value: #8b9cff;
+  initial-value: #0a84ff;
 }
 
 .ambient-field {
@@ -429,18 +453,11 @@ body {
   width: 90rem;
   height: 90rem;
   border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--ambient) 30%, transparent), transparent 62%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--ambient) 20%, transparent), transparent 64%);
   transition:
     --ambient 700ms ease,
     transform 900ms var(--ease-out);
   will-change: transform;
-}
-
-.dot-grid {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.4px);
-  background-size: 2.2rem 2.2rem;
-  mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, black 20%, transparent 80%);
-  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, black 20%, transparent 80%);
 }
 
 /* ---------------------------------------------------------------------------
@@ -497,9 +514,9 @@ body {
 .context-marker-pad {
   width: 16rem;
   height: 2.6rem;
-  border-radius: 1rem;
+  border-radius: 1.3rem;
   border: 0.14rem solid var(--slot-color);
-  background: color-mix(in srgb, var(--slot-color) 26%, var(--ink-high));
+  background: color-mix(in srgb, var(--slot-color) 30%, var(--ink-raised));
 }
 
 .context-marker[data-compass="W"] .context-marker-pad,
@@ -525,14 +542,15 @@ body {
   width: 14.5rem;
   height: 4.1rem;
   padding: 0 1rem;
-  border-radius: 1.2rem;
-  border: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--ink-high) 90%, transparent);
-  backdrop-filter: blur(14px);
+  border-radius: 1.15rem;
+  border: 1px solid var(--line);
+  /* Thick dark material: the page shows through as colour, never as detail. */
+  background: color-mix(in srgb, var(--ink-high) 78%, transparent);
+  backdrop-filter: blur(30px) saturate(180%);
   color: var(--text);
   font-size: 1.1rem;
-  font-weight: 650;
-  box-shadow: 0 1rem 2.4rem -1.2rem rgba(0, 0, 0, 0.9);
+  font-weight: 590;
+  box-shadow: var(--shadow-float);
 }
 
 .context-slot-key {
@@ -541,12 +559,18 @@ body {
   flex: none;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: 0.55rem;
+  border-radius: 0.5rem;
   background: var(--slot-color, var(--panel-strong));
-  color: var(--ink);
+  color: #000;
   font-size: 1.05rem;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
+}
+
+.context-slot-key svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  stroke-width: 3;
 }
 
 .context-slot:has([data-empty]) .context-slot-key {
@@ -576,9 +600,8 @@ body {
 }
 
 .context-slot:has([data-empty]) {
-  border-style: dashed;
-  border-color: var(--line);
-  background: transparent;
+  border-color: transparent;
+  background: var(--panel);
   box-shadow: none;
   backdrop-filter: none;
 }
@@ -600,13 +623,10 @@ body {
   height: 0.5rem;
   border-radius: 50%;
   background: var(--faint);
-  transition:
-    background-color 300ms ease,
-    box-shadow 300ms ease;
+  transition: background-color 300ms ease;
 }
 .status-dot[data-on="true"] {
   background: var(--dot, var(--sig-controller));
-  box-shadow: 0 0 0.7rem var(--dot, var(--sig-controller));
 }
 
 .scroll-y {
@@ -651,9 +671,7 @@ body {
 
 /* The element contextual actions currently apply to. */
 .preview-hit[data-active="true"] {
-  box-shadow:
-    0 0 0 0.16rem var(--sig-ssvep),
-    0 0 1.4rem color-mix(in srgb, var(--sig-ssvep) 50%, transparent);
+  box-shadow: 0 0 0 0.16rem var(--sig-ssvep);
 }
 
 /* 3D viewport: the same overlay targets, with the object's name shown on focus. */
@@ -668,7 +686,7 @@ body {
   transform: translateX(-50%);
   padding: 0.15rem 0.55rem;
   border-radius: 0.45rem;
-  background: color-mix(in srgb, var(--ink) 82%, transparent);
+  background: rgba(28, 28, 30, 0.92);
   color: var(--text);
   font-size: 0.8rem;
   font-weight: 600;
@@ -697,17 +715,17 @@ body {
   padding: 0.85rem 1.35rem;
   /* Opaque rather than blurred glass: a blur over content that scrolls has
      to be recomputed every frame, and makes the scrolling stutter. */
-  background: rgba(8, 9, 14, 0.94);
+  background: rgba(28, 28, 30, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 1.2rem 3rem -1rem rgba(0, 0, 0, 0.9);
+  box-shadow: 0 1.2rem 3rem -1rem rgba(0, 0, 0, 0.7);
   color: #fff;
 }
 
 .island[data-focused="true"] .island-body {
-  border-color: color-mix(in srgb, var(--focus) 80%, white);
+  border-color: transparent;
   box-shadow:
-    0 0 0 0.12rem var(--focus),
-    0 1.2rem 3rem -1rem rgba(0, 0, 0, 0.9);
+    0 0 0 0.14rem rgba(255, 255, 255, 0.92),
+    0 1.2rem 3rem -1rem rgba(0, 0, 0, 0.7);
 }
 
 .island-icon {
@@ -754,7 +772,7 @@ body {
 .island-progress-fill {
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--focus) 70%, white), #fff);
+  background: var(--focus);
 }
 
 .island-steps {
@@ -789,9 +807,16 @@ body {
 .scene-chip {
   /* Dark enough to read over a white page as well as a dark viewport.
      No blur: these float over content that scrolls. */
-  background: rgba(8, 9, 14, 0.94) !important;
+  background: rgba(28, 28, 30, 0.96) !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
   color: rgba(255, 255, 255, 0.8);
+}
+
+.scene-prompt[data-focused="true"],
+.scene-chip[data-focused="true"] {
+  background: var(--plate) !important;
+  border-color: transparent !important;
+  color: var(--plate-text);
 }
 
 .scene-prompt {
@@ -832,10 +857,10 @@ body {
   width: 4.6rem;
   height: 4.6rem;
   border-radius: 50%;
-  background: rgba(8, 9, 14, 0.94);
+  background: rgba(28, 28, 30, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.75);
-  box-shadow: 0 1rem 2.4rem -1rem rgba(0, 0, 0, 0.9);
+  box-shadow: 0 1rem 2.4rem -1rem rgba(0, 0, 0, 0.7);
   transition:
     outline-color 180ms ease,
     transform 220ms var(--ease-spring),
@@ -861,14 +886,15 @@ body {
 }
 
 .dwell-control[data-focused="true"] {
-  color: #fff;
-  border-color: color-mix(in srgb, var(--focus) 80%, white);
+  color: var(--plate-text);
+  border-color: transparent;
+  background: var(--plate);
 }
 
 .dwell-control[data-engaged] {
   color: #fff;
   transform: scale(1.08);
-  background: color-mix(in srgb, var(--sig-gaze) 22%, rgb(8, 9, 14));
+  background: color-mix(in srgb, var(--sig-gaze) 22%, rgb(28, 28, 30));
 }
 
 /* While the page is moving its element targets are out of place: hide them
@@ -896,10 +922,8 @@ body {
    whatever the eyes are resting on while selecting is on.
 --------------------------------------------------------------------------- */
 .select-start-dock {
-  position: absolute;
-  left: 1.2rem;
-  top: 4rem;
-  z-index: 31;
+  margin-left: 0.9rem;
+  pointer-events: auto;
 }
 
 .select-start {
@@ -908,15 +932,15 @@ body {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  height: 2.9rem;
+  height: 2.5rem;
   padding: 0 1.1rem 0 0.9rem;
-  border-radius: 1.45rem;
+  border-radius: 1.25rem;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--ink-high) 92%, transparent);
+  border: 1px solid var(--line);
+  background: rgba(44, 44, 46, 0.96);
   color: var(--text);
   font-size: 0.98rem;
-  font-weight: 650;
+  font-weight: 590;
   white-space: nowrap;
 }
 
@@ -943,14 +967,15 @@ body {
   outline-color: transparent;
 }
 
-.select-start[data-focused="true"] {
-  border-color: color-mix(in srgb, var(--focus) 80%, white);
+.select-start-dock:not([data-active]) .select-start[data-focused="true"] {
+  border-color: transparent;
+  background: var(--plate);
+  color: var(--plate-text);
 }
 
 .select-start-dock[data-active] .select-start {
   border-color: var(--sig-gaze);
   background: color-mix(in srgb, var(--sig-gaze) 30%, var(--ink-high));
-  box-shadow: 0 0 1.6rem color-mix(in srgb, var(--sig-gaze) 45%, transparent);
 }
 
 .select-start-dock[data-active] .dwell-ring {

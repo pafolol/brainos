@@ -34,7 +34,7 @@ export function GazeIndicator() {
       ref={dot}
       className="pointer-events-none absolute left-0 top-0 z-[60] opacity-0 transition-opacity duration-200"
     >
-      <div className="absolute -left-[1.4rem] -top-[1.4rem] size-[2.8rem] rounded-full border-2 border-gaze/80 shadow-[0_0_1.4rem_var(--sig-gaze)]" />
+      <div className="absolute -left-[1.4rem] -top-[1.4rem] size-[2.8rem] rounded-full border-2 border-gaze/80" />
       <div className="absolute -left-[0.2rem] -top-[0.2rem] size-[0.4rem] rounded-full bg-gaze" />
     </div>
   );
