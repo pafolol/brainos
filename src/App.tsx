@@ -3,6 +3,7 @@ import { Backdrop } from "./components/shell/Backdrop";
 import { ContextActionBar } from "./components/shell/ContextActionBar";
 import { DemoConsole } from "./components/shell/DemoConsole";
 import { DevOverlay } from "./components/shell/DevOverlay";
+import { FlashIsland } from "./components/shell/FlashIsland";
 import { GazeCalibration } from "./components/shell/GazeCalibration";
 import { GazeRecentre } from "./components/shell/GazeRecentre";
 import { SsvepCalibration } from "./components/shell/SsvepCalibration";
@@ -26,6 +27,7 @@ export default function App() {
         <ContextActionBar />
         <SystemBar />
         <Notifications />
+        <FlashIsland />
         <DemoConsole />
         <DevOverlay />
         <GazeCalibration />

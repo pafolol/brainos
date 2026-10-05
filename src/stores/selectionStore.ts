@@ -10,9 +10,11 @@ interface SelectionState {
   active: boolean;
   /** What the eyes are resting on right now, while it counts down. */
   candidate: string | null;
+  /** Something was just selected and its actions are about to flicker. */
+  flashSoon: boolean;
 }
 
-export const useSelection = create<SelectionState>(() => ({ active: false, candidate: null }));
+export const useSelection = create<SelectionState>(() => ({ active: false, candidate: null, flashSoon: false }));
 
 export function startSelection(): void {
   useSelection.setState({ active: true, candidate: null });

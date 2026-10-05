@@ -45,6 +45,13 @@ export function isStimulusId(id: string | null | undefined): boolean {
   return Boolean(id?.startsWith(STIMULUS_PREFIX));
 }
 
+/**
+ * The rest between choosing an option and the flicker for the options it
+ * opened: long enough for the eyes to leave the marker they were on, and for
+ * a decoder not to read the last answer into the new question.
+ */
+export const RESUME_COOLDOWN_MS = 1000;
+
 export interface ArmingInput {
   /** What the actions apply to. */
   entityId: string | null;
@@ -62,10 +69,14 @@ export interface ArmingInput {
  *  3. Then the markers flicker until an action is chosen.
  *
  * Choosing an action, or the selection changing by other means, ends it:
- * every choice starts with a new selection.
+ * every choice starts with a new selection. The exception is a choice that
+ * opens more options for the same selection (More, a confirmation, a menu):
+ * the markers rest for a moment and flicker again, without being announced.
  */
 export class Arming {
   private armed = false;
+  /** Resumed for further options: the wait is a rest, not something to announce. */
+  private quiet = false;
   /** What was selected when the markers were armed. */
   private forEntity: string | null = null;
   private startsAt = 0;
@@ -76,8 +87,15 @@ export class Arming {
    */
   select(entityId: string | null, now: number, readMs = 0): void {
     this.armed = true;
+    this.quiet = false;
     this.forEntity = entityId;
     this.startsAt = now + Math.max(0, readMs);
+  }
+
+  /** The choice just made opened more options for the same selection. */
+  resume(entityId: string | null, now: number, cooldownMs = RESUME_COOLDOWN_MS): void {
+    this.select(entityId, now, cooldownMs);
+    this.quiet = true;
   }
 
   /** Whether the markers should be flickering right now. */
@@ -90,6 +108,11 @@ export class Arming {
   /** True during the pause for reading, before the flicker starts. */
   reading(now: number): boolean {
     return this.armed && now < this.startsAt;
+  }
+
+  /** True while the wait should be announced: after a selection, not before further options. */
+  announcing(now: number): boolean {
+    return this.reading(now) && !this.quiet;
   }
 
   /** An action was chosen, or the screen changed. */

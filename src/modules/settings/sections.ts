@@ -14,7 +14,7 @@ export const SECTION_LIST: { id: SectionId; label: string; keywords: string }[] 
   {
     id: "bci",
     label: "BCI",
-    keywords: "brain ssvep eeg decoder signal calibrate confidence gaze agreement flicker strength actions",
+    keywords: "brain ssvep eeg decoder signal calibrate confidence gaze agreement flicker flashing wait strength actions",
   },
   {
     id: "eye",

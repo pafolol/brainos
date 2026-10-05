@@ -11,6 +11,7 @@ import {
   positionOf,
   slotForFrequency,
   targetForFrequency,
+  RESUME_COOLDOWN_MS,
 } from "../ssvep";
 
 describe("compass layout", () => {
@@ -157,6 +158,23 @@ describe("when the markers flicker", () => {
     expect(arming.update({ entityId: null, now: 2999 })).toBe(false);
     expect(arming.update({ entityId: null, now: 3000 })).toBe(true);
     expect(arming.update({ entityId: null, now: 90_000 })).toBe(true);
+  });
+
+  it("announces the flicker after a selection, and resumes quietly for further options", () => {
+    const arming = new Arming();
+    arming.select(entity, 0, 1500);
+    expect(arming.announcing(100)).toBe(true);
+    expect(arming.announcing(1500)).toBe(false);
+
+    // A choice that opened more options: same selection, a short rest, no announcement.
+    arming.cancel();
+    arming.resume(entity, 5000, RESUME_COOLDOWN_MS);
+    expect(arming.reading(5001)).toBe(true);
+    expect(arming.announcing(5001)).toBe(false);
+    expect(arming.update({ entityId: entity, now: 5000 + RESUME_COOLDOWN_MS - 1 })).toBe(false);
+    expect(arming.update({ entityId: entity, now: 5000 + RESUME_COOLDOWN_MS })).toBe(true);
+    // The selection going away still ends it.
+    expect(arming.update({ entityId: "other", now: 9000 })).toBe(false);
   });
 
   it("needs a new selection after every choice", () => {

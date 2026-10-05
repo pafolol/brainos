@@ -45,7 +45,7 @@ import { SceneController } from "./scene/SceneController";
 import { routeCommand } from "./shell/commandRouter";
 import { sound } from "./sound/SoundManager";
 import { StimulusController } from "./stimulus/StimulusController";
-import { Arming, isStimulusId, stimulusId } from "./stimulus/ssvep";
+import { Arming, RESUME_COOLDOWN_MS, isStimulusId, stimulusId } from "./stimulus/ssvep";
 import { GazeSelection } from "./focus/selection";
 import { cancelSelection, startSelection, useSelection } from "../stores/selectionStore";
 import { receiveCalibration } from "../stores/ssvepCalibrationStore";
@@ -524,6 +524,17 @@ export function startBrainOS(): void {
 
   // The markers flicker only once the eyes have selected something on purpose.
   const arming = new Arming();
+  /** The options on offer, as far as choosing among them goes. */
+  const optionsOf = () => {
+    const { context, page, confirming } = contextEngine.getState();
+    return `${context?.id ?? ""}|${page}|${confirming}`;
+  };
+  /** The options that were on offer when the markers were last armed. */
+  let armedOptions = "";
+  /** A choice just made by SSVEP, until it is known whether it opened more options. */
+  let followUp: { entityId: string | null; options: string; until: number } | null = null;
+  /** How long after a choice new options still count as opened by it. */
+  const FOLLOW_UP_MS = 3000;
   const selection = new GazeSelection({ dwellMs: useSettings.getState().view.dwellMs, timeoutMs: SELECTION_TIMEOUT_MS });
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
   let marked: HTMLElement | null = null;
@@ -559,10 +570,12 @@ export function startBrainOS(): void {
           y: (rect.top + rect.height / 2) / window.innerHeight,
         });
       }
-      // Leave time to read the actions before anything flickers.
+      // The flashing is announced, and waits, before anything flickers.
       const { bci, stimulus: flicker } = useSettings.getState();
-      arming.select(contextEngine.getState().entityId, now, bci.readMs);
-      if (flicker.enabled) document.documentElement.style.setProperty("--read-ms", `${bci.readMs}ms`);
+      arming.select(contextEngine.getState().entityId, now, bci.flashWaitMs);
+      armedOptions = optionsOf();
+      followUp = null;
+      if (flicker.enabled) document.documentElement.style.setProperty("--read-ms", `${bci.flashWaitMs}ms`);
       sound.play("select");
       updateArming();
     } else if (step.expired) {
@@ -583,16 +596,44 @@ export function startBrainOS(): void {
     const now = Date.now();
     stimulus.setArmed(arming.update({ entityId: contextEngine.getState().entityId, now }));
     // Shown on the row as a bar that runs out when the flicker starts.
-    const reading = arming.reading(now) && useSettings.getState().stimulus.enabled;
-    document.documentElement.toggleAttribute("data-reading", reading);
+    const flickers = useSettings.getState().stimulus.enabled;
+    document.documentElement.toggleAttribute("data-reading", arming.reading(now) && flickers);
+    // Said in the island too, but only after a selection: further options just rest.
+    // And only when there is something to choose: nothing flickers for a thing with no actions.
+    const soon = arming.announcing(now) && flickers && contextEngine.getState().slots.some((slot) => slot.action);
+    if (useSelection.getState().flashSoon !== soon) useSelection.setState({ flashSoon: soon });
     clearTimeout(armTimer);
     const starts = arming.startsAfter(now);
     if (starts !== null) armTimer = setTimeout(updateArming, starts - now + 10);
   };
-  contextEngine.subscribe(updateArming);
+  // A choice that opens more options for the same selection (More, a
+  // confirmation, a menu) flickers again after a rest, with nothing to
+  // announce: the user is already choosing.
+  const resumeForFurtherOptions = () => {
+    if (!followUp) return;
+    const state = contextEngine.getState();
+    const now = Date.now();
+    if (now > followUp.until || state.entityId !== followUp.entityId) {
+      followUp = null;
+      return;
+    }
+    // Still running, nothing on offer, or the same options as were chosen from.
+    if (state.runningActionId || !state.context || optionsOf() === followUp.options) return;
+    followUp = null;
+    arming.resume(state.entityId, now, RESUME_COOLDOWN_MS);
+    armedOptions = optionsOf();
+    document.documentElement.style.setProperty("--read-ms", `${RESUME_COOLDOWN_MS}ms`);
+  };
+  contextEngine.subscribe(() => {
+    resumeForFurtherOptions();
+    updateArming();
+  });
   intentEngine.subscribe((record) => {
     if (record.signal.kind !== "ssvep" || !record.decision.accepted) return;
+    followUp = { entityId: contextEngine.getState().entityId, options: armedOptions, until: Date.now() + FOLLOW_UP_MS };
     arming.cancel();
+    // The options may already have changed by the time the choice is reported.
+    resumeForFurtherOptions();
     updateArming();
   });
 

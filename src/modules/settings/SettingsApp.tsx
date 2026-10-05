@@ -282,11 +282,11 @@ function Bci() {
       />
       <StepperRow
         id="settings.bci.read"
-        label="Time to read the actions"
-        description="After you select something, the flicker waits this long so you can read the options first"
-        value={`${(bci.readMs / 1000).toFixed(1)} s`}
-        onDecrease={() => patch("bci", { readMs: clamp(bci.readMs - 500, 0, 10000) })}
-        onIncrease={() => patch("bci", { readMs: clamp(bci.readMs + 500, 0, 10000) })}
+        label="Wait before flashing"
+        description="After you select something, a message says the flashing is starting and the options wait this long before they flicker"
+        value={`${(bci.flashWaitMs / 1000).toFixed(1)} s`}
+        onDecrease={() => patch("bci", { flashWaitMs: clamp(bci.flashWaitMs - 500, 0, 10000) })}
+        onIncrease={() => patch("bci", { flashWaitMs: clamp(bci.flashWaitMs + 500, 0, 10000) })}
       />
       <ToggleRow
         id="settings.stimulus.enabled"

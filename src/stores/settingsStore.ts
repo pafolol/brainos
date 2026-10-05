@@ -22,8 +22,8 @@ export interface Settings {
     threshold: number;
     /** Only accept a detection on a target the user is also looking at. */
     requireGaze: boolean;
-    /** Pause between selecting something and the flicker starting, to read the actions, in ms. */
-    readMs: number;
+    /** Wait between selecting something and its actions starting to flicker, in ms. It is announced. */
+    flashWaitMs: number;
     /** Run the SSVEP decoder that ships with BrainOS, from start-up on. */
     decoder: boolean;
     /** Seconds of signal the decoder judges: longer is surer and slower. */
@@ -127,7 +127,7 @@ export const DEFAULT_SETTINGS: Settings = {
   animations: "full",
   sound: { muted: false, volume: 0.5 },
   inputs: { keyboard: true, mouse: true, controller: true, external: true },
-  bci: { enabled: true, threshold: 0.6, requireGaze: false, readMs: 4000, decoder: false, decoderWindow: 4 },
+  bci: { enabled: true, threshold: 0.6, requireGaze: false, flashWaitMs: 1500, decoder: false, decoderWindow: 4 },
   eyeTracking: {
     enabled: true,
     source: "external",
