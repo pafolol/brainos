@@ -1,7 +1,5 @@
 # Search and Text Entry Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Give BrainOS places to type with the on-screen keyboard: a global search on Home, a filter in Store, Notes, Reminders and Settings, and editing of reminder and list names.
 
 **Architecture:** One accent-insensitive `matches` function does all matching. Modules answer Home's search through an optional `search` on their module definition, so Home stays ignorant of individual apps. Every field is the existing `TextTarget`, which already opens `KeyboardSheet`; no keyboard code changes.
