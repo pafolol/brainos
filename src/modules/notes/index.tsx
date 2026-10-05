@@ -10,8 +10,8 @@ export const notesModule = defineModule({
   category: "create",
   order: 80,
   accent: "#ff9f6b",
-  icon: <LogoIcon svg={logoSvg} />,
+  icon: <LogoIcon svg={logoSvg} original />,
   component: lazyModule(() => import("./NotesApp")),
   permissions: ["fs:read", "fs:write"],
-  artwork: <LogoArt svg={logoSvg} />,
+  artwork: <LogoArt svg={logoSvg} original />,
 });

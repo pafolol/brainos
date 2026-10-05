@@ -10,9 +10,9 @@ export const storeModule = defineModule({
   category: "create",
   order: 50,
   accent: "#6ee7a8",
-  icon: <LogoIcon svg={logoSvg} />,
+  icon: <LogoIcon svg={logoSvg} original />,
   component: lazyModule(() => import("./StoreApp")),
   permissions: ["net:github", "apps:install"],
   commands: ["TEXT"],
-  artwork: <LogoArt svg={logoSvg} />,
+  artwork: <LogoArt svg={logoSvg} original />,
 });
