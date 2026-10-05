@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Ellipsis } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Ellipsis, Search } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { FocusButton, SectionTitle, TextTarget } from "../../components/ui/controls";
 import { FocusScope } from "../../core/focus/Focusable";
 import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
@@ -16,6 +17,7 @@ import { useSettings } from "../../stores/settingsStore";
 import { useShell } from "../../stores/shellStore";
 import { arrange, columnsFor, moveTo } from "./arrange";
 import { ModuleTile } from "./ModuleTile";
+import { appResults, searchModules, type ResultGroup } from "./results";
 import { homeSituation } from "./situation";
 
 /** A tile is 24rem by 16.5rem and the gap between tiles 1.9rem; see `.tile`. */
@@ -70,6 +72,37 @@ export function HomeScreen() {
   const carried = modules.find((m) => m.id === moving);
   /** Every app is shown, not just the shelf. */
   const [all, setAll] = useState(false);
+  /** What is typed into the search; while there is any, results take the shelf's place. */
+  const [query, setQuery] = useState("");
+  const words = query.trim();
+  const [found, setFound] = useState<ResultGroup[]>([]);
+  const searching = words !== "" && !moving;
+
+  // ponytail: asks every module on each keystroke, and Notes reads its files to answer.
+  // Typing by eye is slow enough; debounce here if a physical keyboard makes it stutter.
+  useEffect(() => {
+    if (!words) {
+      setFound([]);
+      return;
+    }
+    let current = true;
+    void searchModules(registered, words).then((groups) => {
+      // An answer to words that have since changed is dropped.
+      if (current) setFound(groups);
+    });
+    return () => {
+      current = false;
+    };
+  }, [words, registered]);
+
+  // Back empties the search before it does anything else.
+  useEffect(() => {
+    if (!words) return;
+    return pushBackHandler(() => {
+      setQuery("");
+      return true;
+    });
+  }, [words]);
 
   /** Puts the carried tile where `target` is; the tiles between shift over. */
   const place = (target: string) => {
@@ -102,7 +135,9 @@ export function HomeScreen() {
     });
   }, [all]);
   useEffect(() => {
-    if (active) setAll(false);
+    if (!active) return;
+    setAll(false);
+    setQuery("");
   }, [active]);
 
   // Focus goes to the first app that was not on the shelf, and back to the
@@ -199,6 +234,11 @@ export function HomeScreen() {
     ROOM_REM.high / span(Math.min(rows, MAX_ROWS), TILE_REM.high),
   );
 
+  const apps = searching ? appResults(registered, words, (id) => void openModule(id)) : [];
+  const groups: ResultGroup[] = searching
+    ? [...(apps.length ? [{ id: "apps", label: "Apps", results: apps }] : []), ...found]
+    : [];
+
   return (
     <FocusScope name={HOME_SCOPE}>
       <motion.main
@@ -209,57 +249,91 @@ export function HomeScreen() {
         transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
         aria-hidden={active}
       >
-        <div className={`flex min-h-0 flex-1 items-center justify-center ${scrolls ? "scroll-y py-[3rem]" : ""}`}>
-          <div
-            className="relative grid gap-[1.9rem]"
-            style={{ gridTemplateColumns: `repeat(${columns}, max-content)`, zoom: scale }}
-          >
-            {tiles.map((module, index) => (
-              <motion.div
-                key={module.id}
-                initial={{ opacity: 0, y: 28, scale: 0.94 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ delay: 0.12 + index * 0.045, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <ModuleTile
-                  module={module}
-                  priority={index === 0 ? 1 : 0}
-                  moving={module.id === moving}
-                  onSelect={
-                    moving
-                      ? // Onto itself puts it back.
-                        () => (module.id === moving ? setMoving(null) : place(module.id))
-                      : module === MORE
-                        ? () => setAll(true)
-                        : undefined
-                  }
-                />
-              </motion.div>
+        {!moving && (
+          <div className="mx-auto mt-[1.2rem] w-[52rem] flex-none">
+            <TextTarget
+              id="home.search"
+              value={query}
+              onChange={setQuery}
+              placeholder="Search apps, notes and reminders"
+              prefix={<Search className="size-5" />}
+            />
+          </div>
+        )}
+
+        {searching ? (
+          <div className="scroll-y mx-auto flex min-h-0 w-[52rem] flex-1 flex-col gap-2 py-[1.4rem]">
+            {groups.length === 0 && <p className="px-2 py-6 text-[1.2rem] text-muted">Nothing here matches “{words}”</p>}
+            {groups.map((group) => (
+              <Fragment key={group.id}>
+                <SectionTitle>{group.label}</SectionTitle>
+                {group.results.map((result) => (
+                  <FocusButton
+                    key={result.id}
+                    id={`home.result.${group.id}.${result.id}`}
+                    label={result.title}
+                    trailing={result.detail}
+                    onSelect={result.open}
+                    block
+                    className="!min-h-[4rem] !justify-start"
+                  />
+                ))}
+              </Fragment>
             ))}
-            {/* The focused app's name, hung from the shelf's left edge. */}
-            <div className="absolute left-0 top-full mt-[1.8rem] h-[3rem]">
-              <AnimatePresence mode="popLayout" initial={false}>
-                {focused && (
-                  <motion.div
-                    key={focused.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.22, ease: "easeOut" }}
-                    className="absolute left-0 top-0"
-                  >
-                    <div className="font-display text-[2.8rem] font-bold leading-none">{focused.name}</div>
-                    {carried && (
-                      <div className="mt-3 whitespace-nowrap text-[1.1rem] text-muted">
-                        Moving {carried.name}. Choose the app whose place it should take.
-                      </div>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+          </div>
+        ) : (
+          <div className={`flex min-h-0 flex-1 items-center justify-center ${scrolls ? "scroll-y py-[3rem]" : ""}`}>
+            <div
+              className="relative grid gap-[1.9rem]"
+              style={{ gridTemplateColumns: `repeat(${columns}, max-content)`, zoom: scale }}
+            >
+              {tiles.map((module, index) => (
+                <motion.div
+                  key={module.id}
+                  initial={{ opacity: 0, y: 28, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ delay: 0.12 + index * 0.045, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <ModuleTile
+                    module={module}
+                    priority={index === 0 ? 1 : 0}
+                    moving={module.id === moving}
+                    onSelect={
+                      moving
+                        ? // Onto itself puts it back.
+                          () => (module.id === moving ? setMoving(null) : place(module.id))
+                        : module === MORE
+                          ? () => setAll(true)
+                          : undefined
+                    }
+                  />
+                </motion.div>
+              ))}
+              {/* The focused app's name, hung from the shelf's left edge. */}
+              <div className="absolute left-0 top-full mt-[1.8rem] h-[3rem]">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {focused && (
+                    <motion.div
+                      key={focused.id}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={{ duration: 0.22, ease: "easeOut" }}
+                      className="absolute left-0 top-0"
+                    >
+                      <div className="font-display text-[2.8rem] font-bold leading-none">{focused.name}</div>
+                      {carried && (
+                        <div className="mt-3 whitespace-nowrap text-[1.1rem] text-muted">
+                          Moving {carried.name}. Choose the app whose place it should take.
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Room for the action row. */}
         <div className="h-[8.5rem] flex-none" />
