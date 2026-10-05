@@ -115,6 +115,36 @@ const tauriSystem: SystemBridge = {
   appsList: () => native<StoredApp[]>("apps_list", undefined, []),
   appsRead: (id) => native<string | null>("apps_read", { id }, null),
   appsRemove: (id) => succeeded("apps_remove", { id }),
+  browserShow: (url, bounds, navigate) => succeeded("browser_show", { url, bounds, navigate }),
+  browserPlace: async (bounds) => {
+    await succeeded("browser_place", { bounds });
+  },
+  browserHide: async () => {
+    await succeeded("browser_hide", {});
+  },
+  browserRun: async (action) => {
+    await succeeded("browser_run", { action });
+  },
+  browserYoutube: (query) => native<string | null>("browser_youtube", { query }, null),
+  browserLinks: () => native<string>("browser_links", undefined, "[]"),
+  browserLink: async (indexes, action, href, mark) => {
+    await succeeded("browser_link", { indexes, action, href: href ?? "", mark: mark ?? null });
+  },
+  onBrowserPage: (handler) => {
+    // `listen` resolves later; an unsubscribe that comes first must still win.
+    let off: (() => void) | undefined;
+    let cancelled = false;
+    void listen<{ url: string; loading: boolean }>("brainos://browser-page", (event) => handler(event.payload)).then(
+      (unlisten) => {
+        if (cancelled) unlisten();
+        else off = unlisten;
+      },
+    );
+    return () => {
+      cancelled = true;
+      off?.();
+    };
+  },
   suggestKeySet: (key) =>
     invoke("suggest_key_set", { key }).then(
       () => null,
@@ -252,6 +282,14 @@ const webSystem: SystemBridge = {
     return true;
   },
   // The camera and the models live in the desktop shell only.
+  browserShow: async () => false,
+  browserPlace: async () => undefined,
+  browserHide: async () => undefined,
+  browserRun: async () => undefined,
+  browserYoutube: async () => null,
+  browserLinks: async () => "[]",
+  browserLink: async () => undefined,
+  onBrowserPage: () => () => undefined,
   suggestKeySet: async () => "Suggestions need the desktop app",
   suggestKeyClear: async () => undefined,
   suggestKeyPresent: async () => false,

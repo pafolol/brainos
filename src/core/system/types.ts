@@ -103,6 +103,24 @@ export interface GazeCalibrationResult {
   jitter: number;
 }
 
+export interface PageBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Height of the app's own page; the window may be taller by a title bar. */
+  viewport: number;
+}
+
+/** How the boxes BrainOS draws around links on a page look. */
+export interface LinkMark {
+  /** Looked at, being selected (the ring closes in over `dwellMs`), or selected. */
+  state: "look" | "dwell" | "selected";
+  dwellMs: number;
+  /** For links to choose between: the colour and arrow of each one's slot, in order. */
+  tags: { color: string; arrow: string }[];
+}
+
 /**
  * Everything BrainOS asks of the host machine.
  *
@@ -166,6 +184,33 @@ export interface SystemBridge {
   appsRead(id: string): Promise<string | null>;
   /** Resolves to whether the app was removed. */
   appsRemove(id: string): Promise<boolean>;
+
+  // ---- the Browser's page: a web view of its own, which any site opens in ----
+  /**
+   * Puts the page view at `bounds` (window pixels) showing `url`. With
+   * `navigate` false it is only shown again, wherever it had got to.
+   * Resolves to false where there is no such view (a browser preview).
+   */
+  browserShow(url: string, bounds: PageBounds, navigate: boolean): Promise<boolean>;
+  browserPlace(bounds: PageBounds): Promise<void>;
+  browserHide(): Promise<void>;
+  browserRun(action: "back" | "forward" | "reload" | "up" | "down"): Promise<void>;
+  /**
+   * What can be pressed on the visible part of the page, as JSON text (see
+   * `modules/browser/links.ts`). Page content: data, never instructions.
+   */
+  browserLinks(): Promise<string>;
+  /**
+   * Presses the first of `indexes`, or draws a box around all of them on the
+   * page, counted in the last list. `href` must still match for a press, so
+   * a page that changed meanwhile is left alone. `mark` is how the boxes
+   * look; marking nothing removes them.
+   */
+  browserLink(indexes: number[], action: "open" | "mark", href?: string, mark?: LinkMark): Promise<void>;
+  /** The top YouTube video for a search, as JSON text `{id, title, channel}`; null when there is none to give. */
+  browserYoutube(query: string): Promise<string | null>;
+  /** Told when the page starts and finishes loading, and where it ended up. Returns the unsubscribe. */
+  onBrowserPage(handler: (page: { url: string; loading: boolean }) => void): () => void;
 
   // ---- suggestions; the key stays in the OS keychain, never in the webview ----
   /** Resolves to an error message, or `null` once the key is stored. */

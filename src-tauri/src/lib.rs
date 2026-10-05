@@ -5,6 +5,7 @@
 //! behind `platform`.
 
 mod apps;
+mod browser;
 mod decoder;
 mod gaze;
 mod platform;
@@ -96,6 +97,13 @@ pub fn run() {
             decoder::decoder_start,
             decoder::decoder_stop,
             decoder::decoder_status,
+            browser::browser_show,
+            browser::browser_place,
+            browser::browser_hide,
+            browser::browser_run,
+            browser::browser_links,
+            browser::browser_link,
+            browser::browser_youtube,
             suggest::suggest_key_set,
             suggest::suggest_key_clear,
             suggest::suggest_key_present,

@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main BrainOS window",
-  "windows": ["main"],
+  "description": "Capability for the main BrainOS webview only, not the browser's child webview",
+  "webviews": ["main"],
   "permissions": [
     "core:default",
     "opener:default"

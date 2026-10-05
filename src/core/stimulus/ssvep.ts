@@ -31,6 +31,9 @@ export const FREQUENCY_TOLERANCE = 0.5;
 /** Colour of each slot, shared by its entry in the row and its marker. */
 export const SLOT_COLORS: readonly string[] = ["#0a84ff", "#ffd60a", "#30d158", "#ff375f"];
 
+/** Which way to look for each slot. */
+export const SLOT_ARROWS: readonly string[] = ["↑", "←", "↓", "→"];
+
 const STIMULUS_PREFIX = "context-stimulus-";
 
 /** Focus-target id of the marker that flickers for a slot (1-based position). */
