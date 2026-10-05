@@ -15,7 +15,7 @@ function testStorage(): StateStorage {
 describe("reminders store", () => {
   it("starts with separate default lists and no invented tasks", () => {
     const store = createRemindersStore(testStorage());
-    expect(store.getState().lists.map((list) => list.name)).toEqual(["Compras", "Tareas", "General"]);
+    expect(store.getState().lists.map((list) => list.name)).toEqual(["Escuela", "Tareas", "General"]);
     expect(store.getState().tasks).toEqual([]);
   });
 
@@ -55,7 +55,7 @@ describe("reminders store", () => {
   it("adds and selects a new list but rejects empty or duplicate names", () => {
     const store = createRemindersStore(testStorage());
     expect(store.getState().addList("  ")).toBeNull();
-    expect(store.getState().addList(" compras ")).toBeNull();
+    expect(store.getState().addList(" escuela ")).toBeNull();
     const id = store.getState().addList("Viajes");
     expect(id).toBeTruthy();
     expect(store.getState().lists[store.getState().lists.length - 1]).toEqual({ id, name: "Viajes" });
@@ -77,9 +77,10 @@ describe("reminders store", () => {
     const storage = testStorage();
     storage.setItem("brainos.reminders", JSON.stringify({
       state: {
-        lists: [DEFAULT_LISTS[0], { id: "list-mercado", name: "Mercado" }, { id: "list-ropa", name: "Ropa" }, { id: "list-trabajo", name: "Trabajo" }, { id: "custom", name: "Viajes" }],
+        lists: [DEFAULT_LISTS[0], { id: "list-compras", name: "Compras" }, { id: "list-mercado", name: "Mercado" }, { id: "list-ropa", name: "Ropa" }, { id: "list-trabajo", name: "Trabajo" }, { id: "custom", name: "Viajes" }],
         tasks: [
           { id: "old-market", title: "Huevos", date: "2026-10-04", time: "09:30", listId: "list-mercado", category: "Compras", completed: false },
+          { id: "old-shopping", title: "Leche", date: "2026-10-04", time: "09:45", listId: "list-compras", category: "Compras", completed: false },
           { id: "old-clothes", title: "Lavar", date: "2026-10-04", time: "10:00", listId: "list-ropa", category: "Ropa", completed: false },
         ],
         selectedDate: "2026-10-04",
@@ -91,14 +92,15 @@ describe("reminders store", () => {
 
     const store = createRemindersStore(storage);
     expect(store.getState().lists.map((list) => list.id)).toContain("custom");
-    expect(store.getState().lists.map((list) => list.name).slice(0, 3)).toEqual(["Compras", "Tareas", "General"]);
-    expect(store.getState().lists.some((list) => ["list-mercado", "list-ropa"].includes(list.id))).toBe(false);
+    expect(store.getState().lists.map((list) => list.name).slice(0, 3)).toEqual(["Escuela", "Tareas", "General"]);
+    expect(store.getState().lists.some((list) => ["list-compras", "list-mercado", "list-ropa"].includes(list.id))).toBe(false);
     expect(store.getState().tasks).toMatchObject([
-      { id: "old-market", listId: "list-compras", category: "Compras" },
+      { id: "old-market", listId: "list-escuela", category: "Compras" },
+      { id: "old-shopping", listId: "list-escuela", category: "Compras" },
       { id: "old-clothes", listId: "list-general", category: "Otro" },
     ]);
     expect(store.getState().tasks[0]).not.toHaveProperty("time");
-    expect(store.getState().selectedListId).toBe("list-compras");
+    expect(store.getState().selectedListId).toBe("list-escuela");
   });
 
   it("deletes only the selected task and retains other list items", () => {

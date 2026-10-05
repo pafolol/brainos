@@ -18,7 +18,7 @@ export interface ReminderTask {
 
 export type IdeasByList = Record<string, string[]>;
 
-export const DEFAULT_LISTS: ReminderList[] = ["Compras", "Tareas", "General"].map(
+export const DEFAULT_LISTS: ReminderList[] = ["Escuela", "Tareas", "General"].map(
   (name) => ({ id: `list-${name.toLocaleLowerCase("es")}`, name }),
 );
 

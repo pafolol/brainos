@@ -29,7 +29,8 @@ interface ReminderState {
 type PersistedReminderState = Pick<ReminderState, "lists" | "tasks" | "selectedDate" | "selectedListId" | "selectedTaskId">;
 
 const RETIRED_DEFAULT_LISTS: Record<string, string> = {
-  "list-mercado": "list-compras",
+  "list-mercado": "list-escuela",
+  "list-compras": "list-escuela",
   "list-ropa": "list-general",
   "list-trabajo": "list-tareas",
   "list-personal": "list-general",
