@@ -620,6 +620,18 @@ absorbs it. The eye corners are the mesh's steadiest landmarks, so the crop
 does not jitter: on the same photo, readings started from eight different
 crops agree to 0.0002 eye widths.
 
+**Speed.** Per frame the mesh runs on three crops nudged a little apart
+(their average is steadier than any one), then the eye network and the face
+network. The three mesh crops go through as one batch, which gives exactly
+what three runs give at well under half the cost. Each network is timed at
+load on the accelerator and on the CPU and kept on the faster: small
+networks often run slower on a laptop GPU, which spends most of a run moving
+data there and back. On a laptop measured while writing this, the models
+went from about 60 ms a frame (all on DirectML, mesh run three times) to
+about 20 ms (all on the CPU, mesh batched), which lets the loop keep up with
+a 30 fps camera. `BRAINOS_GAZE_TIMING=1` prints where a frame's time goes;
+`cargo test --release -- --ignored model_timings` times each network.
+
 **Steadiness.** The fixation filter is sized from the shake measured at
 calibration: a One Euro filter whose resting cutoff goes down to 0.15 Hz for
 a shaky point, and a jump to a new fixation only when the median of the last

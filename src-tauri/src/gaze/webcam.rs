@@ -7,7 +7,8 @@
 //! Once a face is found, the next frame's crop is placed from this frame's
 //! eyes, so the detector only runs to (re)acquire. That is what keeps the
 //! loop at camera rate on a CPU. Where the platform has an accelerator
-//! (DirectML, Core ML) the models run on it instead. Everything here runs on
+//! (DirectML, Core ML) each network is timed on it and on the CPU at load,
+//! and runs on whichever is faster on this machine. Everything here runs on
 //! the gaze worker thread.
 
 use std::path::{Path, PathBuf};
@@ -190,19 +191,68 @@ fn load_accelerated(path: &Path) -> Option<(Session, &'static str)> {
     None
 }
 
+/// Inputs of the right shape for one of the networks, as it is run each
+/// frame. What is in them does not change how long a run takes.
+fn probe_inputs(file: &str) -> Vec<(String, Tensor<f32>)> {
+    let tensor = |shape: &[usize]| Tensor::from_array((shape.to_vec(), vec![0.5f32; shape.iter().product()])).expect("a probe tensor");
+    match file {
+        DETECTOR_FILE => vec![("image".into(), tensor(&[1, 3, DETECTOR_SIZE, DETECTOR_SIZE]))],
+        LANDMARKS_FILE => vec![("input_12".into(), tensor(&[NUDGES.len(), LANDMARKS_SIZE, LANDMARKS_SIZE, 3]))],
+        GAZE_FILE => vec![
+            ("left_eye_image".into(), tensor(&[1, 3, GAZE_EYE_SIZE, GAZE_EYE_SIZE])),
+            ("right_eye_image".into(), tensor(&[1, 3, GAZE_EYE_SIZE, GAZE_EYE_SIZE])),
+            ("head_pose_angles_yaw_pitch_roll".into(), tensor(&[1, 3])),
+        ],
+        _ => vec![("input".into(), tensor(&[1, 3, FACE_GAZE_SIZE, FACE_GAZE_SIZE]))],
+    }
+}
+
+/// Milliseconds one run of `session` takes, after warming up; `None` if it
+/// cannot run the probe.
+fn time_runs(session: &mut Session, file: &str) -> Option<f64> {
+    for _ in 0..3 {
+        session.run(probe_inputs(file)).ok()?;
+    }
+    let started = Instant::now();
+    for _ in 0..8 {
+        session.run(probe_inputs(file)).ok()?;
+    }
+    Some(started.elapsed().as_secs_f64() * 1000.0 / 8.0)
+}
+
+/// Loads a network where it runs fastest on this machine.
+///
+/// An accelerator is not always faster: on a laptop measured while writing
+/// this, DirectML ran the face mesh in 11 ms and the CPU in 6, because small
+/// networks spend most of a GPU run on getting data there and back. So each
+/// network is timed on both, a few runs at load, and keeps the faster one.
 fn load(path: &Path) -> Result<Session, String> {
     if !path.exists() {
         return Err(format!("Gaze model {} is missing; run `npm run models`", path.display()));
     }
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    if let Some((session, accelerator)) = load_accelerated(path) {
-        println!("gaze: {name} on {accelerator}");
-        return Ok(session);
-    }
-    println!("gaze: {name} on the CPU");
-    Session::builder()
+    let mut cpu = Session::builder()
         .and_then(|mut builder| builder.commit_from_file(path))
-        .map_err(|e| format!("Could not load {}: {e}", path.display()))
+        .map_err(|e| format!("Could not load {}: {e}", path.display()))?;
+    let Some((mut accelerated, accelerator)) = load_accelerated(path) else {
+        println!("gaze: {name} on the CPU");
+        return Ok(cpu);
+    };
+    let cpu_ms = time_runs(&mut cpu, &name);
+    let accelerated_ms = time_runs(&mut accelerated, &name);
+    let shown = |ms: Option<f64>| ms.map_or("failed".to_string(), |ms| format!("{ms:.1} ms"));
+    let faster = match (cpu_ms, accelerated_ms) {
+        (Some(cpu), Some(accelerated)) => accelerated < cpu,
+        (None, Some(_)) => true,
+        _ => false,
+    };
+    println!(
+        "gaze: {name} on {} (CPU {}, {accelerator} {})",
+        if faster { accelerator } else { "the CPU" },
+        shown(cpu_ms),
+        shown(accelerated_ms)
+    );
+    Ok(if faster { accelerated } else { cpu })
 }
 
 impl Models {
@@ -259,42 +309,48 @@ impl Models {
 
     /// Runs the mesh on `roi`; returns landmarks in frame pixels and the
     /// model's own "this is a face" score.
+    ///
+    /// The nudged crops go through the network together, as one batch: one
+    /// call costs far less than one call per crop (11 ms against 26 on a
+    /// laptop CPU), and the answer is the same.
     fn mesh(&mut self, frame: &Frame, roi: Roi) -> Result<(Vec<Landmark>, f32), String> {
-        let mut average: Vec<Landmark> = Vec::new();
-        let mut presence = 0.0;
-        for (index, nudge) in NUDGES.iter().enumerate() {
-            let nudged = Roi { cx: roi.cx + nudge[0] * roi.size, cy: roi.cy + nudge[1] * roi.size, size: roi.size };
-            let (landmarks, score) = self.mesh_once(frame, nudged)?;
-            if index == 0 {
-                // No face in the plain crop: the others would only cost time.
-                if score < MIN_PRESENCE {
-                    return Ok((landmarks, score));
-                }
-                (average, presence) = (landmarks, score);
-            } else {
-                for (sum, point) in average.iter_mut().zip(&landmarks) {
-                    *sum = [sum[0] + point[0], sum[1] + point[1], sum[2] + point[2]];
-                }
-            }
-        }
-        let n = NUDGES.len() as f32;
-        average.iter_mut().for_each(|p| *p = [p[0] / n, p[1] / n, p[2] / n]);
-        Ok((average, presence))
-    }
-
-    fn mesh_once(&mut self, frame: &Frame, roi: Roi) -> Result<(Vec<Landmark>, f32), String> {
-        let input = Tensor::from_array(([1, LANDMARKS_SIZE, LANDMARKS_SIZE, 3], crop(frame, roi, LANDMARKS_SIZE, false)))
-            .map_err(|e| e.to_string())?;
+        let crops: Vec<Roi> =
+            NUDGES.iter().map(|nudge| Roi { cx: roi.cx + nudge[0] * roi.size, cy: roi.cy + nudge[1] * roi.size, size: roi.size }).collect();
+        let pixels: Vec<f32> = crops.iter().flat_map(|&crop_roi| crop(frame, crop_roi, LANDMARKS_SIZE, false)).collect();
+        let input = Tensor::from_array(([crops.len(), LANDMARKS_SIZE, LANDMARKS_SIZE, 3], pixels)).map_err(|e| e.to_string())?;
         let outputs = self.landmarks.run(ort::inputs!["input_12" => input]).map_err(|e| e.to_string())?;
         let (_, points) = outputs["Identity"].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
         let (_, presence) = outputs["Identity_1"].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
-        if points.len() < LANDMARK_COUNT * 3 {
+        let per_crop = points.len() / crops.len();
+        if per_crop < LANDMARK_COUNT * 3 || presence.len() < crops.len() {
             return Err("The landmark model returned an unexpected shape".into());
         }
-        let scale = roi.size / LANDMARKS_SIZE as f32;
-        let (left, top) = (roi.cx - roi.size / 2.0, roi.cy - roi.size / 2.0);
-        let landmarks = points.as_chunks::<3>().0.iter().map(|p| [left + p[0] * scale, top + p[1] * scale, p[2] * scale]).collect();
-        Ok((landmarks, sigmoid(presence.first().copied().unwrap_or(f32::MIN))))
+        // Each crop's points, in frame pixels.
+        let landmarks_of = |index: usize| -> Vec<Landmark> {
+            let crop_roi = crops[index];
+            let scale = crop_roi.size / LANDMARKS_SIZE as f32;
+            let (left, top) = (crop_roi.cx - crop_roi.size / 2.0, crop_roi.cy - crop_roi.size / 2.0);
+            points[index * per_crop..index * per_crop + LANDMARK_COUNT * 3]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|p| [left + p[0] * scale, top + p[1] * scale, p[2] * scale])
+                .collect()
+        };
+        // The plain crop decides whether there is a face at all.
+        let score = sigmoid(presence[0]);
+        let mut average = landmarks_of(0);
+        if score < MIN_PRESENCE {
+            return Ok((average, score));
+        }
+        for index in 1..crops.len() {
+            for (sum, point) in average.iter_mut().zip(landmarks_of(index)) {
+                *sum = [sum[0] + point[0], sum[1] + point[1], sum[2] + point[2]];
+            }
+        }
+        let n = crops.len() as f32;
+        average.iter_mut().for_each(|p| *p = [p[0] / n, p[1] / n, p[2] / n]);
+        Ok((average, score))
     }
 
     /// Intel's gaze-estimation-adas-0002: both eye images in, a gaze vector
@@ -615,6 +671,69 @@ mod tests {
         // few percent of that.
         assert!(spread[0] < 0.006 && spread[2] < 0.006, "sideways readings move with the crop: {spread:?}");
         assert!(spread[1] < 0.003 && spread[3] < 0.003, "vertical readings move with the crop: {spread:?}");
+    }
+
+    /// Where a frame's model time goes: each network timed on its own, on the
+    /// accelerator and on the CPU, as it is run each frame (the mesh on all
+    /// its nudged crops at once). Needs only the models:
+    ///
+    ///   BRAINOS_GAZE_MODELS=resources/models cargo test --release -- --ignored model_timings --nocapture
+    #[test]
+    #[ignore = "needs the ONNX models"]
+    fn model_timings() {
+        let dir = PathBuf::from(std::env::var_os(MODELS_ENV).expect(MODELS_ENV));
+        let cpu = |path: &Path| Session::builder().unwrap().commit_from_file(path).unwrap();
+        for file in [DETECTOR_FILE, LANDMARKS_FILE, GAZE_FILE, FACE_GAZE_FILE] {
+            let path = dir.join(file);
+            let cpu_ms = time_runs(&mut cpu(&path), file);
+            let accelerated_ms = load_accelerated(&path).and_then(|(mut session, _)| time_runs(&mut session, file));
+            println!("{file}: cpu {cpu_ms:.1?} ms, accelerator {accelerated_ms:.1?} ms");
+        }
+        // The pixel work around the networks, on a 720p frame.
+        let rgb = vec![128u8; 1280 * 720 * 3];
+        let frame = Frame { rgb: &rgb, width: 1280, height: 720 };
+        let roi = Roi { cx: 640.0, cy: 360.0, size: 400.0 };
+        let started = Instant::now();
+        for _ in 0..30 {
+            std::hint::black_box(crop(&frame, roi, LANDMARKS_SIZE, false));
+        }
+        let mesh_crop = started.elapsed().as_secs_f64() * 1000.0 / 30.0;
+        let started = Instant::now();
+        for _ in 0..30 {
+            std::hint::black_box(crop(&frame, roi, FACE_GAZE_SIZE, true));
+        }
+        println!("crops: mesh {mesh_crop:.2} ms, face {:.2} ms", started.elapsed().as_secs_f64() * 1000.0 / 30.0);
+    }
+
+    /// Running the nudged crops as one batch must give each crop exactly what
+    /// running it alone gives. Any image will do: this is about the batch.
+    #[test]
+    #[ignore = "needs the ONNX models"]
+    fn batched_mesh_matches_one_crop_at_a_time() {
+        let dir = PathBuf::from(std::env::var_os(MODELS_ENV).expect(MODELS_ENV));
+        let mut session = Session::builder().unwrap().commit_from_file(dir.join(LANDMARKS_FILE)).unwrap();
+        // A frame with structure in it, so different crops see different pixels.
+        let (width, height) = (1280usize, 720usize);
+        let rgb: Vec<u8> = (0..width * height * 3).map(|i| ((i * 7919) % 251) as u8).collect();
+        let frame = Frame { rgb: &rgb, width, height };
+        let roi = Roi { cx: 640.0, cy: 360.0, size: 400.0 };
+        let crops: Vec<Vec<f32>> = NUDGES
+            .iter()
+            .map(|n| crop(&frame, Roi { cx: roi.cx + n[0] * roi.size, cy: roi.cy + n[1] * roi.size, size: roi.size }, LANDMARKS_SIZE, false))
+            .collect();
+        let run = |session: &mut Session, pixels: Vec<f32>, n: usize| {
+            let input = Tensor::from_array(([n, LANDMARKS_SIZE, LANDMARKS_SIZE, 3], pixels)).unwrap();
+            let outputs = session.run(ort::inputs!["input_12" => input]).unwrap();
+            outputs["Identity"].try_extract_tensor::<f32>().unwrap().1.to_vec()
+        };
+        let together = run(&mut session, crops.concat(), crops.len());
+        let per_crop = together.len() / crops.len();
+        for (index, pixels) in crops.into_iter().enumerate() {
+            let alone = run(&mut session, pixels, 1);
+            let largest = alone.iter().zip(&together[index * per_crop..(index + 1) * per_crop]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+            println!("crop {index}: largest difference {largest:e}");
+            assert!(largest < 1e-3, "crop {index} differs by {largest} in a batch");
+        }
     }
 
     /// Proves the inference path without a camera. Needs the models and a
