@@ -1189,6 +1189,152 @@ body {
   opacity: 0.25;
 }
 
+/* SSVEP keys: a few large cells, well apart so one flicker stays out of the
+   corner of the eye while another is looked at. */
+.ssvep-keyboard {
+  position: relative;
+}
+
+/* Predicted words, still, in the middle: pressed by resting the eyes on one. */
+.ssvep-words {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  grid-template-columns: repeat(2, 14rem);
+  grid-auto-rows: 4.4rem;
+  gap: 1.2rem;
+  translate: -50% -50%;
+}
+
+.ssvep-words .gk-key {
+  font-size: 1.6rem;
+}
+
+.ssvep-status {
+  flex: none;
+  color: var(--muted);
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+.ssvep-cells {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-auto-rows: minmax(0, 1fr);
+  place-items: center;
+}
+
+/* Each cell is well under its share of the grid: the dark between them is
+   what lets the eyes hold one flicker without the others pulling at them. */
+.ssvep-cells .gk-key {
+  width: 30%;
+  height: 34%;
+  /* Its own colour, lit and unlit: softer on the eyes than white, and a
+     cell can be found again by colour after looking away. */
+  --stim: var(--cell-color);
+  border-color: color-mix(in srgb, var(--cell-color) 55%, transparent);
+  background: color-mix(in srgb, var(--cell-color) 10%, var(--ink-high));
+}
+
+/* Pushed out to the edges of the screen, as far from each other as it allows. */
+.ssvep-cells[data-targets="4"] .gk-key:nth-child(odd),
+.ssvep-cells[data-targets="6"] .gk-key:nth-child(3n + 1) {
+  justify-self: start;
+}
+.ssvep-cells[data-targets="4"] .gk-key:nth-child(even),
+.ssvep-cells[data-targets="6"] .gk-key:nth-child(3n) {
+  justify-self: end;
+}
+.ssvep-cells[data-targets="4"] .gk-key:nth-child(-n + 2),
+.ssvep-cells[data-targets="6"] .gk-key:nth-child(-n + 3) {
+  align-self: start;
+}
+.ssvep-cells[data-targets="4"] .gk-key:nth-child(n + 3),
+.ssvep-cells[data-targets="6"] .gk-key:nth-child(n + 4) {
+  align-self: end;
+}
+
+.ssvep-cells .gk-key[data-active="true"] {
+  background: color-mix(in srgb, var(--cell-color) 45%, var(--ink-high));
+}
+
+/* No glow: light spilling past a cell's edge reaches toward its neighbours. */
+.ssvep-cells .gk-key::after {
+  box-shadow: none;
+}
+
+/* Gentler than the action markers, which are glanced at; these are stared at
+   for as long as the text takes. */
+.ssvep-cells .gk-key[data-stimulated="true"]::after {
+  opacity: calc(var(--flicker, 0) * 0.75);
+}
+
+.ssvep-cells .gk-key:nth-child(1) {
+  --cell-color: #5aa9ff;
+}
+.ssvep-cells .gk-key:nth-child(2) {
+  --cell-color: #ffc46b;
+}
+.ssvep-cells .gk-key:nth-child(3) {
+  --cell-color: #5fe0a0;
+}
+.ssvep-cells .gk-key:nth-child(4) {
+  --cell-color: #ff7ab8;
+}
+.ssvep-cells .gk-key:nth-child(5) {
+  --cell-color: #b08cff;
+}
+.ssvep-cells .gk-key:nth-child(6) {
+  --cell-color: #ff8a65;
+}
+
+.ssvep-cells .gk-key[data-tone="letter"] {
+  font-size: 3.6rem;
+}
+
+.ssvep-cells .gk-key[data-tone="group"] {
+  font-size: 1.7rem;
+}
+
+.ssvep-cells .gk-key[data-tone="action"] {
+  font-size: 1.4rem;
+}
+
+.ssvep-cells .gk-group {
+  gap: 0.2rem 0.7rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* Nine letters to a cell with four cells: small enough to stay on one line. */
+.ssvep-cells[data-targets="4"] .gk-group {
+  gap: 0.2rem 0.45rem;
+  font-size: 1.45rem;
+}
+
+.ssvep-cells .gk-group > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* The label stays readable over the flicker, bright or dark. */
+.ssvep-cells .gk-label {
+  z-index: 6;
+  color: var(--text);
+  text-shadow:
+    0 0 0.25rem var(--ink),
+    0 0 0.7rem var(--ink);
+}
+
+.ssvep-cells .gk-label svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  filter: drop-shadow(0 0 0.3rem var(--ink));
+}
+
 /* Paused: the eyes type nothing until they rest on Resume. */
 .gaze-keyboard[data-paused] .gk-key:not([data-focus-id="keyboard.pause"]) {
   opacity: 0.35;

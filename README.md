@@ -262,11 +262,11 @@ BrainOS sends back:
 
 | Event | When |
 |---|---|
-| `state` | on connect and on request: active module, focus, every on-screen target with its normalised rectangle, and the current context |
+| `state` | on connect and on request: active module, focus, every on-screen target with its normalised rectangle, the current context, and what is flickering (`stimulus`, as in the event below) |
 | `context` | the entity or the four action slots changed: `{ id, label, entity, confirming, slots }` |
 | `focus` | focus moved |
 | `module` | a module opened or closed |
-| `stimulus` | the flicker started, stopped or changed: `active`, `onset` (Unix ms), `refreshHz`, and `targets` (`id`, `position`, `frequency` of each slot) |
+| `stimulus` | the flicker started, stopped or changed: `active`, `onset` (Unix ms), `refreshHz`, and `targets` (`id`, `position`, `frequency` of each action slot, or of each cell of the SSVEP keyboard while it is open) |
 | `intent` | an SSVEP detection was accepted or rejected, with the reason |
 | `gaze` | about 10 times a second while BrainOS itself tracks the eyes (webcam or pointer source): `{ x, y, confidence, target }`, smoothed, `x`/`y` 0–1 across the window. Not sent for the external source, which already knows |
 | `error` | a message could not be understood |
@@ -288,6 +288,48 @@ python tools/brainos_client.py repl      # pip install websockets
 
 `tools/brainos_client.py` is also importable (`BrainOS().command / gaze / ssvep
 / state / events`) and is the intended starting point for the BCI process.
+
+### SSVEP decoder and keyboard
+
+`tools/eeg/ssvep_decoder.py` is a working decoder for a Unicorn Hybrid Black
+streamed through the relay server (`pip install websockets numpy scipy`):
+
+```bash
+python tools/eeg/ssvep_decoder.py --window 4 --threshold 0.28
+```
+
+It listens for `stimulus` events to learn which frequencies are on screen,
+scores the last `--window` seconds of the parieto-occipital channels against
+each with CCA (`tools/eeg/ssvep.py`), and sends `{ "signal": "ssvep", "frequency" }`
+once one stands out. It starts over at every onset, so a detection is never
+made on signal from before the flicker started. `--dry-run` prints detections
+without sending them.
+
+In the Keyboard module, **SSVEP keys** swaps the eye-typed keys for a few
+large flickering cells, each a group of keys. Looking at a group opens it and
+its keys flicker in turn; after a key the groups come back. **4 cells** uses
+the action markers' frequencies and takes three looks a letter; **6 cells**
+(8, 9.5, 11, 12.5, 14, 15.5 Hz) takes two. With a 4 s window a look takes
+about 6 s. The cells are small, each in its own colour, and pushed out to the
+edges of the screen with nothing else flickering or competing for the eyes:
+in this mode the action row is hidden. The tree (letters, space, delete, a few
+marks, accent, shift) is data in `src/core/keyboard/ssvepKeys.ts`.
+
+Four predicted words sit still in the middle of the screen, and resting the
+eyes on one types it (the keyboard's "time on a key"). With Suggestions on and
+a key saved in Settings, the words come from the model, which reads the
+sentence and so can offer the next word before any of it is typed
+(`src/core/keyboard/aiWords.ts`, one request per change of the text, counted
+against the daily allowance); the built-in word list shows at once and fills
+in whenever the model has not answered. Both keyboards use them.
+
+**Predict** changes what the cells hold at the top: the likeliest next
+letters, one to a cell and likeliest first, in place of the groups; a last
+cell ("abc") opens the groups for any other key, and with six cells Delete
+has a cell too. The expected letter then takes one look. The letters come
+from the same request as the words, and from the word lists without a model.
+A cell never changes while it flickers, so the rest after a choice lasts
+until the model has answered, 2.5 s at most.
 
 The transport is behind `CommandTransport` (`start`, `stop`, `send`); swapping
 WebSockets for another channel means writing one class.

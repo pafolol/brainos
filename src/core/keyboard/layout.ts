@@ -59,12 +59,12 @@ export function keyId(text: string): string {
 }
 
 const text = (value: string): KeySpec => ({ id: keyId(value), kind: "text", value });
-const texts = (values: string): KeySpec[] => Array.from(values).map(text);
+export const texts = (values: string): KeySpec[] => Array.from(values).map(text);
 
 export const BACKSPACE: KeySpec = { id: keyId("\b"), kind: "backspace" };
 export const SPACE_ID = keyId(" ");
-const SHIFT: KeySpec = { id: "keyboard.shift", kind: "shift" };
-const ACCENT: KeySpec = { id: "keyboard.accent", kind: "accent" };
+export const SHIFT: KeySpec = { id: "keyboard.shift", kind: "shift" };
+export const ACCENT: KeySpec = { id: "keyboard.accent", kind: "accent" };
 const PAGE: KeySpec = { id: "keyboard.symbols", kind: "page" };
 const PAUSE: KeySpec = { id: "keyboard.pause", kind: "pause" };
 export const EXTRA_ID = "keyboard.extra";

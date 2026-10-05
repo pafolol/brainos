@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 
 import { reconcileEyeSource, type GazeSource } from "../core/gaze/types";
 import type { KeySize } from "../core/keyboard/layout";
+import type { SsvepTargets } from "../core/keyboard/ssvepKeys";
 import type { StimulusConfig } from "../core/stimulus/StimulusController";
 import { DEFAULT_FREQUENCIES } from "../core/stimulus/ssvep";
 
@@ -75,6 +76,12 @@ export interface Settings {
      * correct the gaze everywhere for it (`core/gaze/aim.ts`).
      */
     learnAim: boolean;
+    /** What presses the keys: resting the eyes on them, or an SSVEP at a flickering group. */
+    input: "eyes" | "ssvep";
+    /** SSVEP keys: how many flicker at once. Fewer are easier to tell apart; more type faster. */
+    ssvepTargets: SsvepTargets;
+    /** SSVEP keys: show the likeliest next letters first, one to a cell. */
+    ssvepPredict: boolean;
   };
   agent: {
     /** Which coding agent the Code module drives. */
@@ -127,7 +134,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
   view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, defaultZoom: MIN_ZOOM },
-  keyboard: { dwellMs: 1000, toleranceMs: 300, size: "auto", learnAim: true },
+  keyboard: { dwellMs: 1000, toleranceMs: 300, size: "auto", learnAim: true, input: "eyes", ssvepTargets: 4, ssvepPredict: false },
   agent: {
     backend: "opencode",
     model: DEFAULT_AGENT_MODEL,

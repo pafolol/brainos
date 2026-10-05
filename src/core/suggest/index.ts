@@ -40,15 +40,29 @@ function countOne(): void {
 /** Looking at or resting on an action slot: the user is choosing. */
 const choosing = (state: FocusState) => isSlotId(state.focusedId) || isSlotId(state.gazeTargetId);
 
+/** Switched on, with a key, online, and within the day's allowance. */
+function mayAsk(): boolean {
+  const { enabled, dailyCap } = useSettings.getState().suggestions;
+  return enabled && keyPresent && system.isOnline() && askedToday() < dailyCap;
+}
+
+/**
+ * Asks the suggestions' model something else of the same shape, with the
+ * same key and counted against the same allowance: the keyboard's words.
+ * Resolves to its JSON answer, or null when it may not or could not be asked.
+ */
+export async function askSuggestionModel(instructions: string, input: string): Promise<string | null> {
+  if (!mayAsk()) return null;
+  countOne();
+  return system.suggest(instructions, input);
+}
+
 export const suggestionEngine = new SuggestionEngine({
   ask: (instructions, situation) => {
     countOne();
     return system.suggest(instructions, situation);
   },
-  enabled: () => {
-    const { enabled, dailyCap } = useSettings.getState().suggestions;
-    return enabled && keyPresent && system.isOnline() && askedToday() < dailyCap;
-  },
+  enabled: mayAsk,
   held: () => choosing(useFocusStore.getState()),
 });
 

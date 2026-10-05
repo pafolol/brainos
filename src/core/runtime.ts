@@ -44,7 +44,7 @@ import { SceneController } from "./scene/SceneController";
 import { routeCommand } from "./shell/commandRouter";
 import { sound } from "./sound/SoundManager";
 import { StimulusController } from "./stimulus/StimulusController";
-import { Arming, isStimulusId, stimulusId, targetForFrequency } from "./stimulus/ssvep";
+import { Arming, isStimulusId, stimulusId } from "./stimulus/ssvep";
 import { GazeSelection } from "./focus/selection";
 import { cancelSelection, startSelection, useSelection } from "../stores/selectionStore";
 import type { BrainSignal } from "./intent/types";
@@ -255,10 +255,10 @@ function selectableByGaze(id: string | null): id is string {
   return !focusManager.get(id)?.actions.includes(CONTROL_ACTION);
 }
 
-/** A detection that only names a frequency is about whichever slot flickers at it. */
+/** A detection that only names a frequency is about whatever flickers at it right now. */
 function resolveSsvep(signal: BrainSignal): BrainSignal {
   if (signal.kind !== "ssvep" || signal.target || signal.frequency === undefined) return signal;
-  const target = targetForFrequency(signal.frequency, useSettings.getState().stimulus.frequencies);
+  const target = stimulus.targetAt(signal.frequency);
   return target ? { ...signal, target } : signal;
 }
 
@@ -290,6 +290,8 @@ export const externalAdapter = new ExternalCommandAdapter({
       gazeTarget: focus.gazeTargetId,
       targets: focusManager.snapshot(),
       context: contextSnapshot(),
+      // What is flickering, for a decoder that connects mid-flicker.
+      stimulus: stimulus.status(),
       // The eye tracker's own account of itself: state, camera, frame rate.
       gaze: { ...useTelemetry.getState().gaze, features: latestGazeFeatures },
       modules: moduleRegistry.list().map((m) => m.id),
