@@ -78,7 +78,7 @@ function Introduction() {
       className="pointer-events-none absolute left-1/2 w-[72rem] -translate-x-1/2 text-balance text-center text-[1.05rem] leading-[1.6] text-muted"
       style={{ bottom: "calc(12.5rem + var(--dev-dock, 0rem))" }}
     >
-      <Step>Pick something.</Step> Move to it, or stare at Start selection for {seconds} seconds and then rest your eyes
+      <Step>Pick something.</Step> Move to it, or stare at Select on the left edge for {seconds} seconds and then rest your eyes
       on it. <Step>Read</Step> what you can do with it in the row below. <Step>Choose</Step> with the keys 1 to 4, or by
       looking at the bar of the same colour at that edge of the screen.
     </motion.p>

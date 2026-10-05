@@ -926,8 +926,16 @@ body {
    Selecting with the eyes: the Start selection button, and the wait shown on
    whatever the eyes are resting on while selecting is on.
 --------------------------------------------------------------------------- */
+/* Start selection and Home: on the left edge under its action marker, in
+   the gutter modules leave there, and clear of the keyboard's corner cells. */
 .select-start-dock {
-  margin-left: 0.9rem;
+  position: fixed;
+  left: 0.5rem;
+  /* Measured from the middle of the screen, where the marker is centred. */
+  top: calc(50% + 5.5rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
   pointer-events: auto;
 }
 
@@ -935,16 +943,18 @@ body {
   --dwell: 0;
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.6rem;
-  height: 2.5rem;
-  padding: 0 1.1rem 0 0.9rem;
-  border-radius: 1.25rem;
+  justify-content: center;
+  gap: 0.25rem;
+  width: 4.2rem;
+  height: 4.2rem;
+  border-radius: 1.2rem;
   overflow: hidden;
   border: 1px solid var(--line);
   background: rgba(44, 44, 46, 0.96);
   color: var(--text);
-  font-size: 0.98rem;
+  font-size: 0.78rem;
   font-weight: 590;
   white-space: nowrap;
 }
@@ -964,8 +974,8 @@ body {
 
 .select-start svg {
   display: block;
-  width: 1.2rem;
-  height: 1.2rem;
+  width: 1.6rem;
+  height: 1.6rem;
 }
 
 .select-start[data-gazed="true"] {

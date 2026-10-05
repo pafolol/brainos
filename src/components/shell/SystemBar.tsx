@@ -97,7 +97,7 @@ export function SystemBar() {
             </motion.span>
           )}
         </AnimatePresence>
-        {/* In the bar, so it never sits on top of what a module shows. */}
+        {/* Placed by its own styles on the left edge, the same on every screen. */}
         <SelectionButton />
       </div>
 

@@ -41,8 +41,7 @@ export default function KeyboardApp() {
           priority={1}
           actions={["text"]}
           onText={typing.type}
-          // With no action row the module reaches up beside "Start selection": start clear of it.
-          className="fx-ring panel ml-[10.5rem] min-w-0 flex-1 !rounded-[1.4rem] px-7 py-2"
+          className="fx-ring panel min-w-0 flex-1 !rounded-[1.4rem] px-7 py-2"
         >
           {/* The cells need the room more than the text does. */}
           <div ref={page} className="scroll-y h-[3.6rem] text-[1.5rem] leading-[1.25] break-words whitespace-pre-wrap">

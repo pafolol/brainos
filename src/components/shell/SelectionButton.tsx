@@ -1,13 +1,15 @@
-import { Crosshair } from "lucide-react";
+import { Crosshair, Home } from "lucide-react";
 import { useRef } from "react";
 import { FocusScope } from "../../core/focus/Focusable";
 import { useFocusStore } from "../../core/focus/focusStore";
+import { inputEngine } from "../../core/input/InputEngine";
 import {
   cancelSelection,
   startSelection,
   useSelection,
 } from "../../stores/selectionStore";
 import { useSettings } from "../../stores/settingsStore";
+import { useShell } from "../../stores/shellStore";
 import { DwellControl } from "../ui/DwellControl";
 
 /** Calls further apart than this belong to a new stare, not the same one. */
@@ -20,6 +22,10 @@ const NEW_STARE_MS = 300;
  * the eyes rest on becomes the selection, and its four actions start to
  * flicker. The long stare is deliberate: eyes pass over a corner of the
  * screen all the time, and none of that should start anything.
+ *
+ * Below it, in every app, is Home: the same long stare leaves the app. Both
+ * sit on the left edge under the action marker, the same place on every
+ * screen, away from the top where the eyes are hardest to follow.
  */
 export function SelectionButton() {
   const active = useSelection((s) => s.active);
@@ -27,6 +33,15 @@ export function SelectionButton() {
   // It belongs to whichever screen is showing, like the action row.
   const scope = useFocusStore((s) => s.scope);
   const lastHold = useRef(0);
+  const inApp = useShell((s) => s.activeModuleId !== null);
+  const lastHomeHold = useRef(0);
+  const goHome = () => void inputEngine.dispatch({ type: "HOME" }, "system");
+  const onHomeHold = () => {
+    const now = performance.now();
+    const fresh = now - lastHomeHold.current > NEW_STARE_MS;
+    lastHomeHold.current = now;
+    if (fresh) goHome();
+  };
 
   // A stare keeps reporting for as long as it lasts; act on its first report.
   const onHold = () => {
@@ -57,8 +72,22 @@ export function SelectionButton() {
           toleranceMs={0}
           className="select-start"
         >
-          {active ? "Look at something" : "Start selection"}
+          {active ? "Looking" : "Select"}
         </DwellControl>
+        {inApp && (
+          <DwellControl
+            id="shell.home"
+            label="Home"
+            icon={<Home />}
+            onHold={onHomeHold}
+            onStep={goHome}
+            dwellMs={startMs}
+            toleranceMs={0}
+            className="select-start"
+          >
+            Home
+          </DwellControl>
+        )}
       </FocusScope>
     </div>
   );
