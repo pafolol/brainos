@@ -232,20 +232,20 @@ Accept / Test / Modify / Undo, failed tests offer Fix / Show / Rollback / Ignore
 ### Adding a module
 
 ```tsx
-// src/modules/notes/index.tsx
-export const notesModule = defineModule({
-  id: "notes",
-  name: "Notes",
-  description: "Dictate and keep notes",
-  icon: <NotebookPen />,
+// src/modules/timer/index.tsx
+export const timerModule = defineModule({
+  id: "timer",
+  name: "Timer",
+  description: "Count down hands-free",
+  icon: <Timer />,
   accent: "#7bdc96",
-  order: 45,
-  component: lazyModule(() => import("./NotesApp")),
+  order: 90,
+  component: lazyModule(() => import("./TimerApp")),
 });
 ```
 
-Register it (`moduleRegistry.register(notesModule)`, or add it to the list in
-`src/modules/index.ts`). The home tile, the `OPEN notes` command, the launch
+Register it (`moduleRegistry.register(timerModule)`, or add it to the list in
+`src/modules/index.ts`). The home tile, the `OPEN timer` command, the launch
 transition and the focus scope follow from the registry entry. Inside the app,
 use `<Focusable>` / `FocusButton` / `TextTarget` and it is controllable from
 every input source. `moduleRegistry.setStatus(id, { status, notifications })`

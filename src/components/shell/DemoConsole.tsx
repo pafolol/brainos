@@ -3,8 +3,8 @@ import { useDemoControls } from "../../hooks/useDemoControls";
 import { useShell } from "../../stores/shellStore";
 
 /**
- * Floating operator panel (F2): the Demo module's controls, usable while any
- * other screen is showing. Its buttons are deliberately not focus targets —
+ * Floating operator panel (F2): the demo controls, usable while any
+ * screen is showing. Its buttons are deliberately not focus targets —
  * this is the presenter's remote, not part of the interface being demoed.
  */
 export function DemoConsole() {

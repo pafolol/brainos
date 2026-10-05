@@ -1,7 +1,5 @@
 # Notes Board Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A Notes module, in place of the Demo tile, where every note is a board of shapes and arrows that can be edited hands-free and built, corrected or tidied by the coding agent.
 
 **Architecture:** A board is one JSON file on a fixed 16 × 9 grid. Pure functions in `board.ts` edit it; `contexts.ts` decides which actions are on offer; shapes are ordinary focus targets laid over an SVG of arrows. The agent edits the same file through a third `AgentController`; BrainOS re-reads and validates the file when the agent's turn ends and rolls back if it is invalid.
