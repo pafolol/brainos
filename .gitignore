@@ -47,7 +47,5 @@ desktop.ini
 src-tauri/resources/models/*
 !src-tauri/resources/models/README.md
 
-# EEG tools: recordings, sample data and the vendor library stay local
+# EEG tools: recordings stay local
 tools/recordings/
-tools/Lib/
-tools/eeg/unicorn_data.csv

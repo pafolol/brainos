@@ -1,64 +1,15 @@
-# EEG tools: Unicorn headset, relay stream and SSVEP
+# EEG tools: SSVEP from the relay stream
 
-Everything needed to use SSVEP with BrainOS from this repository. Reading the
-stream and decoding it (`record_stream.py`, the `ssvep_*.py` scripts) runs on
-any computer; only talking to the headset itself needs the vendor's library.
-
-## Unicorn C API from Python
-
-These scripts use Python's built-in `ctypes` module to call `Unicorn.dll`,
-which comes with g.tec's Unicorn Suite and is not in this repository: copy it
-to `tools/Lib/Unicorn.dll`, or pass its path to `UnicornLibrary(dll_path)`.
-No Python packages or C compiler are required.
-
-Requirements:
-
-- Windows with the Unicorn drivers/software installed
-- A paired Unicorn Hybrid Black
-- 64-bit Python 3.10 or newer (the included DLL is 64-bit)
-
-Run from this directory:
+These scripts read the headset's stream back from the relay server, so they
+run on any computer: no headset, driver or vendor library is needed here.
+Sending the headset's data to the server is done elsewhere, on the computer
+the headset is connected to.
 
 ```powershell
+pip install websockets numpy scipy
 cd tools/eeg
-py -3 example_acquisition.py
+python ssvep_session.py --live --window 4 --threshold 0.28
 ```
-
-The script connects to the first paired device, records five seconds at 250 Hz,
-and writes `unicorn_data.csv`. Change `DURATION_SECONDS` in
-`example_acquisition.py` to record for a different duration.
-
-## Live eight-channel EEG viewer
-
-The live viewer plots `EEG 1` through `EEG 8` over a rolling five-second
-window. It excludes the nine auxiliary channels returned by the C API.
-
-```powershell
-python live_eeg_viewer.py
-```
-
-Close the window to stop acquisition and disconnect safely. It uses Tkinter
-from the Python standard library, so Matplotlib is not required.
-
-## Streaming to the relay server
-
-`stream_to_server.py` sends all 17 channels live to the relay server. This
-script needs one package: `pip install websockets`.
-
-```powershell
-python stream_to_server.py
-```
-
-The deployed server URL and its token are the defaults; override them with
-`--url` and `--token`. Watch the stream at <https://api.canilarpit.com/eeg/>.
-
-It reconnects automatically if the server drops. Add `--simulate` to send
-synthetic data without a headset.
-
-## Recording and SSVEP
-
-These scripts read the stream back from the server, so they run on any
-computer (no headset or DLL needed): `pip install websockets numpy scipy`.
 
 | Script | What it does |
 | --- | --- |
@@ -74,18 +25,5 @@ the session on the computer whose screen shows the stimulus, so the trial times
 and the recording share one clock.
 
 Detection is CCA over the parieto-occipital channels (`EEG 5`–`EEG 8`: Pz, PO7,
-Oz, PO8); the shared code is in `ssvep.py`.
-
-The reusable wrapper is in `unicorn.py`:
-
-```python
-from unicorn import UnicornLibrary
-
-api = UnicornLibrary()
-serial = api.available_devices()[0]
-
-with api.open(serial) as device:
-    device.start()
-    one_scan = device.read()[0]
-    print(one_scan)
-```
+Oz, PO8); the shared code is in `ssvep.py`. Watch the stream at
+<https://api.canilarpit.com/eeg/>.
