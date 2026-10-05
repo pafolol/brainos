@@ -1,4 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="8" y="12" width="48" height="44" rx="7" fill="none" stroke="currentColor" stroke-width="4" />
-  <path d="M20 7v11M44 7v11M9 25h46M20 35h.1M32 35h.1M44 35h.1M20 46h.1M32 46h.1" stroke="currentColor" stroke-width="4" stroke-linecap="round" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" aria-hidden="true">
+  <defs>
+    <linearGradient id="reminders-card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7f4ec"/>
+      <stop offset="1" stop-color="#cbc4b4"/>
+    </linearGradient>
+    <linearGradient id="reminders-done" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="1" stop-color="#d97400"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="48" cy="88" rx="28" ry="4.5" fill="#000" opacity=".35"/>
+  <path d="M22 26 68 18a5 5 0 0 1 6 5v49a5 5 0 0 1-4 5L28 85a5 5 0 0 1-6-5Z" fill="#231405" transform="translate(6 -1)"/>
+  <path d="M22 26 68 18a5 5 0 0 1 6 5v49a5 5 0 0 1-4 5L28 85a5 5 0 0 1-6-5Z" fill="url(#reminders-card)" stroke="#fff" stroke-opacity=".7" stroke-width="1"/>
+  <circle cx="33" cy="39" r="5" fill="url(#reminders-done)"/>
+  <path d="m30.500 39 2 2.200 3.500-4.200" fill="none" stroke="#fff" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="none" stroke="#857e6f" stroke-width="1.600">
+    <circle cx="33" cy="53" r="4.300"/>
+    <circle cx="33" cy="67" r="4.300"/>
+  </g>
+  <g fill="none" stroke-linecap="round" stroke-width="2.600">
+    <path d="M43 37.300 64 33.600" stroke="#9a9384"/>
+    <path d="M43 51.300 64 47.600M43 65.300 58 62.700" stroke="#4a463d"/>
+  </g>
 </svg>

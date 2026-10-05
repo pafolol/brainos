@@ -1,9 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
-  <linearGradient id="note-logo-paper" gradientUnits="userSpaceOnUse" x1="4" y1="3" x2="18" y2="21">
-    <stop offset="0" stop-color="#FFD873"/>
-    <stop offset="1" stop-color="#FF9A52"/>
-  </linearGradient>
-  <path fill="url(#note-logo-paper)" d="M6 3h12a3 3 0 0 1 3 3v6.75h-5.25a3 3 0 0 0-3 3V21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z"/>
-  <path fill="#9A4A16" d="M7.5 7.5a.75.75 0 0 0 0 1.5h9a.75.75 0 0 0 0-1.5h-9Zm0 3.75a.75.75 0 0 0 0 1.5h3.75a.75.75 0 0 0 0-1.5H7.5Z"/>
-  <path fill="#FFF0C2" d="M14.25 20.69v-4.94a1.5 1.5 0 0 1 1.5-1.5h4.94l-6.44 6.44Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" aria-hidden="true">
+  <defs>
+    <linearGradient id="note-sheet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbf8f0"/>
+      <stop offset="1" stop-color="#d8d1c0"/>
+    </linearGradient>
+    <linearGradient id="note-pencil" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2cf3a"/>
+      <stop offset="1" stop-color="#a87f00"/>
+    </linearGradient>
+  </defs>
+  <path d="M48 44 86 62 48 82 10 62Z" fill="#000" opacity=".3"/>
+  <g stroke-linejoin="round">
+    <path d="M48 30 84 48 48 66 12 48Z" fill="#6f6a5c" transform="translate(0 9)"/>
+    <path d="M48 30 84 48 48 66 12 48Z" fill="#a39c8a" transform="translate(0 6)"/>
+    <path d="M48 30 84 48 48 66 12 48Z" fill="#c9c2b0" transform="translate(0 3)"/>
+    <path d="M48 30 84 48 48 66 12 48Z" fill="url(#note-sheet)" stroke="#fff" stroke-opacity=".6" stroke-width="1"/>
+  </g>
+  <g fill="none" stroke="#4d483d" stroke-opacity=".75" stroke-width="2" stroke-linecap="round">
+    <path d="M24.600 48.900 46.200 38.100M31.100 52.100 52.700 41.300M37.600 55.300 59.200 44.500M44.100 58.500 56.700 52.200"/>
+  </g>
+  <g>
+    <path d="M58 71 90 55" stroke="#000" stroke-opacity=".3" stroke-width="6" transform="translate(1 3.500)"/>
+    <path d="M58 71 84 58" stroke="url(#note-pencil)" stroke-width="6"/>
+    <path d="M58 69.800 84 56.800" stroke="#fff" stroke-opacity=".35" stroke-width="1.200"/>
+    <path d="M84 58 87 56.500" stroke="#b9bcc4" stroke-width="6"/>
+    <path d="M87 56.500 90 55" stroke="#9c5560" stroke-width="6"/>
+    <path d="M56.660 68.320 59.340 73.680 51 74.500Z" fill="#d6b88c"/>
+    <path d="M53.300 72.700 54.200 74.200 51 74.500Z" fill="#1c1c20"/>
+  </g>
 </svg>

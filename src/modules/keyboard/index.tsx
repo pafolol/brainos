@@ -10,8 +10,8 @@ export const keyboardModule = defineModule({
   category: "create",
   order: 25,
   accent: "#8e8e93",
-  icon: <LogoIcon svg={logoSvg} />,
+  icon: <LogoIcon svg={logoSvg} original />,
   component: lazyModule(() => import("./KeyboardApp")),
   commands: ["TEXT"],
-  artwork: <LogoArt svg={logoSvg} />,
+  artwork: <LogoArt svg={logoSvg} original />,
 });

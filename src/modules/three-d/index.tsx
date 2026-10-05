@@ -1,5 +1,5 @@
 import { lazyModule } from "../../core/modules/lazyModule";
-import blenderLogo from "../../assets/logos/blender.svg?raw";
+import blenderLogo from "../../assets/logos/cube.svg?raw";
 import { LogoArt, LogoIcon } from "../../components/ui/LogoArt";
 import { defineModule } from "../../core/modules/registry";
 

@@ -13,9 +13,9 @@ export const filesModule = defineModule({
   category: "explore",
   order: 40,
   accent: "#ff9f0a",
-  icon: <LogoIcon svg={logoSvg} />,
+  icon: <LogoIcon svg={logoSvg} original />,
   component: lazyModule(() => import("./FilesApp")),
-  artwork: <LogoArt svg={logoSvg} />,
+  artwork: <LogoArt svg={logoSvg} original />,
   search: (query) => {
     const { tasks, lists } = useReminders.getState();
     return searchReminders(tasks, lists, query, (task) => {

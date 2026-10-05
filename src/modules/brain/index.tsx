@@ -12,10 +12,10 @@ export const brainModule = defineModule({
   order: 60,
   accent: "#ff375f",
   status: "Simulated signals",
-  icon: <LogoIcon svg={logoSvg} />,
+  icon: <LogoIcon svg={logoSvg} original />,
   component: lazyModule(() => import("./BrainApp")),
   permissions: ["signals:read"],
-  artwork: <LogoArt svg={logoSvg} />,
+  artwork: <LogoArt svg={logoSvg} original />,
 });
 
 // The tile reports whether a real controller is attached.

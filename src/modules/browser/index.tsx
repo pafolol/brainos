@@ -1,5 +1,5 @@
 import { lazyModule } from "../../core/modules/lazyModule";
-import logoSvg from "../../assets/logos/chrome.svg?raw";
+import logoSvg from "../../assets/logos/globe.svg?raw";
 import { LogoArt, LogoIcon } from "../../components/ui/LogoArt";
 import { defineModule } from "../../core/modules/registry";
 

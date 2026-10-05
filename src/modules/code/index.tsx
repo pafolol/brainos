@@ -1,5 +1,5 @@
 import { lazyModule } from "../../core/modules/lazyModule";
-import vscodeLogo from "../../assets/logos/vscode.svg?raw";
+import vscodeLogo from "../../assets/logos/code.svg?raw";
 import { LogoArt, LogoIcon } from "../../components/ui/LogoArt";
 import { defineModule } from "../../core/modules/registry";
 
@@ -10,8 +10,8 @@ export const codeModule = defineModule({
   category: "create",
   order: 10,
   accent: "#7d7aff",
-  icon: <LogoIcon svg={vscodeLogo} />,
+  icon: <LogoIcon svg={vscodeLogo} original />,
   component: lazyModule(() => import("./CodeApp")),
   permissions: ["fs:read", "process:run"],
-  artwork: <LogoArt svg={vscodeLogo} />,
+  artwork: <LogoArt svg={vscodeLogo} original />,
 });

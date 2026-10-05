@@ -10,7 +10,7 @@ export const settingsModule = defineModule({
   category: "system",
   order: 70,
   accent: "#8e8e93",
-  icon: <LogoIcon svg={gearIcon} />,
+  icon: <LogoIcon svg={gearIcon} original />,
   component: lazyModule(() => import("./SettingsApp")),
-  artwork: <LogoArt svg={gearIcon} />,
+  artwork: <LogoArt svg={gearIcon} original />,
 });
