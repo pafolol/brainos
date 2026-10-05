@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { reconcileEyeSource, type GazeSource } from "../core/gaze/types";
-import type { KeySize } from "../core/keyboard/layout";
 import type { SsvepTargets } from "../core/keyboard/ssvepKeys";
 import type { StimulusConfig } from "../core/stimulus/StimulusController";
 import { DEFAULT_FREQUENCIES } from "../core/stimulus/ssvep";
@@ -64,24 +63,17 @@ export interface Settings {
     /** Zoom a page opens at, as a ratio (1 = 100%). */
     defaultZoom: number;
   };
-  /** The on-screen keyboard, typed with the eyes. */
+  /** The on-screen keyboard: flickering cells chosen by SSVEP, predicted words by resting the eyes. */
   keyboard: {
     /** How long the eyes must rest on a key to press it, in ms. */
     dwellMs: number;
     /** How long they may slip off it without losing the wait, in ms. */
     toleranceMs: number;
     /**
-     * Every key at once, or fewer, bigger keys for an aim that is often off.
-     * Auto: large keys for the webcam unless its calibration is accurate.
-     */
-    size: KeySize | "auto";
-    /**
      * Learn how the eyes' aim is off from the keys they press and keep, and
      * correct the gaze everywhere for it (`core/gaze/aim.ts`).
      */
     learnAim: boolean;
-    /** What presses the keys: resting the eyes on them, or an SSVEP at a flickering group. */
-    input: "eyes" | "ssvep";
     /** SSVEP keys: how many flicker at once. Fewer are easier to tell apart; more type faster. */
     ssvepTargets: SsvepTargets;
     /** SSVEP keys: show the likeliest next letters first, one to a cell. */
@@ -145,7 +137,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   stimulus: { enabled: false, frequencies: [...DEFAULT_FREQUENCIES], depth: 0.85 },
   view: { scrollSpeed: 800, scrollStep: 350, dwellMs: 900, toleranceMs: 700, selectStartMs: 3000, defaultZoom: MIN_ZOOM },
-  keyboard: { dwellMs: 1000, toleranceMs: 300, size: "auto", learnAim: true, input: "eyes", ssvepTargets: 4, ssvepPredict: false },
+  keyboard: { dwellMs: 1000, toleranceMs: 300, learnAim: true, ssvepTargets: 4, ssvepPredict: false },
   agent: {
     backend: "opencode",
     model: DEFAULT_AGENT_MODEL,

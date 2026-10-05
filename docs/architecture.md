@@ -164,7 +164,7 @@ targets as it moves.
 ### Typing with the eyes: the on-screen keyboard
 
 The Keyboard module (`src/modules/keyboard`) is a page of text above a
-keyboard made to be typed by looking (`src/components/keyboard/GazeKeyboard.tsx`).
+keyboard made to be typed by looking (`src/components/keyboard/SsvepKeyboard.tsx`).
 Each key is a dwell, like the controls above, with three differences
 (`src/core/keyboard/dwellKey.ts`):
 

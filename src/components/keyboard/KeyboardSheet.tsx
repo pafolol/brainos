@@ -1,13 +1,14 @@
 import { CornerDownLeft } from "lucide-react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { FocusScope, Focusable } from "../../core/focus/Focusable";
 import { focusManager } from "../../core/focus/FocusManager";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { pushBackHandler } from "../../core/shell/shell";
-import { useContextProvider } from "../../hooks/useContextActions";
 import { useGazeTyping } from "../../hooks/useGazeTyping";
-import { AimKey, GazeKeyboard, GazeKey, KeySizeKey } from "./GazeKeyboard";
+import { usePredictions } from "../../hooks/usePredictions";
+import { GazeKey } from "./GazeKey";
+import { SsvepKeyboard } from "./SsvepKeyboard";
 
 /** The sheet takes over focus, so only its keys answer to the eyes. */
 const SCOPE = "overlay:keyboard";
@@ -32,7 +33,9 @@ export interface KeyboardSheetProps {
  * It types into the field's own value, so the module sees ordinary edits.
  * While it is open it owns focus (a scope of its own, like calibration):
  * the eyes cannot press anything behind it, and leaving it (Done, Back, or
- * the module closing) gives focus back to where it was.
+ * the module closing) gives focus back to where it was. Its cells are chosen
+ * by SSVEP, so it publishes no contextual actions: their markers would
+ * flicker at the cells' frequencies.
  */
 export function KeyboardSheet({
   label,
@@ -44,14 +47,16 @@ export function KeyboardSheet({
   plain,
   mono,
 }: KeyboardSheetProps) {
-  const typing = useGazeTyping(value, onChange, { plain });
+  const builtIn = useGazeTyping(value, onChange, { plain });
+  // The model's predictions when it has a key and an answer; the built-in ones until then.
+  const predicted = usePredictions(value, builtIn.predictions);
+  const typing = useMemo(() => ({ ...builtIn, predictions: predicted.words }), [builtIn, predicted.words]);
   const page = useRef<HTMLDivElement>(null);
   // The field's handlers change with every render of the module; the sheet
   // and its contextual actions read the newest ones.
   const handlers = useRef({ onClose, onSubmit, onChange });
   handlers.current = { onClose, onSubmit, onChange };
   const close = useCallback(() => handlers.current.onClose(), []);
-  const clear = useCallback(() => handlers.current.onChange(""), []);
   const canSubmit = Boolean(onSubmit);
   const submit = useCallback(() => {
     handlers.current.onSubmit?.();
@@ -83,13 +88,6 @@ export function KeyboardSheet({
 
   return createPortal(
     <FocusScope name={SCOPE}>
-      <SheetActions
-        value={value}
-        clear={clear}
-        close={close}
-        submit={canSubmit ? submit : undefined}
-        submitLabel={submitLabel}
-      />
       <div className="keyboard-sheet">
         <div className="flex flex-none items-stretch gap-[1rem]">
           <Focusable
@@ -109,8 +107,20 @@ export function KeyboardSheet({
               <span className="caret" />
             </div>
           </Focusable>
-          <AimKey className="w-[9rem]" />
-          <KeySizeKey className="w-[10rem]" />
+          {canSubmit && (
+            <GazeKey
+              id="keyboard.sheet.submit"
+              label={
+                <>
+                  <CornerDownLeft /> {submitLabel}
+                </>
+              }
+              title={submitLabel}
+              onPress={submit}
+              tone="action"
+              className="w-[12rem]"
+            />
+          )}
           <GazeKey
             id="keyboard.sheet.done"
             label="Done"
@@ -122,56 +132,9 @@ export function KeyboardSheet({
           />
         </div>
 
-        <GazeKeyboard
-          typing={typing}
-          extraKey={
-            canSubmit
-              ? {
-                  label: (
-                    <>
-                      <CornerDownLeft /> {submitLabel}
-                    </>
-                  ),
-                  title: submitLabel,
-                  onPress: submit,
-                }
-              : undefined
-          }
-        />
+        <SsvepKeyboard typing={typing} letters={predicted.letters} lettersReady={predicted.ready} />
       </div>
     </FocusScope>,
     document.body,
   );
-}
-
-/** The same choices as contextual actions, so an SSVEP decoder reaches them too. */
-function SheetActions({
-  value,
-  clear,
-  close,
-  submit,
-  submitLabel,
-}: {
-  value: string;
-  clear: () => void;
-  close: () => void;
-  submit?: () => void;
-  submitLabel: string;
-}) {
-  useContextProvider(
-    "keyboard.sheet",
-    () => ({
-      id: "keyboard.sheet",
-      label: "Keyboard",
-      actions: [
-        ...(submit
-          ? [{ id: "submit", label: submitLabel, icon: "check", disabled: !value.trim(), execute: submit }]
-          : []),
-        { id: "done", label: "Done", icon: "back", execute: close },
-        { id: "clear", label: "Clear", icon: "delete", danger: true, disabled: !value, execute: clear },
-      ],
-    }),
-    [value, clear, close, submit, submitLabel],
-  );
-  return null;
 }

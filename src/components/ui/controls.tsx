@@ -1,7 +1,6 @@
 import { Keyboard, Minus, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Focusable } from "../../core/focus/Focusable";
-import { GazeKey } from "../keyboard/GazeKeyboard";
 import { KeyboardSheet } from "../keyboard/KeyboardSheet";
 
 interface FocusButtonProps {
@@ -171,7 +170,7 @@ interface TextTargetProps {
    * for an address field.
    */
   plain?: boolean;
-  /** Offer the on-screen keyboard. Defaults to true. */
+  /** Selecting the field opens the on-screen keyboard. Defaults to true; without it, selecting submits. */
   keyboard?: boolean;
   priority?: number;
   className?: string;
@@ -181,8 +180,8 @@ interface TextTargetProps {
  * Text entry driven by TEXT commands rather than a DOM input, so typing
  * works identically from a keyboard, an on-screen keyboard or an external process.
  *
- * The keyboard button at its end opens the on-screen keyboard for it; like
- * every key, it is pressed by resting the eyes on it.
+ * Selecting the field (resting the eyes on it, a click, Enter) opens the
+ * on-screen keyboard for it; the keyboard's own key submits.
  */
 export function TextTarget({
   id,
@@ -206,7 +205,7 @@ export function TextTarget({
         id={id}
         priority={priority}
         actions={["text", "submit"]}
-        onSelect={() => onSubmit?.()}
+        onSelect={() => (keyboard ? setTyping(true) : onSubmit?.())}
         onText={(text) => onChange((current) => (text === "\b" ? current.slice(0, -1) : current + text))}
         className={`fx-ring flex min-h-[3.6rem] items-center gap-3 rounded-[0.9rem] border border-transparent bg-panel-strong px-5 text-[1.1rem] ${
           mono ? "font-mono" : ""
@@ -224,16 +223,7 @@ export function TextTarget({
               {state.focused && <span className="caret" />}
               {state.focused && !value && <span className="ml-2 text-faint">{placeholder}</span>}
             </TextLine>
-            {keyboard && (
-              <GazeKey
-                id={`${id}.keyboard`}
-                label={<Keyboard />}
-                title="Type with the eyes"
-                onPress={() => setTyping(true)}
-                tone="action"
-                className="gk-key-inline"
-              />
-            )}
+            {keyboard && <Keyboard className="size-[1.4rem] flex-none text-faint" aria-hidden="true" />}
           </>
         )}
       </Focusable>

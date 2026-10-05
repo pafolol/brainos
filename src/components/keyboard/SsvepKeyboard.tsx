@@ -17,7 +17,7 @@ import { system } from "../../core/system";
 import type { GazeTyping } from "../../hooks/useGazeTyping";
 import { useSettings } from "../../stores/settingsStore";
 import { useTelemetry } from "../../stores/telemetryStore";
-import { GazeKey } from "./GazeKeyboard";
+import { GazeKey } from "./GazeKey";
 
 /**
  * How long the cells stay still after a choice. The eyes need it to find the
@@ -280,25 +280,6 @@ export function SsvepKeyboard({ typing, letters, lettersReady }: SsvepKeyboardPr
         ))}
       </div>
     </div>
-  );
-}
-
-/** Switches the keyboard between keys pressed by the eyes and cells chosen by SSVEP. */
-export function KeyInputKey({ className = "" }: { className?: string }) {
-  const input = useSettings((s) => s.keyboard.input);
-  const patch = useSettings((s) => s.patch);
-  return (
-    <GazeKey
-      id="keyboard.input"
-      label={input === "ssvep" ? "Eye keys" : "SSVEP keys"}
-      title={
-        input === "ssvep" ? "Press keys by resting the eyes on them" : "Choose flickering groups of keys with SSVEP"
-      }
-      onPress={() => patch("keyboard", { input: input === "ssvep" ? "eyes" : "ssvep" })}
-      tone="action"
-      active={input === "ssvep"}
-      className={className}
-    />
   );
 }
 

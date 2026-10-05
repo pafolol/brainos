@@ -13,7 +13,7 @@ import {
   type CalibrationOutcome,
   type CalibrationResult,
 } from "../../stores/ssvepCalibrationStore";
-import { GazeKey } from "../keyboard/GazeKeyboard";
+import { GazeKey } from "../keyboard/GazeKey";
 import { FocusButton } from "../ui/controls";
 
 /** Its own scope: while calibrating, nothing underneath can be focused or gazed at. */
