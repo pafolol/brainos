@@ -1,8 +1,9 @@
-import { ArrowLeft, CalendarDays, Check, Circle, List, Plus, Sparkles } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, Circle, List, Plus, Search, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FocusButton, TextTarget } from "../../components/ui/controls";
 import { useFocusStore } from "../../core/focus/focusStore";
 import { Focusable } from "../../core/focus/Focusable";
+import { matches } from "../../core/search/match";
 import { pushBackHandler } from "../../core/shell/shell";
 import { refreshSuggestionKey } from "../../core/suggest";
 import type { Situation, Suggestion } from "../../core/suggest/types";
@@ -64,13 +65,16 @@ export default function FilesApp() {
   const [formError, setFormError] = useState("");
   const [aiIdeas, setAiIdeas] = useState<IdeasByList>({});
   const [aiKeySaved, setAiKeySaved] = useState<boolean | null>(null);
+  /** Words typed into the task search; while there are any, tasks of every day are listed. */
+  const [search, setSearch] = useState("");
+  const searchWords = search.trim();
   const suggestionsEnabled = useSettings((state) => state.suggestions.enabled);
   const deliveredIdeas = useRef<Suggestion[] | null>(null);
 
   const currentList = lists.find((list) => list.id === selectedListId) ?? lists[0] ?? DEFAULT_LISTS[0];
   const visibleTasks = useMemo(
-    () => tasksForDate(tasks, selectedDate),
-    [tasks, selectedDate],
+    () => (searchWords ? tasks.filter((task) => matches(searchWords, task.title)) : tasksForDate(tasks, selectedDate)),
+    [tasks, selectedDate, searchWords],
   );
   const currentTask = visibleTasks.find((task) => task.id === selectedTaskId) ?? visibleTasks[0] ?? null;
   const listSignature = lists.map((list) => `${list.id}:${list.name}`).join("|");
@@ -235,6 +239,10 @@ export default function FilesApp() {
   useEffect(
     () =>
       pushBackHandler(() => {
+        if (searchWords && screen === "tasks") {
+          setSearch("");
+          return true;
+        }
         if (pendingDeleteId) {
           setPendingDeleteId(null);
           return true;
@@ -249,7 +257,7 @@ export default function FilesApp() {
         }
         return false;
       }),
-    [draftDateOpen, pendingDeleteId, screen],
+    [draftDateOpen, pendingDeleteId, screen, searchWords],
   );
 
   const goBack = () => {
@@ -291,7 +299,7 @@ export default function FilesApp() {
           <div className="min-w-0">
             <p className="text-[0.9rem] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">Recordatorios</p>
             <h1 className="truncate font-display text-[1.65rem] font-semibold capitalize text-text">
-              {screen === "tasks" ? formatHeading(selectedDate) : screen === "date" ? "Elegir fecha" : screen === "lists" ? "Tus listas" : draftDateOpen ? "Fecha de la tarea" : "Nueva tarea"}
+              {screen === "tasks" ? (searchWords ? "Buscar" : formatHeading(selectedDate)) : screen === "date" ? "Elegir fecha" : screen === "lists" ? "Tus listas" : draftDateOpen ? "Fecha de la tarea" : "Nueva tarea"}
             </h1>
           </div>
         </div>
@@ -506,10 +514,18 @@ export default function FilesApp() {
                 </div>
               ) : null;
             })()}
+            <TextTarget
+              id="reminders.search"
+              value={search}
+              onChange={setSearch}
+              placeholder="Buscar tareas"
+              prefix={<Search className="size-5" />}
+              className="mb-5"
+            />
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-[0.88rem] font-semibold uppercase tracking-[0.18em] text-muted">Vista general</p>
-                <h2 className="mt-1 font-display text-[1.9rem] font-semibold text-text">Tareas de todas las listas</h2>
+                <p className="text-[0.88rem] font-semibold uppercase tracking-[0.18em] text-muted">{searchWords ? "Búsqueda" : "Vista general"}</p>
+                <h2 className="mt-1 font-display text-[1.9rem] font-semibold text-text">{searchWords ? "Tareas de todos los días" : "Tareas de todas las listas"}</h2>
               </div>
               <p className="rounded-full border border-line bg-panel px-4 py-2 text-[0.95rem] text-muted">
                 {visibleTasks.length} {visibleTasks.length === 1 ? "tarea" : "tareas"}
@@ -520,8 +536,8 @@ export default function FilesApp() {
               <div className="panel grid min-h-[15rem] place-items-center px-8 py-10 text-center">
                 <div>
                   <CalendarDays className="mx-auto mb-4 size-10 text-[var(--accent)]" />
-                  <p className="font-display text-[1.35rem] font-semibold text-text">No hay tareas para este día</p>
-                  <p className="mt-2 text-[1rem] text-muted">No hay tareas para este día en ninguna lista. Usa «Agregar» para crear un recordatorio.</p>
+                  <p className="font-display text-[1.35rem] font-semibold text-text">{searchWords ? `Nada coincide con «${searchWords}»` : "No hay tareas para este día"}</p>
+                  <p className="mt-2 text-[1rem] text-muted">{searchWords ? "Prueba con otras palabras." : "No hay tareas para este día en ninguna lista. Usa «Agregar» para crear un recordatorio."}</p>
                 </div>
               </div>
             ) : (
@@ -545,6 +561,7 @@ export default function FilesApp() {
                            <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.92rem] text-muted">
                              <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-3 py-1 text-[var(--accent)]">{task.category}</span>
                              <span className="rounded-full border border-line px-3 py-1">{lists.find((list) => list.id === task.listId)?.name ?? "Lista eliminada"}</span>
+                             {searchWords && <span className="rounded-full border border-line px-3 py-1 capitalize">{formatDay(task.date)}</span>}
                           </span>
                         </span>
                         {selected && <span className="hidden flex-none text-[0.88rem] font-semibold text-[var(--accent)] sm:block">SELECCIONADA</span>}
