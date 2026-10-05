@@ -32,7 +32,7 @@ export function ReminderCalendar({ selectedDate, onChoose }: { selectedDate: str
   return (
     <section className="panel mx-auto w-full max-w-[47rem] p-6 md:p-8" aria-label="Calendario para elegir fecha">
       <div className="mb-5 grid min-w-0 grid-cols-2 gap-3">
-        <h2 className="col-span-2 min-w-0 text-center font-display text-[1.5rem] font-light capitalize text-text">
+        <h2 className="col-span-2 min-w-0 text-center font-display text-[1.5rem] font-semibold capitalize text-text">
           {MONTH_FORMAT.format(month)}
         </h2>
         <FocusButton id="reminders.calendar.year.previous" label="Año anterior" icon={<ChevronsLeft />} onSelect={() => setMonth((date) => new Date(date.getFullYear() - 1, date.getMonth(), 1))} className="!min-w-0 !justify-center !px-3 !text-[0.92rem]" />

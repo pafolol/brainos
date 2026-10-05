@@ -347,7 +347,7 @@ export default function StoreApp() {
         <div className="flex flex-none items-center gap-5">
           <AppIcon svg={manifest.icon} />
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-display text-[1.6rem] font-medium text-text">
+            <h1 className="truncate font-display text-[1.6rem] font-semibold text-text">
               {verb} {manifest.name}?
             </h1>
             {manifest.description && <p className="truncate text-[1.05rem] text-muted">{manifest.description}</p>}

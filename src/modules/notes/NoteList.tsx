@@ -43,7 +43,7 @@ export function NoteList() {
               onSelect={() => contextEngine.setEntity(id)}
               className="fx-ring preview-hit panel note-tile"
             >
-              <span className="font-display text-[1.3rem] font-light leading-tight">{note.title}</span>
+              <span className="font-display text-[1.3rem] font-semibold leading-tight">{note.title}</span>
               <span className="text-[0.95rem] text-muted">
                 {note.error ? "Can't be read" : `${note.nodes} ${note.nodes === 1 ? "shape" : "shapes"}`}
               </span>

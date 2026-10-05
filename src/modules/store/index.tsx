@@ -9,7 +9,7 @@ export const storeModule = defineModule({
   description: "Install apps other people made",
   category: "create",
   order: 50,
-  accent: "#6ee7a8",
+  accent: "#30d158",
   icon: <LogoIcon svg={logoSvg} original />,
   component: lazyModule(() => import("./StoreApp")),
   permissions: ["net:github", "apps:install"],

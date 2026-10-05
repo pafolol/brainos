@@ -9,7 +9,7 @@ export const notesModule = defineModule({
   description: "Boards for notes and diagrams, drawn by eye or by the assistant",
   category: "create",
   order: 80,
-  accent: "#ff9f6b",
+  accent: "#ffd60a",
   icon: <LogoIcon svg={logoSvg} original />,
   component: lazyModule(() => import("./NotesApp")),
   permissions: ["fs:read", "fs:write"],

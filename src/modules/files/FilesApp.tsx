@@ -290,7 +290,7 @@ export default function FilesApp() {
           )}
           <div className="min-w-0">
             <p className="text-[0.9rem] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">Recordatorios</p>
-            <h1 className="truncate font-display text-[1.65rem] font-light capitalize text-text">
+            <h1 className="truncate font-display text-[1.65rem] font-semibold capitalize text-text">
               {screen === "tasks" ? formatHeading(selectedDate) : screen === "date" ? "Elegir fecha" : screen === "lists" ? "Tus listas" : draftDateOpen ? "Fecha de la tarea" : "Nueva tarea"}
             </h1>
           </div>
@@ -385,7 +385,7 @@ export default function FilesApp() {
             </div>
 
             <div className="panel h-fit p-5 md:p-7">
-              <h2 className="mb-2 font-display text-[1.25rem] font-light text-text">Crear una lista</h2>
+              <h2 className="mb-2 font-display text-[1.25rem] font-semibold text-text">Crear una lista</h2>
               <p className="mb-5 text-[0.95rem] text-muted">Una lista organiza tareas. Las ideas de IA que aparecen debajo no se guardan hasta que las elijas.</p>
               <TextTarget
                 id="reminders.list.new-name"
@@ -416,7 +416,7 @@ export default function FilesApp() {
             ) : (
               <>
                 <div className="panel p-5 md:p-7">
-                  <h2 className="mb-5 font-display text-[1.25rem] font-light text-text">¿Qué hay que hacer?</h2>
+                  <h2 className="mb-5 font-display text-[1.25rem] font-semibold text-text">¿Qué hay que hacer?</h2>
                   <TextTarget
                     id="reminders.task.title"
                     value={draft.title}
@@ -458,7 +458,7 @@ export default function FilesApp() {
                 </div>
 
                 <div className="panel p-5 md:p-7">
-                  <h2 className="mb-2 font-display text-[1.25rem] font-light text-text">Tipo de recordatorio</h2>
+                  <h2 className="mb-2 font-display text-[1.25rem] font-semibold text-text">Tipo de recordatorio</h2>
                   <p className="mb-5 text-[0.95rem] text-muted">El tipo describe la tarea; no cambia la lista donde se guarda.</p>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {REMINDER_CATEGORIES.map((category) => (
@@ -509,7 +509,7 @@ export default function FilesApp() {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-[0.88rem] font-semibold uppercase tracking-[0.18em] text-muted">Vista general</p>
-                <h2 className="mt-1 font-display text-[1.9rem] font-light text-text">Tareas de todas las listas</h2>
+                <h2 className="mt-1 font-display text-[1.9rem] font-semibold text-text">Tareas de todas las listas</h2>
               </div>
               <p className="rounded-full border border-line bg-panel px-4 py-2 text-[0.95rem] text-muted">
                 {visibleTasks.length} {visibleTasks.length === 1 ? "tarea" : "tareas"}
@@ -520,7 +520,7 @@ export default function FilesApp() {
               <div className="panel grid min-h-[15rem] place-items-center px-8 py-10 text-center">
                 <div>
                   <CalendarDays className="mx-auto mb-4 size-10 text-[var(--accent)]" />
-                  <p className="font-display text-[1.35rem] font-light text-text">No hay tareas para este día</p>
+                  <p className="font-display text-[1.35rem] font-semibold text-text">No hay tareas para este día</p>
                   <p className="mt-2 text-[1rem] text-muted">No hay tareas para este día en ninguna lista. Usa «Agregar» para crear un recordatorio.</p>
                 </div>
               </div>

@@ -1441,22 +1441,22 @@ body {
 }
 
 .ssvep-cells .gk-key:nth-child(1) {
-  --cell-color: #5aa9ff;
+  --cell-color: #0a84ff;
 }
 .ssvep-cells .gk-key:nth-child(2) {
-  --cell-color: #ffc46b;
+  --cell-color: #ffd60a;
 }
 .ssvep-cells .gk-key:nth-child(3) {
-  --cell-color: #5fe0a0;
+  --cell-color: #30d158;
 }
 .ssvep-cells .gk-key:nth-child(4) {
-  --cell-color: #ff7ab8;
+  --cell-color: #ff375f;
 }
 .ssvep-cells .gk-key:nth-child(5) {
-  --cell-color: #b08cff;
+  --cell-color: #bf5af2;
 }
 .ssvep-cells .gk-key:nth-child(6) {
-  --cell-color: #ff8a65;
+  --cell-color: #ff9f0a;
 }
 
 .ssvep-cells .gk-key[data-tone="letter"] {

@@ -9,7 +9,7 @@ export const keyboardModule = defineModule({
   description: "Write by looking at the keys",
   category: "create",
   order: 25,
-  accent: "#5ce6d0",
+  accent: "#63e6e2",
   icon: <LogoIcon svg={logoSvg} />,
   component: lazyModule(() => import("./KeyboardApp")),
   commands: ["TEXT"],
