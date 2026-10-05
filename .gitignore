@@ -46,3 +46,8 @@ desktop.ini
 # Eye-tracking models: fetched by `npm run models`, bundled, never committed
 src-tauri/resources/models/*
 !src-tauri/resources/models/README.md
+
+# EEG tools: recordings, sample data and the vendor library stay local
+tools/recordings/
+tools/Lib/
+tools/eeg/unicorn_data.csv
