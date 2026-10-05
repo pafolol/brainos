@@ -29,7 +29,6 @@ import { CONTROL_ACTION } from "./focus/types";
 import { DEFAULT_SNAP_PX, snapRadius } from "./gaze/calibrationPlan";
 import { NativeGazeAdapter } from "./gaze/NativeGazeAdapter";
 import { ReturnWatch } from "./gaze/returnWatch";
-import { GamepadAdapter } from "./input/adapters/GamepadAdapter";
 import { KeyboardAdapter } from "./input/adapters/KeyboardAdapter";
 import { MouseAdapter } from "./input/adapters/MouseAdapter";
 import type { CommandEvent } from "./input/commands";
@@ -405,7 +404,6 @@ function applySettings(): void {
   // The keyboard adapter always runs, to hear F8; it gates itself. The mouse runs in debug mode only.
   inputEngine.setEnabled("keyboard", true);
   inputEngine.setEnabled("mouse", useShell.getState().debug);
-  inputEngine.setEnabled("controller", settings.inputs.controller);
   inputEngine.setEnabled("external", settings.inputs.external);
 
   sound.configure(settings.sound);
@@ -467,7 +465,6 @@ export function startBrainOS(): void {
     false,
   );
   inputEngine.attach(new MouseAdapter({ onHover: (id) => focusManager.setHovered(id) }), false);
-  inputEngine.attach(new GamepadAdapter(), false);
   inputEngine.attach(externalAdapter, false);
 
   // A pointer moving over targets focuses them. That stands in for the eyes

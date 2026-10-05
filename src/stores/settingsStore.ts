@@ -16,7 +16,7 @@ export interface Settings {
   animations: AnimationLevel;
   sound: { muted: boolean; volume: number };
   /** The keyboard and the mouse are not settings: they work in debug mode (F8) only. */
-  inputs: { controller: boolean; external: boolean };
+  inputs: { external: boolean };
   bci: {
     enabled: boolean;
     /** Minimum SSVEP confidence that counts as intent. */
@@ -127,7 +127,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "ion",
   animations: "full",
   sound: { muted: false, volume: 0.5 },
-  inputs: { controller: true, external: true },
+  inputs: { external: true },
   bci: { enabled: true, threshold: 0.6, requireGaze: false, flashWaitMs: 1500, decoder: false, decoderWindow: 4 },
   eyeTracking: {
     enabled: true,

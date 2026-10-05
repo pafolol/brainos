@@ -4,7 +4,7 @@ How something a person does (or thinks) becomes a tool call by an agent, and
 where a real SSVEP decoder plugs in.
 
 ```
- Input            keyboard · mouse · controller · gaze samples · SSVEP detections · external process
+ Input            keyboard · mouse · gaze samples · SSVEP detections · external process
    │
    ▼
  Intent           IntentEngine: one policy per interaction mode decides whether
@@ -91,7 +91,7 @@ The **entity** is the target contextual actions apply to
 (`ContextEngine`, `src/core/context`). How it gets chosen depends on what is
 doing the choosing:
 
-- **Keys, a controller or a command:** the entity follows focus, once focus
+- **Keys or a command:** the entity follows focus, once focus
   has rested on a target for 280 ms.
 - **`SELECT`** on a previewed page element sets it immediately.
 - **The eyes** (or a pointer standing in for them) choose it only through

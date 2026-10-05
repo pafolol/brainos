@@ -1,4 +1,4 @@
-import { Bot, Brain, Eye, Gamepad2, LayoutGrid, Palette, Search, Sparkles, Volume2, Wrench } from "lucide-react";
+import { Bot, Brain, Cable, Eye, LayoutGrid, Palette, Search, Sparkles, Volume2, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChoiceRow, FocusButton, SectionTitle, StepperRow, TextTarget, ToggleRow } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
@@ -33,7 +33,7 @@ const ICONS: Record<SectionId, ReactNode> = {
   appearance: <Palette />,
   home: <LayoutGrid />,
   sound: <Volume2 />,
-  input: <Gamepad2 />,
+  input: <Cable />,
   bci: <Brain />,
   eye: <Eye />,
   agent: <Bot />,
@@ -164,13 +164,6 @@ function Input() {
         BrainOS is driven by the eyes and the decoder. The keyboard and the mouse work only in debug mode: press F8 to
         start or stop it.
       </p>
-      <ToggleRow
-        id="settings.input.controller"
-        label="Game controller"
-        description="D-pad or stick moves, A selects, B goes back"
-        value={inputs.controller}
-        onChange={(controller) => patch("inputs", { controller })}
-      />
       <ToggleRow
         id="settings.input.external"
         label="External commands"

@@ -1,7 +1,7 @@
 # BrainOS
 
 A fullscreen desktop shell for Windows and macOS that is driven entirely by
-commands. A keyboard, a mouse, a game controller, an eye tracker, an SSVEP
+commands. A keyboard, a mouse, an eye tracker, an SSVEP
 decoder and an external program all reduce to the same small vocabulary before
 the interface sees them, so the UI never knows — or cares — where a command
 came from.
@@ -89,13 +89,14 @@ fullscreen; dev builds start windowed. `BRAINOS_FULLSCREEN=1` or
 | F11 | fullscreen |
 | Ctrl+Shift+Q | quit (the escape hatch) |
 
-Mouse: pointing focuses, click selects, right-click goes back. Controller:
-d-pad or stick moves, A selects, B goes back, Start goes home.
+Mouse: pointing focuses, click selects, right-click goes back. The keyboard
+and the mouse work in debug mode (F8) only; without it BrainOS answers to the
+eyes and the decoder.
 
 ## Architecture
 
 ```
- Keyboard  Mouse  Controller          Gaze      SSVEP       External process
+ Keyboard  Mouse                      Gaze      SSVEP       External process
      │       │        │                 │         │                │
      │   input adapters                 └── signals ──┐    WebSocket transport
      │       │        │                               ▼            │
@@ -115,7 +116,7 @@ d-pad or stick moves, A selects, B goes back, Start goes home.
 
 | Path | What lives there |
 |---|---|
-| `src/core/input` | `BrainCommand`, the `InputEngine` bus, keyboard / mouse / gamepad adapters |
+| `src/core/input` | `BrainCommand`, the `InputEngine` bus, keyboard / mouse adapters |
 | `src/core/intent` | `BrainSignal`, `IntentEngine`, the swappable `IntentPolicy` |
 | `src/core/focus` | `FocusManager`, spatial navigation, `<Focusable>` / `useFocusable`, focus state store |
 | `src/core/context` | contextual actions: `ContextRegistry`, `ContextEngine` (entity, slots, confirmation, paging) |
@@ -517,7 +518,7 @@ BRAINOS_GAZE_MODELS=resources/models BRAINOS_GAZE_TEST_IMAGE=face.ppm \
 
 - **Demo console (F2)** floats over any screen: send every command, open and
   close apps, start and tune the SSVEP flicker, fire detections (strong,
-  weak, on the gazed target), drive gaze, run the guided demo.
+  weak, on the gazed target), drive gaze.
 - **Context actions** group (in the console): "Gaze → next entity"
   and "SSVEP 8 Hz → N" … "SSVEP 15 Hz → E" rehearse the hybrid flow through
   the Intent Engine.

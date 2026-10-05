@@ -4,15 +4,14 @@ import { useFocusStore } from "../../core/focus/focusStore";
 import { describeCommand, type InputSource } from "../../core/input/commands";
 import { useTelemetry } from "../../stores/telemetryStore";
 
-type NodeSource = Extract<InputSource, "ssvep" | "gaze" | "keyboard" | "mouse" | "controller" | "websocket">;
+type NodeSource = Extract<InputSource, "ssvep" | "gaze" | "keyboard" | "mouse" | "websocket">;
 
 const SOURCES: { id: NodeSource; y: number }[] = [
   { id: "ssvep", y: 44 },
   { id: "gaze", y: 106 },
   { id: "keyboard", y: 178 },
   { id: "mouse", y: 240 },
-  { id: "controller", y: 302 },
-  { id: "websocket", y: 364 },
+  { id: "websocket", y: 302 },
 ];
 
 const SOURCE_RIGHT = 196;

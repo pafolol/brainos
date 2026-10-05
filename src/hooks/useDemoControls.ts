@@ -1,12 +1,8 @@
-import { useSyncExternalStore } from "react";
 import {
   clearGaze,
   detectSsvep,
   gazeAtTarget,
-  isGuidedDemoRunning,
   randomTarget,
-  runGuidedDemo,
-  stopGuidedDemo,
 } from "../core/demo/demoDirector";
 import { isSlotId, slotId } from "../core/context/types";
 import { focusManager } from "../core/focus/FocusManager";
@@ -69,21 +65,6 @@ async function sweepGaze(): Promise<void> {
   }
 }
 
-// The guided demo flips between running and stopped; poll-free subscription.
-const demoListeners = new Set<() => void>();
-function subscribeDemo(listener: () => void) {
-  demoListeners.add(listener);
-  return () => {
-    demoListeners.delete(listener);
-  };
-}
-function toggleGuidedDemo(): void {
-  const done = () => demoListeners.forEach((l) => l());
-  if (isGuidedDemoRunning()) stopGuidedDemo();
-  else void runGuidedDemo().finally(done);
-  done();
-}
-
 /**
  * Every manual trigger for demonstrating BrainOS without hardware, as data.
  * The floating console (F2) renders these as plain mouse buttons.
@@ -96,7 +77,6 @@ export function useDemoControls(): DemoGroup[] {
   const muted = useSettings((s) => s.sound.muted);
   const requireGaze = useSettings((s) => s.bci.requireGaze);
   const fullscreen = useShell((s) => s.fullscreen);
-  const guided = useSyncExternalStore(subscribeDemo, isGuidedDemoRunning);
   const { patch } = useSettings.getState();
 
   const depth = (delta: number) => () =>
@@ -204,7 +184,6 @@ export function useDemoControls(): DemoGroup[] {
       id: "shell",
       title: "Shell",
       controls: [
-        { id: "guided", label: guided ? "Stop guided demo" : "Run guided demo", active: guided, run: toggleGuidedDemo },
         {
           id: "notify",
           label: "Send notification",
