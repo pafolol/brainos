@@ -1,5 +1,7 @@
-import { Plus } from "lucide-react";
-import { FocusButton } from "../../components/ui/controls";
+import { Plus, Search } from "lucide-react";
+import { useState } from "react";
+import { FocusButton, TextTarget } from "../../components/ui/controls";
+import { matches } from "../../core/search/match";
 import { Focusable } from "../../core/focus/Focusable";
 import { contextEngine } from "../../core/runtime";
 import { useContextProvider, useContextState } from "../../hooks/useContextActions";
@@ -10,6 +12,9 @@ import { listOps, useNotesUi } from "./notesUi";
 export function NoteList() {
   const notes = useNotesUi((s) => s.notes);
   const { entityId } = useContextState();
+
+  const [query, setQuery] = useState("");
+  const shown = notes.filter((note) => matches(query, note.title));
 
   useContextProvider("notes.list", () => listContext(listOps), []);
   useContextProvider(
@@ -28,11 +33,27 @@ export function NoteList() {
         <p className="max-w-[46rem] text-[1.1rem] leading-relaxed text-muted">
           {notes.length ? "Look at a note, then choose what to do with it." : "Nothing here yet. A note is a board for text, shapes and arrows."}
         </p>
-        <FocusButton id="notes.new" label="New note" icon={<Plus />} size="lg" priority={notes.length ? 0 : 2} onSelect={listOps.create} />
+        <span className="flex flex-none items-center gap-4">
+          {notes.length > 0 && (
+            <TextTarget
+              id="notes.search"
+              value={query}
+              onChange={setQuery}
+              placeholder="Search notes"
+              prefix={<Search className="size-5" />}
+              className="w-[26rem]"
+            />
+          )}
+          <FocusButton id="notes.new" label="New note" icon={<Plus />} size="lg" priority={notes.length ? 0 : 2} onSelect={listOps.create} />
+        </span>
       </div>
 
+      {notes.length > 0 && shown.length === 0 && (
+        <p className="px-1 py-6 text-[1.2rem] text-muted">Nothing matches "{query.trim()}"</p>
+      )}
+
       <div className="grid grid-cols-4 gap-[1.2rem]">
-        {notes.map((note) => {
+        {shown.map((note) => {
           const id = `${NOTE_PREFIX}${note.name}`;
           return (
             <Focusable
