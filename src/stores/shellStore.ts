@@ -10,6 +10,11 @@ interface ShellState {
    */
   origin: Rect | null;
   demoConsoleOpen: boolean;
+  /**
+   * Debug mode (F8): the keyboard and the mouse work too. Off at every start;
+   * BrainOS is driven by the eyes and the decoder.
+   */
+  debug: boolean;
   fullscreen: boolean;
   /** The gaze calibration overlay is showing. */
   calibrating: boolean;
@@ -21,6 +26,7 @@ export const useShell = create<ShellState>(() => ({
   activeModuleId: null,
   origin: null,
   demoConsoleOpen: false,
+  debug: false,
   fullscreen: false,
   calibrating: false,
   recentring: false,

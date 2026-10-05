@@ -402,8 +402,9 @@ function applySettings(): void {
   root.dataset.motion = settings.animations;
   root.dataset.dev = String(settings.developerMode);
 
-  inputEngine.setEnabled("keyboard", settings.inputs.keyboard);
-  inputEngine.setEnabled("mouse", settings.inputs.mouse);
+  // The keyboard adapter always runs, to hear F8; it gates itself. The mouse runs in debug mode only.
+  inputEngine.setEnabled("keyboard", true);
+  inputEngine.setEnabled("mouse", useShell.getState().debug);
   inputEngine.setEnabled("controller", settings.inputs.controller);
   inputEngine.setEnabled("external", settings.inputs.external);
 
@@ -458,7 +459,13 @@ export function startBrainOS(): void {
   if (started) return;
   started = true;
 
-  inputEngine.attach(new KeyboardAdapter({ isTextEntryActive: () => focusManager.focusedAcceptsText() }), false);
+  inputEngine.attach(
+    new KeyboardAdapter({
+      allowed: () => useShell.getState().debug,
+      isTextEntryActive: () => focusManager.focusedAcceptsText(),
+    }),
+    false,
+  );
   inputEngine.attach(new MouseAdapter({ onHover: (id) => focusManager.setHovered(id) }), false);
   inputEngine.attach(new GamepadAdapter(), false);
   inputEngine.attach(externalAdapter, false);
@@ -687,6 +694,11 @@ export function startBrainOS(): void {
   useShell.subscribe((state, previous) => {
     if (state.activeModuleId !== previous.activeModuleId) {
       externalAdapter.publish({ event: "module", active: state.activeModuleId });
+    }
+    // Debug mode is what lets the mouse in (and, inside its adapter, the keyboard).
+    if (state.debug !== previous.debug) {
+      inputEngine.setEnabled("mouse", state.debug);
+      document.documentElement.toggleAttribute("data-debug", state.debug);
     }
   });
 

@@ -14,6 +14,9 @@ function runSystemAction(action: SystemAction): void {
     case "toggle-demo-console":
       useShell.setState((s) => ({ demoConsoleOpen: !s.demoConsoleOpen }));
       break;
+    case "toggle-debug":
+      useShell.setState((s) => ({ debug: !s.debug }));
+      break;
     case "toggle-fullscreen": {
       const fullscreen = !useShell.getState().fullscreen;
       useShell.setState({ fullscreen });

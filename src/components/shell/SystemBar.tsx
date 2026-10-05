@@ -49,6 +49,7 @@ export function SystemBar() {
   const now = useNow();
   const { info, battery, online } = useSystemStatus();
   const activeModuleId = useShell((s) => s.activeModuleId);
+  const debug = useShell((s) => s.debug);
   const socket = useTelemetry((s) => s.socket);
   const gazeSeenAt = useTelemetry((s) => s.gazeSeenAt);
   const ssvepSeenAt = useTelemetry((s) => s.sourceActivity.ssvep ?? 0);
@@ -97,6 +98,11 @@ export function SystemBar() {
             </motion.span>
           )}
         </AnimatePresence>
+        {debug && (
+          <span className="rounded-full border border-[var(--sig-websocket)] px-3 py-[0.15rem] text-[0.85rem] font-semibold text-[var(--sig-websocket)]">
+            Debug mode on · keyboard and mouse · F8
+          </span>
+        )}
         {/* Placed by its own styles on the left edge, the same on every screen. */}
         <SelectionButton />
       </div>

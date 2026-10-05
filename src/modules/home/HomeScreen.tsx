@@ -79,8 +79,8 @@ function Introduction() {
       style={{ bottom: "calc(12.5rem + var(--dev-dock, 0rem))" }}
     >
       <Step>Pick something.</Step> Move to it, or stare at Select on the left edge for {seconds} seconds and then rest your eyes
-      on it. <Step>Read</Step> what you can do with it in the row below. <Step>Choose</Step> with the keys 1 to 4, or by
-      looking at the bar of the same colour at that edge of the screen.
+      on it. <Step>Read</Step> what you can do with it in the row below. <Step>Choose</Step> by looking at the bar of
+      the same colour at that edge of the screen.
     </motion.p>
   );
 }

@@ -160,20 +160,10 @@ function Input() {
   const { patch } = useSettings.getState();
   return (
     <>
-      <ToggleRow
-        id="settings.input.keyboard"
-        label="Keyboard"
-        description="Arrows move, Enter selects, Esc goes back, Home goes home"
-        value={inputs.keyboard}
-        onChange={(keyboard) => patch("inputs", { keyboard })}
-      />
-      <ToggleRow
-        id="settings.input.mouse"
-        label="Mouse"
-        description="Pointing focuses, clicking selects, right-click goes back"
-        value={inputs.mouse}
-        onChange={(mouse) => patch("inputs", { mouse })}
-      />
+      <p className="px-4 pb-2 text-[0.98rem] leading-relaxed text-muted">
+        BrainOS is driven by the eyes and the decoder. The keyboard and the mouse work only in debug mode: press F8 to
+        start or stop it.
+      </p>
       <ToggleRow
         id="settings.input.controller"
         label="Game controller"

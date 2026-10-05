@@ -1640,3 +1640,9 @@ body {
     transform: translateX(300%);
   }
 }
+
+/* Outside debug mode the mouse does nothing, so its cursor is not shown. */
+:root:not([data-debug]),
+:root:not([data-debug]) * {
+  cursor: none !important;
+}

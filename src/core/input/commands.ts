@@ -10,6 +10,7 @@ export type Direction = "up" | "down" | "left" | "right";
 export type SystemAction =
   | "toggle-dev-overlay"
   | "toggle-demo-console"
+  | "toggle-debug"
   | "toggle-fullscreen"
   | "toggle-mute"
   | "quit";
@@ -93,6 +94,7 @@ export function directionOf(command: BrainCommand): Direction | null {
 const SYSTEM_ACTIONS: readonly SystemAction[] = [
   "toggle-dev-overlay",
   "toggle-demo-console",
+  "toggle-debug",
   "toggle-fullscreen",
   "toggle-mute",
   "quit",

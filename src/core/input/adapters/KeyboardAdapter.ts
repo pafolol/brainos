@@ -22,7 +22,15 @@ const SYSTEM: Record<string, BrainCommand> = {
 /** Keys that auto-repeat while held. Select/back must be pressed again. */
 const REPEATABLE = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace"]);
 
+/** Starts and stops debug mode, the one key that always answers. */
+const DEBUG_KEY = "F8";
+
 export interface KeyboardAdapterOptions {
+  /**
+   * Whether the keyboard may drive the shell (debug mode). Without it only
+   * the debug key and the quit chord are heard.
+   */
+  allowed: () => boolean;
   /**
    * Whether the focused target currently accepts text. While it does,
    * printable keys become TEXT commands; otherwise they are ignored.
@@ -32,7 +40,8 @@ export interface KeyboardAdapterOptions {
 
 /**
  * The keyboard is a stand-in for the BCI: it produces exactly the commands a
- * brain signal eventually will, through the same engine.
+ * brain signal eventually will, through the same engine. It only does so in
+ * debug mode; otherwise it listens for F8, which starts it, and nothing else.
  */
 export class KeyboardAdapter implements InputAdapter {
   readonly id = "keyboard";
@@ -58,6 +67,8 @@ export class KeyboardAdapter implements InputAdapter {
       return { type: "SYSTEM", action: "quit" };
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return null;
+    if (event.key === DEBUG_KEY) return event.repeat ? null : { type: "SYSTEM", action: "toggle-debug" };
+    if (!this.options.allowed()) return null;
 
     const system = SYSTEM[event.key];
     if (system) return event.repeat ? null : system;
@@ -88,7 +99,7 @@ export class KeyboardAdapter implements InputAdapter {
   private onPaste = (event: ClipboardEvent): void => {
     // Text targets hold one line; a copied key or address often ends in a newline.
     const text = event.clipboardData?.getData("text/plain").replace(/\s*[\r\n]+\s*/g, " ").trim();
-    if (!text || !this.options.isTextEntryActive()) return;
+    if (!text || !this.options.allowed() || !this.options.isTextEntryActive()) return;
     event.preventDefault();
     this.dispatch?.({ type: "TEXT", value: text }, "keyboard");
   };

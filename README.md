@@ -83,6 +83,7 @@ fullscreen; dev builds start windowed. `BRAINOS_FULLSCREEN=1` or
 | typing, while a text field is focused | `TEXT` |
 | 1 – 4 | `ACTIVATE context-action-N`: run a contextual action in place |
 | F1 | developer overlay + gaze indicator |
+| F8 | debug mode: the keyboard and the mouse work only while it is on |
 | F2 | demo console |
 | F3 | mute |
 | F11 | fullscreen |

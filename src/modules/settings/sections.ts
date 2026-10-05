@@ -10,7 +10,7 @@ export const SECTION_LIST: { id: SectionId; label: string; keywords: string }[] 
   { id: "appearance", label: "Appearance", keywords: "accent colour color animations motion fullscreen theme" },
   { id: "home", label: "Home screen", keywords: "apps in a row columns order hidden apps tiles" },
   { id: "sound", label: "Sound", keywords: "mute volume audio" },
-  { id: "input", label: "Input methods", keywords: "keyboard mouse game controller gamepad external commands websocket" },
+  { id: "input", label: "Input methods", keywords: "game controller gamepad external commands websocket debug keyboard mouse" },
   {
     id: "bci",
     label: "BCI",
