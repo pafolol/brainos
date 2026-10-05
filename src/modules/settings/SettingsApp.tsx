@@ -1,4 +1,4 @@
-import { Bot, Brain, Eye, Gamepad2, LayoutGrid, Palette, Volume2, Wrench } from "lucide-react";
+import { Bot, Brain, Eye, Gamepad2, LayoutGrid, Palette, Search, Volume2, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChoiceRow, FocusButton, SectionTitle, StepperRow, TextTarget, ToggleRow } from "../../components/ui/controls";
 import { Focusable } from "../../core/focus/Focusable";
@@ -25,19 +25,20 @@ import { useShell } from "../../stores/shellStore";
 import { useSsvepCalibration, type CalibrationOutcome } from "../../stores/ssvepCalibrationStore";
 import { useTelemetry } from "../../stores/telemetryStore";
 import { GazeLiveView } from "./GazeLiveView";
+import { SECTION_LIST, sectionsMatching, type SectionId } from "./sections";
 
-type SectionId = "appearance" | "home" | "sound" | "input" | "bci" | "eye" | "agent" | "developer";
+const ICONS: Record<SectionId, ReactNode> = {
+  appearance: <Palette />,
+  home: <LayoutGrid />,
+  sound: <Volume2 />,
+  input: <Gamepad2 />,
+  bci: <Brain />,
+  eye: <Eye />,
+  agent: <Bot />,
+  developer: <Wrench />,
+};
 
-const SECTIONS: { id: SectionId; label: string; icon: ReactNode }[] = [
-  { id: "appearance", label: "Appearance", icon: <Palette /> },
-  { id: "home", label: "Home screen", icon: <LayoutGrid /> },
-  { id: "sound", label: "Sound", icon: <Volume2 /> },
-  { id: "input", label: "Input methods", icon: <Gamepad2 /> },
-  { id: "bci", label: "BCI", icon: <Brain /> },
-  { id: "eye", label: "Eye tracking", icon: <Eye /> },
-  { id: "agent", label: "Coding agent", icon: <Bot /> },
-  { id: "developer", label: "Developer", icon: <Wrench /> },
-];
+const SECTIONS = SECTION_LIST.map((section) => ({ id: section.id, label: section.label, icon: ICONS[section.id] }));
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const percent = (value: number) => `${Math.round(value * 100)}%`;
@@ -726,14 +727,34 @@ const PANELS: Record<SectionId, () => ReactNode> = {
 
 export default function SettingsApp() {
   const [section, setSection] = useState<SectionId>("appearance");
+  const [query, setQuery] = useState("");
   useTabFocus(section, setSection);
+  const found = sectionsMatching(query);
+  // No section fits: say so, and leave every tab where it was.
+  const tabs = found.length ? SECTIONS.filter((item) => found.includes(item.id)) : SECTIONS;
+  const first = found[0];
+  // The first section that fits is opened, unless the one on show fits too.
+  useEffect(() => {
+    if (query.trim() && first && !found.includes(section)) setSection(first);
+    // Only a change of the words moves the section; choosing a tab afterwards must stick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
   const Panel = PANELS[section];
   const current = SECTIONS.find((s) => s.id === section);
 
   return (
     <div className="mx-auto grid h-full w-[92rem] max-w-full grid-cols-[19rem_minmax(0,1fr)] gap-[1.4rem]">
       <nav className="panel flex flex-col gap-1.5 p-4">
-        {SECTIONS.map((item, index) => (
+        <TextTarget
+          id="settings.search"
+          value={query}
+          onChange={setQuery}
+          placeholder="Search settings"
+          prefix={<Search className="size-5" />}
+          className="mb-2"
+        />
+        {query.trim() && !found.length && <p className="px-3 pb-2 text-[0.95rem] text-muted">Nothing matches “{query.trim()}”</p>}
+        {tabs.map((item, index) => (
           <SectionTab
             key={item.id}
             {...item}
